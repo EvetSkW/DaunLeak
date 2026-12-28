@@ -40,8 +40,10 @@ public final class HandsEditor implements OverlayEditor {
     private static final long BOUNDS_TTL_MS = 250L;
     private static final long AUTO_SWING_INTERVAL_MS = 500L;
 
-    private static final ItemStack RIGHT_PREVIEW_STACK = new ItemStack(Items.NETHERITE_SWORD);
-    private static final ItemStack LEFT_PREVIEW_STACK = new ItemStack(Items.TOTEM_OF_UNDYING);
+    private static final class PreviewStacks {
+        private static final ItemStack RIGHT = new ItemStack(Items.NETHERITE_SWORD);
+        private static final ItemStack LEFT = new ItemStack(Items.TOTEM_OF_UNDYING);
+    }
 
     private static final float[][] HAND_SAMPLE_POINTS = {
             {-0.55F, -0.55F, -0.35F}, {-0.55F, -0.55F, 0.35F},
@@ -96,7 +98,7 @@ public final class HandsEditor implements OverlayEditor {
     }
 
     public ItemStack previewStackFor(HumanoidArm arm) {
-        return arm == HumanoidArm.RIGHT ? RIGHT_PREVIEW_STACK : LEFT_PREVIEW_STACK;
+        return arm == HumanoidArm.RIGHT ? PreviewStacks.RIGHT : PreviewStacks.LEFT;
     }
 
     public void open() {
