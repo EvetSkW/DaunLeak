@@ -13,9 +13,9 @@ import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 
 public class Hotbar implements IMinecraft {
 
@@ -38,7 +38,7 @@ public class Hotbar implements IMinecraft {
     }
 
     public void onRender(DragSetting dragSetting, InterFace interFace, EventDisplay eventDisplay) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         // Исходный оригинальный масштаб хотбара
         float S = InterFace.getInstance().sizeHud.getValue() * 1.06F;
@@ -56,8 +56,8 @@ public class Hotbar implements IMinecraft {
         float HOTBAR_W = PAD_X * 2.0F + 9 * SLOT_SIZE + 8 * SLOT_GAP;
         float HOTBAR_H = PAD_Y * 2.0F + SLOT_SIZE;
 
-        float screenWidth = (float) mc.getWindow().getWidth() / 2.0F;
-        float screenHeight = (float) mc.getWindow().getHeight() / 2.0F;
+        float screenWidth = (float) mc.getWindow().getScreenWidth() / 2.0F;
+        float screenHeight = (float) mc.getWindow().getScreenHeight() / 2.0F;
 
         float defaultX = (screenWidth - HOTBAR_W) / 2.0F;
         float defaultY = screenHeight - HOTBAR_H - 4.0F * S;
@@ -78,7 +78,7 @@ public class Hotbar implements IMinecraft {
         renderHotbarBackground(x, y, HOTBAR_W, HOTBAR_H, alphaValue, blurStrength, RADIUS, S);
 
         // 2. Animate Selected Slot Position
-        int selectedIndex = MathHelper.clamp(mc.player.getInventory().getSelectedSlot(), 0, 8);
+        int selectedIndex = Mth.clamp(mc.player.getInventory().getSelectedSlot(), 0, 8);
         if (!initialized) {
             selectedSlotAnim.set(selectedIndex);
             initialized = true;
@@ -110,7 +110,7 @@ public class Hotbar implements IMinecraft {
         float countSize = 5.2F * S;
 
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (stack == null || stack.isEmpty()) continue;
 
             float slotX = x + PAD_X + i * (SLOT_SIZE + SLOT_GAP);
@@ -132,9 +132,9 @@ public class Hotbar implements IMinecraft {
             }
 
             // Durability Bar
-            if (stack.isDamageable()) {
+            if (stack.isDamageableItem()) {
                 float maxDamage = stack.getMaxDamage();
-                float currentDamage = stack.getDamage();
+                float currentDamage = stack.getDamageValue();
                 float durabilityProg = Math.max(0f, Math.min(1f, (maxDamage - currentDamage) / maxDamage));
 
                 float barW = (SLOT_SIZE - 4.0F * S);
@@ -150,8 +150,8 @@ public class Hotbar implements IMinecraft {
             }
 
             // Item Cooldown Overlay
-            if (mc.player.getItemCooldownManager().isCoolingDown(stack)) {
-                float cooldownProg = mc.player.getItemCooldownManager().getCooldownProgress(stack, eventDisplay.getPartialTicks());
+            if (mc.player.getCooldowns().isOnCooldown(stack)) {
+                float cooldownProg = mc.player.getCooldowns().getCooldownPercent(stack, eventDisplay.getPartialTicks());
                 if (cooldownProg > 0.01F) {
                     float cdH = SLOT_SIZE * cooldownProg;
                     float cdY = slotY + SLOT_SIZE - cdH;
@@ -161,9 +161,9 @@ public class Hotbar implements IMinecraft {
         }
 
         // 6. Offhand Slot Pill
-        ItemStack offhandStack = mc.player.getOffHandStack();
+        ItemStack offhandStack = mc.player.getOffhandItem();
         boolean hasOffhand = offhandStack != null && !offhandStack.isEmpty();
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
 
         offhandAnim.update();
         offhandAnim.run((hasOffhand || isChat) ? 1.0f : 0.0f, 0.22, Easings.QUAD_OUT, true);
@@ -196,9 +196,9 @@ public class Hotbar implements IMinecraft {
                     countFont.draw(countStr, countX, countY, countSize, ThemeColor.getHudText(offTotalAlpha));
                 }
 
-                if (offhandStack.isDamageable()) {
+                if (offhandStack.isDamageableItem()) {
                     float maxDamage = offhandStack.getMaxDamage();
-                    float currentDamage = offhandStack.getDamage();
+                    float currentDamage = offhandStack.getDamageValue();
                     float durabilityProg = Math.max(0f, Math.min(1f, (maxDamage - currentDamage) / maxDamage));
 
                     float barW = (SLOT_SIZE - 4.0F * S);

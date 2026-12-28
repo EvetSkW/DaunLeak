@@ -5,14 +5,15 @@ import daunleak.base.manager.event_impl.SwingDurationEvent;
 import daunleak.base.module.impl.movement.NoDelay;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.math.MathUtil;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffectUtil;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.util.Hand;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Holder;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffectUtil;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.component.SwingAnimation;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -27,22 +28,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class LivingEntityMixin implements IMinecraft {
 
     @Shadow
-    public abstract boolean hasStatusEffect(RegistryEntry<StatusEffect> effect);
+    public abstract boolean hasEffect(Holder<MobEffect> effect);
 
     @Shadow @Nullable
-    public abstract StatusEffectInstance getStatusEffect(RegistryEntry<StatusEffect> effect);
+    public abstract MobEffectInstance getEffect(Holder<MobEffect> effect);
 
-    @Shadow
-    public float handSwingProgress;
-
-    @Shadow
-    public float lastHandSwingProgress;
-
-    @ModifyConstant(method = "tickMovement", constant = @Constant(intValue = 10))
+    @ModifyConstant(method = "aiStep", constant = @Constant(intValue = 10))
     private int modifyJumpTicks(int original) {
         LivingEntity self = (LivingEntity) (Object) this;
 
-        if (self instanceof ClientPlayerEntity) {
+        if (self instanceof LocalPlayer) {
             NoDelay noDelay = NoDelay.get();
             if (noDelay != null && noDelay.isEnabled() && noDelay.jump.getValue()) {
                 return (int) MathUtil.randomInt(0,3);
@@ -51,8 +46,8 @@ public abstract class LivingEntityMixin implements IMinecraft {
         return original;
     }
 
-    @Inject(method = "getHandSwingDuration", at = @At("HEAD"), cancellable = true)
-    private void swingProgressHook(CallbackInfoReturnable<Integer> cir) {
+    @Inject(method = "getModifiedSwingDuration", at = @At("HEAD"), cancellable = true)
+    private void swingProgressHook(SwingAnimation animation, CallbackInfoReturnable<Integer> cir) {
         if ((Object) this != mc.player) {
             return;
         }
@@ -61,29 +56,26 @@ public abstract class LivingEntityMixin implements IMinecraft {
         event.hook();
 
         if (event.isCancelled()) {
-            float animation = event.getAnimation();
-            if (StatusEffectUtil.hasHaste(mc.player)) animation *= (6 - (1 + StatusEffectUtil.getHasteAmplifier(mc.player)));
-            else animation *= (hasStatusEffect(StatusEffects.MINING_FATIGUE) ? 6 + (1 + getStatusEffect(StatusEffects.MINING_FATIGUE).getAmplifier()) * 2 : 6);
-            cir.setReturnValue((int) animation);
+            float animationDuration = event.getAnimation();
+            if (MobEffectUtil.hasDigSpeed(mc.player)) animationDuration *= (6 - (1 + MobEffectUtil.getDigSpeedAmplification(mc.player)));
+            else animationDuration *= (hasEffect(MobEffects.MINING_FATIGUE) ? 6 + (1 + getEffect(MobEffects.MINING_FATIGUE).getAmplifier()) * 2 : 6);
+            cir.setReturnValue((int) animationDuration);
         }
     }
 
-    @Inject(method = "swingHand(Lnet/minecraft/util/Hand;Z)V", at = @At("HEAD"))
-    private void onSwingHand(CallbackInfo ci) {
-        LivingEntity self = (LivingEntity) (Object) this;
-
-        if (self instanceof ClientPlayerEntity) {
-
-            self.handSwingProgress = 0.0F;
-            self.lastHandSwingProgress = 0.0F;
+    @Inject(method = "swing(Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/component/SwingAnimation;Z)Z", at = @At("HEAD"))
+    private void onSwingHand(InteractionHand hand, SwingAnimation animation, boolean updateTracking, CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this == mc.player) {
+            LivingEntity.SwingState state = ((LivingEntityAccessor) (Object) this).daunleak$getSwingState();
+            ((SwingStateAccessor) state).daunleak$setCurrentSwing(null);
         }
     }
 
-    @Inject(method = "jump", at = @At("HEAD"))
+    @Inject(method = "jumpFromGround", at = @At("HEAD"))
     public void jumpYo(CallbackInfo ci) {
         LivingEntity self = (LivingEntity) (Object) this;
 
-        if (self instanceof ClientPlayerEntity) {
+        if (self instanceof LocalPlayer) {
             new EventJump().hook();
         }
     }

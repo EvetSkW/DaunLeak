@@ -2,15 +2,16 @@
  * Decompiled with CFR 0.152.
  * 
  * Could not load the following classes:
- *  net.minecraft.client.render.command.OrderedRenderCommandQueue
- *  net.minecraft.client.render.entity.feature.FeatureRenderer
- *  net.minecraft.client.render.entity.feature.FeatureRendererContext
- *  net.minecraft.client.render.entity.model.PlayerEntityModel
- *  net.minecraft.client.render.entity.state.PlayerEntityRenderState
+ *  net.minecraft.client.renderer.command.OrderedRenderCommandQueue
+ *  net.minecraft.client.renderer.entity.feature.FeatureRenderer
+ *  net.minecraft.client.renderer.entity.feature.FeatureRendererContext
+ *  net.minecraft.client.renderer.entity.model.PlayerEntityModel
+ *  net.minecraft.client.renderer.entity.state.PlayerEntityRenderState
  *  net.minecraft.client.util.math.MatrixStack
  */
 package dev.pulse.cosmetics;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.pulse.cosmetics.CosmeticCategory;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.CosmeticKind;
@@ -18,23 +19,22 @@ import dev.pulse.cosmetics.PulseCommandCapeRenderer;
 import dev.pulse.cosmetics.PulseOnlineCosmetics;
 import dev.pulse.cosmetics.VersionCompat;
 import dev.pulse.cosmetics.pulserender.PulseCommandGeoRenderer;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.feature.FeatureRenderer;
-import net.minecraft.client.render.entity.feature.FeatureRendererContext;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 
 public final class PulseCosmeticsFeatureRenderer
-extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
+extends RenderLayer<AvatarRenderState, PlayerModel> {
     private static final long START_NANOS = System.nanoTime();
 
-    public PulseCosmeticsFeatureRenderer(FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel> context) {
+    public PulseCosmeticsFeatureRenderer(RenderLayerParent<AvatarRenderState, PlayerModel> context) {
         super(context);
     }
 
-    public void render(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, float limbAngle, float limbDistance) {
-        if (state.invisible || state.spectator) {
+    public void submit(PoseStack matrices, SubmitNodeCollector queue, int light, AvatarRenderState state, float limbAngle, float limbDistance) {
+        if (state.isInvisible || state.isSpectator) {
             return;
         }
         float time = (float)((double)(System.nanoTime() - START_NANOS) / 1.0E9);
@@ -45,14 +45,14 @@ extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
         this.renderGeometry(CosmeticCategory.HAT, matrices, queue, light, state, moving, time);
     }
 
-    private void renderGeometry(CosmeticCategory category, MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, boolean moving, float time) {
+    private void renderGeometry(CosmeticCategory category, PoseStack matrices, SubmitNodeCollector queue, int light, AvatarRenderState state, boolean moving, float time) {
         CosmeticEntry entry = PulseOnlineCosmetics.getInstance().entryForEntity(state.id, category);
         if (entry == null || entry.kind() != CosmeticKind.GEOMETRY) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         if (category == CosmeticCategory.HAT) {
-            VersionCompat.applyModelPart(((PlayerEntityModel)this.getContextModel()).head, matrices);
+            VersionCompat.applyModelPart(((PlayerModel)this.getParentModel()).head, matrices);
             matrices.scale(1.08f, 1.08f, 1.08f);
             switch (entry.id()) {
                 case 85: {
@@ -93,25 +93,25 @@ extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
                 }
             }
         } else if (category == CosmeticCategory.BODYWEAR) {
-            VersionCompat.applyModelPart(((PlayerEntityModel)this.getContextModel()).body, matrices);
+            VersionCompat.applyModelPart(((PlayerModel)this.getParentModel()).body, matrices);
             matrices.translate(0.0, 0.25, 0.0);
         } else if (category == CosmeticCategory.WINGS) {
-            VersionCompat.applyModelPart(((PlayerEntityModel)this.getContextModel()).body, matrices);
+            VersionCompat.applyModelPart(((PlayerModel)this.getParentModel()).body, matrices);
             matrices.translate(0.0, 0.27, 0.0);
         }
-        PulseCommandGeoRenderer.render(entry, matrices, queue, light, state.isGliding, state.isSwimming, state.isInSneakingPose, moving, time);
-        matrices.pop();
+        PulseCommandGeoRenderer.render(entry, matrices, queue, light, state.isFallFlying, state.isVisuallySwimming, state.isCrouching, moving, time);
+        matrices.popPose();
     }
 
-    private void renderCape(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, float time) {
+    private void renderCape(PoseStack matrices, SubmitNodeCollector queue, int light, AvatarRenderState state, float time) {
         CosmeticEntry cape = PulseOnlineCosmetics.getInstance().entryForEntity(state.id, CosmeticCategory.CAPE);
         if (cape == null || cape.kind() != CosmeticKind.CAPE) {
             return;
         }
-        matrices.push();
-        VersionCompat.applyModelPart(((PlayerEntityModel)this.getContextModel()).body, matrices);
+        matrices.pushPose();
+        VersionCompat.applyModelPart(((PlayerModel)this.getParentModel()).body, matrices);
         PulseCommandCapeRenderer.render(cape, matrices, queue, light, time, state);
-        matrices.pop();
+        matrices.popPose();
     }
 }
 

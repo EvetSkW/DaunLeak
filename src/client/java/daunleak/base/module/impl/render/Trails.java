@@ -1,9 +1,15 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
@@ -19,16 +25,16 @@ import daunleak.base.module.api.settings.impl.ButtonSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -73,57 +79,56 @@ public class Trails extends Module implements ModulePreview {
     private static final List<Identifier>       DASH_TEXTURES    = new ArrayList<>();
     private static final List<List<Identifier>> DASH_ANIM_GROUPS = new ArrayList<>();
     private static final Identifier             BLOOM_TEX =
-            Identifier.of("client", "textures/particles/glow.png");
+            Identifier.fromNamespaceAndPath("client", "textures/particles/glow.png");
 
     static {
         for (int i = 1; i <= DASH_TEX_COUNT; i++)
-            DASH_TEXTURES.add(Identifier.of("client", "textures/dash_cubes/dashcubic" + i + ".png"));
+            DASH_TEXTURES.add(Identifier.fromNamespaceAndPath("client", "textures/dash_cubes/dashcubic" + i + ".png"));
         for (int g = 1; g <= GROUP_SIZES.length; g++) {
             List<Identifier> grp = new ArrayList<>();
             for (int f = 1; f <= GROUP_SIZES[g - 1]; f++)
-                grp.add(Identifier.of("client",
+                grp.add(Identifier.fromNamespaceAndPath("client",
                         "textures/dash_cubes/group_dashs/group" + g + "/dashcubic" + f + ".png"));
             DASH_ANIM_GROUPS.add(grp);
         }
     }
 
 
-    private static final RenderPipeline SPARK_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/trails/spark"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline SPARK_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/trails/spark"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build());
 
-    private static final RenderLayer SPARK_LAYER = RenderLayer.of("trails_spark",
-            RenderSetup.builder(SPARK_PIPELINE).expectedBufferSize(1 << 14).build());
+    private static final RenderType SPARK_LAYER = RenderType.create("trails_spark",
+            RenderSetup.builder(SPARK_PIPELINE).createRenderSetup());
 
-    private static final RenderPipeline CUBIC_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/trails/cubic"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline CUBIC_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/trails/cubic"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build());
 
-    private static final Function<Identifier, RenderLayer> CUBIC_LAYER = Util.memoize(tex ->
-            RenderLayer.of("trails_cubic",
+    private static final Function<Identifier, RenderType> CUBIC_LAYER = Util.memoize(tex ->
+            RenderType.create("trails_cubic",
                     RenderSetup.builder(CUBIC_PIPELINE)
-                            .texture("Sampler0", tex)
-                            .translucent()
-                            .expectedBufferSize(1536)
-                            .build()));
+                            .withTexture("Sampler0", tex)
+                            .sortOnUpload()
+                            .createRenderSetup()));
 
 
     private final List<DashCubic> cubics        = new ArrayList<>();
     private final List<DashCubic> filteredCache = new ArrayList<>();
     private final Random          rng           = new Random(1234567891L);
-    private final BufferAllocator allocator     = new BufferAllocator(1 << 18);
+    private final ByteBufferBuilder allocator     = new ByteBufferBuilder(1 << 18);
 
 
     private final Vector3f    renderRight   = new Vector3f();
@@ -193,16 +198,16 @@ public class Trails extends Module implements ModulePreview {
         double angle = ctx.elapsedMs() / PREVIEW_ORBIT_MS * Math.PI * 2.0;
         double radius = 1.6;
 
-        Vec3d anchor = ctx.anchor();
-        previewEntity.setPosition(
+        Vec3 anchor = ctx.anchor();
+        previewEntity.setPos(
                 anchor.x + Math.cos(angle) * radius,
                 anchor.y,
                 anchor.z + Math.sin(angle) * radius);
 
         float yaw = (float) Math.toDegrees(angle);
-        previewEntity.setYaw(yaw);
-        previewEntity.setBodyYaw(yaw);
-        previewEntity.setHeadYaw(yaw);
+        previewEntity.setYRot(yaw);
+        previewEntity.setYBodyRot(yaw);
+        previewEntity.setYHeadRot(yaw);
     }
 
     /** Шлейф непрерывный, отдельный «залп» ему не нужен. */
@@ -257,7 +262,7 @@ public class Trails extends Module implements ModulePreview {
             if (c.alphaAnim > 0.05f) filteredCache.add(c);
         }
 
-        float cameraPitch = mc.gameRenderer.getCamera().getPitch();
+        float cameraPitch = mc.gameRenderer.mainCamera().xRot();
         boolean smooth = motionSmooth.getValue();
         int fsz = filteredCache.size();
         for (int i = 0; i < fsz; i++) {
@@ -269,9 +274,9 @@ public class Trails extends Module implements ModulePreview {
 
         double lx = prevX, ly = prevY, lz = prevZ;
         double lr = moveLerp.getValue().doubleValue();
-        prevX = MathHelper.lerp(lr, prevX, mc.player.getX());
-        prevY = MathHelper.lerp(lr, prevY, mc.player.getY());
-        prevZ = MathHelper.lerp(lr, prevZ, mc.player.getZ());
+        prevX = Mth.lerp(lr, prevX, mc.player.getX());
+        prevY = Mth.lerp(lr, prevY, mc.player.getY());
+        prevZ = Mth.lerp(lr, prevZ, mc.player.getZ());
         spawnFor(mc.player, lx, ly, lz);
 
         tickPreviewTrail(lr);
@@ -293,9 +298,9 @@ public class Trails extends Module implements ModulePreview {
         }
 
         double lx = previewPrevX, ly = previewPrevY, lz = previewPrevZ;
-        previewPrevX = MathHelper.lerp(lr, previewPrevX, previewEntity.getX());
-        previewPrevY = MathHelper.lerp(lr, previewPrevY, previewEntity.getY());
-        previewPrevZ = MathHelper.lerp(lr, previewPrevZ, previewEntity.getZ());
+        previewPrevX = Mth.lerp(lr, previewPrevX, previewEntity.getX());
+        previewPrevY = Mth.lerp(lr, previewPrevY, previewEntity.getY());
+        previewPrevZ = Mth.lerp(lr, previewPrevZ, previewEntity.getZ());
         spawnFor(previewEntity, lx, ly, lz);
     }
 
@@ -305,7 +310,7 @@ public class Trails extends Module implements ModulePreview {
 
         if (dx * dx + dz * dz < 0.0064) return;
         double speed = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        int count = (int) MathHelper.clamp((float)(speed / 0.4F), 1, 16);
+        int count = (int) Mth.clamp((float)(speed / 0.4F), 1, 16);
         for (int i = 0; i < count; i++) {
             int rMTime = (int)((550 + rng.nextInt(300)) * dashLength.getValue());
             cubics.add(new DashCubic(new DashBase(entity, 0.04f, (float) i / count, rMTime)));
@@ -323,16 +328,16 @@ public class Trails extends Module implements ModulePreview {
         int    fsz     = filteredCache.size();
         long   nowMs   = System.currentTimeMillis();
 
-        MatrixStack matrix = e.getMatrixStack();
-        Vec3d       cam    = mc.getEntityRenderDispatcher().camera.getCameraPos();
+        PoseStack matrix = e.getMatrixStack();
+        Vec3       cam    = mc.getEntityRenderDispatcher().camera.position();
         double      camX   = cam.x, camY = cam.y, camZ = cam.z;
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
 
 
-        float       fCamYaw   = mc.gameRenderer.getCamera().getYaw();
-        float       fCamPitch = mc.gameRenderer.getCamera().getPitch();
-        Quaternionf camRot    = mc.gameRenderer.getCamera().getRotation();
+        float       fCamYaw   = mc.gameRenderer.mainCamera().yRot();
+        float       fCamPitch = mc.gameRenderer.mainCamera().xRot();
+        Quaternionf camRot    = mc.gameRenderer.mainCamera().rotation();
         camRot.transform(renderRight.set(1, 0, 0));
         camRot.transform(renderUp.set(0, 1, 0));
         bloomRotCache.identity()
@@ -347,17 +352,17 @@ public class Trails extends Module implements ModulePreview {
             float aPC = cubic.alphaAnim * alphaPC;
             float ext = 128f * 0.033f * aPC * 0.3f;
             int   col = cubic.color;
-            matrix.push();
+            matrix.pushPose();
             matrix.translate(cubic.getRenderX(ticks) - camX,
                     cubic.getRenderY(ticks) - camY,
                     cubic.getRenderZ(ticks) - camZ);
             applyBodyRotation(matrix, cubic.rotate, fCamYaw, fCamPitch);
             matrix.scale(-0.1f, -0.1f, 0.1f);
             drawTexQuad(immediate.getBuffer(CUBIC_LAYER.apply(tex)),
-                    matrix.peek().getPositionMatrix(),
+                    matrix.last().pose(),
                     -ext, -ext, ext, ext,
                     ColorUtil.multDark(ColorUtil.overCol(col, -1, 0.4f), aPC));
-            matrix.pop();
+            matrix.popPose();
         }
 
 
@@ -370,13 +375,13 @@ public class Trails extends Module implements ModulePreview {
             float     timePcOf = 1f - cubic.cachedTimePC;
             int       col      = cubic.color;
             int       baseCol  = ColorUtil.overCol(col, -1, 0.18f);
-            matrix.push();
+            matrix.pushPose();
             matrix.translate(cubic.getRenderX(ticks) - camX,
                     cubic.getRenderY(ticks) - camY,
                     cubic.getRenderZ(ticks) - camZ);
-            matrix.multiply(bloomRotCache);
+            matrix.rotate(bloomRotCache);
             matrix.scale(-0.1f, -0.1f, 0.1f);
-            Matrix4f mat = matrix.peek().getPositionMatrix();
+            Matrix4f mat = matrix.last().pose();
             drawTexQuad(bloomBuf, mat, -base*6f,   -base*6f,   base*6f,   base*6f,   ColorUtil.swapAlpha(baseCol, 15f  * aPC));
             drawTexQuad(bloomBuf, mat, -base*2.2f, -base*2.2f, base*2.2f, base*2.2f, ColorUtil.swapAlpha(baseCol, 70f  * aPC));
             drawTexQuad(bloomBuf, mat, -base*1.1f, -base*1.1f, base*1.1f, base*1.1f, ColorUtil.swapAlpha(baseCol, 140f * aPC));
@@ -386,20 +391,20 @@ public class Trails extends Module implements ModulePreview {
                 drawTexQuad(bloomBuf, mat, -bigExt, -bigExt, bigExt, bigExt,
                         ColorUtil.swapAlpha(ColorUtil.multDark(baseCol, aMul / 4f), 95f * aMul));
             }
-            matrix.pop();
+            matrix.popPose();
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
 
-    private void applyBodyRotation(MatrixStack m, float[] rotate, float camYaw, float camPitch) {
+    private void applyBodyRotation(PoseStack m, float[] rotate, float camYaw, float camPitch) {
         if (rotateMode.is("Движение")) {
-            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rotate[0]));
-            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rotate[1]));
+            m.rotate(Axis.YP.rotationDegrees(-rotate[0]));
+            m.rotate(Axis.XP.rotationDegrees(rotate[1]));
         } else {
-            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camYaw));
-            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camPitch));
+            m.rotate(Axis.YP.rotationDegrees(-camYaw));
+            m.rotate(Axis.XP.rotationDegrees(camPitch));
         }
     }
 
@@ -410,20 +415,20 @@ public class Trails extends Module implements ModulePreview {
                 b = color & 0xFF,          a = (color >> 24) & 0xFF;
         float rx = right.x * s, ry = right.y * s, rz = right.z * s;
         float ux = up.x    * s, uy = up.y    * s, uz = up.z    * s;
-        buf.vertex(mat, cx - rx + ux, cy - ry + uy, cz - rz + uz).color(r, g, b, a);
-        buf.vertex(mat, cx + rx + ux, cy + ry + uy, cz + rz + uz).color(r, g, b, a);
-        buf.vertex(mat, cx + rx - ux, cy + ry - uy, cz + rz - uz).color(r, g, b, a);
-        buf.vertex(mat, cx - rx - ux, cy - ry - uy, cz - rz - uz).color(r, g, b, a);
+        buf.addVertex(mat, cx - rx + ux, cy - ry + uy, cz - rz + uz).setColor(r, g, b, a);
+        buf.addVertex(mat, cx + rx + ux, cy + ry + uy, cz + rz + uz).setColor(r, g, b, a);
+        buf.addVertex(mat, cx + rx - ux, cy + ry - uy, cz + rz - uz).setColor(r, g, b, a);
+        buf.addVertex(mat, cx - rx - ux, cy - ry - uy, cz - rz - uz).setColor(r, g, b, a);
     }
 
     private static void drawTexQuad(VertexConsumer buf, Matrix4f mat,
                                     float x1, float y1, float x2, float y2, int color) {
         int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF,
                 b = color & 0xFF,          a = (color >> 24) & 0xFF;
-        buf.vertex(mat, x1, y1, 0).color(r, g, b, a).texture(0, 1);
-        buf.vertex(mat, x2, y1, 0).color(r, g, b, a).texture(1, 1);
-        buf.vertex(mat, x2, y2, 0).color(r, g, b, a).texture(1, 0);
-        buf.vertex(mat, x1, y2, 0).color(r, g, b, a).texture(0, 0);
+        buf.addVertex(mat, x1, y1, 0).setColor(r, g, b, a).setUv(0, 1);
+        buf.addVertex(mat, x2, y1, 0).setColor(r, g, b, a).setUv(1, 1);
+        buf.addVertex(mat, x2, y2, 0).setColor(r, g, b, a).setUv(1, 0);
+        buf.addVertex(mat, x1, y2, 0).setColor(r, g, b, a).setUv(0, 0);
     }
 
     private int getDashColor() {
@@ -452,7 +457,7 @@ public class Trails extends Module implements ModulePreview {
             this.base        = base;
             this.color       = getDashColor();
             this.dashTexture = new DashTexture();
-            recomputeRotate(mc.gameRenderer.getCamera().getPitch());
+            recomputeRotate(mc.gameRenderer.mainCamera().xRot());
         }
 
         void recomputeRotate(float cameraPitch) {
@@ -506,20 +511,20 @@ public class Trails extends Module implements ModulePreview {
         DashBase(LivingEntity entity, float speed, float offsetPC, int rmTime) {
             entityId = entity.getId();
             rMTime   = rmTime;
-            yaw      = entity.getYaw();
-            prevYaw  = entity.lastYaw;
+            yaw      = entity.getYRot();
+            prevYaw  = entity.yRotO;
 
-            double mx = -(entity.lastRenderX - entity.getX());
-            double my = -(entity.lastRenderY - entity.getY());
-            double mz = -(entity.lastRenderZ - entity.getZ());
+            double mx = -(entity.xOld - entity.getX());
+            double my = -(entity.yOld - entity.getY());
+            double mz = -(entity.zOld - entity.getZ());
             motionX = mx; motionY = my; motionZ = mz;
 
-            float h       = entity.getHeight();
-            float swimDiv = entity.isSubmergedInWater() ? 2.4f : 1f;
-            posX = entity.lastRenderX - mx * offsetPC + (-0.0875 + 0.175 * Math.random());
-            posY = entity.lastRenderY - my * offsetPC
+            float h       = entity.getBbHeight();
+            float swimDiv = entity.isUnderWater() ? 2.4f : 1f;
+            posX = entity.xOld - mx * offsetPC + (-0.0875 + 0.175 * Math.random());
+            posY = entity.yOld - my * offsetPC
                     + (h / swimDiv / 3.0 + h / swimDiv / 4.0 * Math.random() * 2.7);
-            posZ = entity.lastRenderZ - mz * offsetPC + (-0.0875 + 0.175 * Math.random());
+            posZ = entity.zOld - mz * offsetPC + (-0.0875 + 0.175 * Math.random());
             prevPosX = posX; prevPosY = posY; prevPosZ = posZ;
             motionX *= speed; motionY *= speed; motionZ *= speed;
         }
@@ -575,7 +580,7 @@ public class Trails extends Module implements ModulePreview {
 
 
         void update(long nowMs) {
-            float timePC  = MathHelper.clamp((nowMs - startTime) / 1000f, 0f, 1f);
+            float timePC  = Mth.clamp((nowMs - startTime) / 1000f, 0f, 1f);
             dead          = timePC >= 1f;
             cachedAlphaPC = 1f - timePC;
             prevX = posX; prevY = posY; prevZ = posZ;

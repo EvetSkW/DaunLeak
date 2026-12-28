@@ -7,9 +7,9 @@ import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.module.impl.combat.aura.RotationAura;
 import daunleak.base.utils.aura.AuraUtility;
 import daunleak.base.utils.aura.GCD;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public class HvHRotation implements RotationAura {
 
@@ -19,23 +19,23 @@ public class HvHRotation implements RotationAura {
 
     @Override
     public void onRotation(AttackAura aura, LivingEntity target, float[] ranges, boolean canAttack) {
-        if (mc.player == null || target == null || mc.world == null) {
+        if (mc.player == null || target == null || mc.level == null) {
             return;
         }
 
         FreeLookUtil.active = true;
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d targetPoint = AuraUtility.getClosestVec(eyePos, target.getBoundingBox());
-        Vec3d diff = targetPoint.subtract(eyePos);
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 targetPoint = AuraUtility.getClosestVec(eyePos, target.getBoundingBox());
+        Vec3 diff = targetPoint.subtract(eyePos);
 
-        float targetYaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0F);
+        float targetYaw = (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0F);
         float targetPitch = (float) -Math.toDegrees(Math.atan2(diff.y, Math.hypot(diff.x, diff.z)));
-        targetPitch = MathHelper.clamp(targetPitch, -89.9F, 89.9F);
+        targetPitch = Mth.clamp(targetPitch, -89.9F, 89.9F);
 
-        float finalYaw = GCD.applyGCDYaw(targetYaw, mc.player.getYaw());
-        float finalPitch = GCD.applyGCDPitch(targetPitch, mc.player.getPitch());
-        finalPitch = MathHelper.clamp(finalPitch, -89.9F, 89.9F);
+        float finalYaw = GCD.applyGCDYaw(targetYaw, mc.player.getYRot());
+        float finalPitch = GCD.applyGCDPitch(targetPitch, mc.player.getXRot());
+        finalPitch = Mth.clamp(finalPitch, -89.9F, 89.9F);
 
         AttackAura.lastYaw = finalYaw;
         AttackAura.lastPitch = finalPitch;
@@ -51,7 +51,7 @@ public class HvHRotation implements RotationAura {
                 false
         );
 
-        mc.player.bodyYaw = finalYaw;
-        mc.player.headYaw = finalYaw;
+        mc.player.yBodyRot = finalYaw;
+        mc.player.yHeadRot = finalYaw;
     }
 }

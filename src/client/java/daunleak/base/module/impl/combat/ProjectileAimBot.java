@@ -12,23 +12,22 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.aura.GCD;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.mob.SlimeEntity;
-import net.minecraft.entity.passive.AnimalEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BowItem;
-import net.minecraft.item.CrossbowItem;
-import net.minecraft.item.TridentItem;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.cubemob.Slime;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Aim Bot",
@@ -47,7 +46,7 @@ public class ProjectileAimBot extends Module {
     public SliderSetting smoothV = new SliderSetting(this, "Плавность вертикаль", 0.15f, 0.01f, 1.0f, 0.01f);
     public SliderSetting predictMult = new SliderSetting(this, "Сила предикта", 1.0f, 0.0f, 2.0f, 0.05f);
 
-    private final Map<UUID, Vec3d[]> posHistory = new HashMap<>();
+    private final Map<UUID, Vec3[]> posHistory = new HashMap<>();
     private LivingEntity target;
 
     @Override
@@ -58,14 +57,14 @@ public class ProjectileAimBot extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity)) continue;
-            if (entity instanceof ClientPlayerEntity) continue;
-            UUID id = entity.getUuid();
-            Vec3d pos = entity.getEntityPos();
-            Vec3d[] hist = posHistory.computeIfAbsent(id, k -> new Vec3d[]{pos, pos, pos});
+            if (entity instanceof LocalPlayer) continue;
+            UUID id = entity.getUUID();
+            Vec3 pos = entity.position();
+            Vec3[] hist = posHistory.computeIfAbsent(id, k -> new Vec3[]{pos, pos, pos});
             hist[2] = hist[1];
             hist[1] = hist[0];
             hist[0] = pos;
@@ -83,7 +82,7 @@ public class ProjectileAimBot extends Module {
 
     @EventHandler
     public void onDisplay(EventDisplay event) {
-        if (mc.player == null || mc.world == null || target == null) return;
+        if (mc.player == null || mc.level == null || target == null) return;
         if (onlyWhenUsing.getValue() && !isUsingProjectileItem()) return;
         if (!isValid(target)) {
             target = null;
@@ -93,13 +92,13 @@ public class ProjectileAimBot extends Module {
         float speed = getProjectileSpeed();
         if (speed <= 0f) return;
 
-        Vec3d eyePos = mc.player.getEyePos();
+        Vec3 eyePos = mc.player.getEyePosition();
 
-        Vec3d targetFeet = target.getEntityPos();
-        Vec3d targetBase = targetFeet.add(0, target.getHeight() * 0.2, 0);
-        Vec3d vel = getSmoothedVelocity(target);
+        Vec3 targetFeet = target.position();
+        Vec3 targetBase = targetFeet.add(0, target.getBbHeight() * 0.2, 0);
+        Vec3 vel = getSmoothedVelocity(target);
 
-        Vec3d predicted = predictPosition(eyePos, targetBase, vel, speed);
+        Vec3 predicted = predictPosition(eyePos, targetBase, vel, speed);
 
         predicted = compensatePlayerVelocity(eyePos, predicted, speed);
 
@@ -107,10 +106,10 @@ public class ProjectileAimBot extends Module {
         AimResult aim = calcAim(eyePos, predicted, speed);
         if (aim == null) return;
 
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
+        float currentYaw = mc.player.getYRot();
+        float currentPitch = mc.player.getXRot();
 
-        float yawDelta = MathHelper.wrapDegrees(newYaw - currentYaw);
+        float yawDelta = Mth.wrapDegrees(newYaw - currentYaw);
         float pitchDelta = aim.pitch - currentPitch;
 
         Rotation rotation = new Rotation(GCD.applyGCD(currentYaw + yawDelta * smoothH.getValue(), currentYaw), GCD.applyGCD(currentPitch + pitchDelta * smoothV.getValue(), currentPitch));
@@ -119,15 +118,15 @@ public class ProjectileAimBot extends Module {
 
     }
 
-    private Vec3d predictPosition(Vec3d from, Vec3d targetBase, Vec3d vel, float speed) {
-        Vec3d predicted = targetBase;
+    private Vec3 predictPosition(Vec3 from, Vec3 targetBase, Vec3 vel, float speed) {
+        Vec3 predicted = targetBase;
         float mult = predictMult.getValue();
         for (int i = 0; i < 10; i++) {
             AimResult aim = calcAim(from, predicted, speed);
             if (aim == null) break;
-            Vec3d next = targetBase.add(vel.multiply(aim.ticks * mult));
+            Vec3 next = targetBase.add(vel.scale(aim.ticks * mult));
 
-            if (next.squaredDistanceTo(predicted) < 0.001) break;
+            if (next.distanceToSqr(predicted) < 0.001) break;
             predicted = next;
         }
         return predicted;
@@ -139,7 +138,7 @@ public class ProjectileAimBot extends Module {
         AimResult(float pitch, int ticks) { this.pitch = pitch; this.ticks = ticks; }
     }
 
-    private AimResult calcAim(Vec3d from, Vec3d to, float speed) {
+    private AimResult calcAim(Vec3 from, Vec3 to, float speed) {
         double dx = to.x - from.x;
         double dy = to.y - from.y;
         double dz = to.z - from.z;
@@ -179,7 +178,7 @@ public class ProjectileAimBot extends Module {
         double finalY = simYAtDist(from.y, ux, uz, speed, elev, D);
         if (finalY == Double.MIN_VALUE || Math.abs(finalY - to.y) > 2.0) return null;
 
-        float mcPitch = MathHelper.clamp((float) -Math.toDegrees(elev), -90f, 90f);
+        float mcPitch = Mth.clamp((float) -Math.toDegrees(elev), -90f, 90f);
         int ticks = simFlightTicks(ux, uz, speed, elev, D);
         return new AimResult(mcPitch, ticks);
     }
@@ -240,7 +239,7 @@ public class ProjectileAimBot extends Module {
         return 40;
     }
 
-    private Vec3d compensatePlayerVelocity(Vec3d from, Vec3d to, float speed) {
+    private Vec3 compensatePlayerVelocity(Vec3 from, Vec3 to, float speed) {
         AimResult rough = calcAim(from, to, speed);
         if (rough == null) return to;
 
@@ -248,30 +247,30 @@ public class ProjectileAimBot extends Module {
 
         double dragSum = T > 0 ? (1.0 - Math.pow(0.99, T)) / 0.01 : 0.0;
 
-        Vec3d pv = mc.player.getVelocity();
+        Vec3 pv = mc.player.getDeltaMovement();
         double driftX = pv.x * dragSum;
 
-        double driftY = mc.player.isOnGround() ? 0.0 : pv.y * dragSum;
+        double driftY = mc.player.onGround() ? 0.0 : pv.y * dragSum;
         double driftZ = pv.z * dragSum;
 
         return to.subtract(driftX, driftY, driftZ);
     }
 
-    private float calcYaw(Vec3d from, Vec3d to) {
+    private float calcYaw(Vec3 from, Vec3 to) {
         return (float) Math.toDegrees(Math.atan2(-(to.x - from.x), to.z - from.z));
     }
 
-    private Vec3d getSmoothedVelocity(LivingEntity entity) {
-        Vec3d[] hist = posHistory.get(entity.getUuid());
-        if (hist == null) return entity.getVelocity();
+    private Vec3 getSmoothedVelocity(LivingEntity entity) {
+        Vec3[] hist = posHistory.get(entity.getUUID());
+        if (hist == null) return entity.getDeltaMovement();
 
-        return hist[0].subtract(hist[2]).multiply(0.5);
+        return hist[0].subtract(hist[2]).scale(0.5);
     }
 
     private float getProjectileSpeed() {
         if (mc.player == null || !mc.player.isUsingItem()) return 0f;
-        var item = mc.player.getActiveItem().getItem();
-        int useTicks = mc.player.getItemUseTime();
+        var item = mc.player.getUseItem().getItem();
+        int useTicks = mc.player.getTicksUsingItem();
 
         if (item instanceof BowItem) {
             float charge = (float) useTicks / 20.0f;
@@ -286,37 +285,37 @@ public class ProjectileAimBot extends Module {
 
     private boolean isUsingProjectileItem() {
         if (mc.player == null || !mc.player.isUsingItem()) return false;
-        var item = mc.player.getActiveItem().getItem();
+        var item = mc.player.getUseItem().getItem();
         return item instanceof BowItem || item instanceof CrossbowItem || item instanceof TridentItem;
     }
 
     private void selectTarget() {
         LivingEntity best = null;
         double bestFov = Double.MAX_VALUE;
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d lookVec = mc.player.getRotationVec(1.0f).normalize();
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 lookVec = mc.player.getViewVector(1.0f).normalize();
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)) continue;
             if (!isValid(living)) continue;
-            Vec3d center = living.getEntityPos().add(0, living.getHeight() * 0.2, 0);
-            double fov = Math.acos(MathHelper.clamp(lookVec.dotProduct(center.subtract(eyePos).normalize()), -1.0, 1.0));
+            Vec3 center = living.position().add(0, living.getBbHeight() * 0.2, 0);
+            double fov = Math.acos(Mth.clamp(lookVec.dot(center.subtract(eyePos).normalize()), -1.0, 1.0));
             if (fov < bestFov) { bestFov = fov; best = living; }
         }
         target = best;
     }
 
     private boolean isValid(LivingEntity entity) {
-        if (entity instanceof ClientPlayerEntity) return false;
+        if (entity instanceof LocalPlayer) return false;
         if (!entity.isAlive() || entity.isInvulnerable()) return false;
-        if (entity instanceof ArmorStandEntity) return false;
-        if (entity.squaredDistanceTo(mc.player) > range.getValue() * range.getValue()) return false;
+        if (entity instanceof ArmorStand) return false;
+        if (entity.distanceToSqr(mc.player) > range.getValue() * range.getValue()) return false;
 
-        if (entity instanceof PlayerEntity p) {
+        if (entity instanceof Player p) {
             if (!playersSet.getValue()) return false;
             if (p.isCreative() || p.isSpectator()) return false;
             if (!friendsSet.getValue() && Client.get().friendManager().isFriend(p.getName().getString())) return false;
-        } else if (entity instanceof Monster || entity instanceof SlimeEntity || entity instanceof AnimalEntity) {
+        } else if (entity instanceof Enemy || entity instanceof Slime || entity instanceof Animal) {
             if (!mobsSet.getValue()) return false;
         } else {
             return false;

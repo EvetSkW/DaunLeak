@@ -2,8 +2,8 @@ package daunleak.base.utils.math;
 
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.experimental.UtilityClass;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.security.SecureRandom;
@@ -17,7 +17,7 @@ public class MathUtil implements IMinecraft {
     }
 
     public static double deltaTime() {
-        return mc.getCurrentFps() > 0 ? (1.0000 / mc.getCurrentFps()) : 1;
+        return mc.getFps() > 0 ? (1.0000 / mc.getFps()) : 1;
     }
     private static final double[] TRIG_TABLE = new double[65536];
 
@@ -53,13 +53,13 @@ public class MathUtil implements IMinecraft {
     }
 
     public double PI2 = Math.PI * 2;
-    public Vec3d cosSin(int i, int size, double width) {
+    public Vec3 cosSin(int i, int size, double width) {
         int index = Math.min(i, size);
         float cos = (float) (Math.cos(index * MathUtil.PI2 / size) * width);
         float sin = (float) (-Math.sin(index * MathUtil.PI2 / size) * width);
-        return new Vec3d(cos, 0, sin);
+        return new Vec3(cos, 0, sin);
     }   public float wrapLerp(float step, float input, float target) {
-        return input + step * MathHelper.wrapDegrees(target - input);
+        return input + step * Mth.wrapDegrees(target - input);
     }
     public static double easeInOutQuadWave(double value) {
         value = (value > 0.5 ? 1.0 - value : value) * 2.0;
@@ -131,7 +131,7 @@ public class MathUtil implements IMinecraft {
         return start + delta * (end - start);
     }
     public static float fast(float end, float start, float multiple) {
-        return (1 - MathHelper.clamp((float) (deltaTime() * multiple), 0, 1)) * end + MathHelper.clamp((float) (deltaTime() * multiple), 0, 1) * start;
+        return (1 - Mth.clamp((float) (deltaTime() * multiple), 0, 1)) * end + Mth.clamp((float) (deltaTime() * multiple), 0, 1) * start;
     }
 
     public double clamps(double min, double max, double value) {
@@ -146,12 +146,12 @@ public class MathUtil implements IMinecraft {
     public static float interpolate(double oldValue, double newValue, double interpolationValue) {
         return (float)(oldValue + (newValue - oldValue) * interpolationValue);
     }
-    public Vec3d interpolate(Vec3d prevPos, Vec3d pos) {
-        return new Vec3d(interpolate(prevPos.x, pos.x), interpolate(prevPos.y, pos.y), interpolate(prevPos.z, pos.z));
+    public Vec3 interpolate(Vec3 prevPos, Vec3 pos) {
+        return new Vec3(interpolate(prevPos.x, pos.x), interpolate(prevPos.y, pos.y), interpolate(prevPos.z, pos.z));
     }
 
     public double interpolate(double prev, double orig) {
-        return lerp(mc.getRenderTickCounter().getTickProgress(false), prev, orig);
+        return lerp(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false), prev, orig);
     }
 
     public static double clamp(final double value, final double min, final double max) {
@@ -186,7 +186,7 @@ public class MathUtil implements IMinecraft {
     }
     public float textScrolling(float textWidth) {
         int speed = 6000;
-        return (float) MathHelper.clamp((System.currentTimeMillis() % speed * Math.PI / speed), 0, 1) * textWidth;
+        return (float) Mth.clamp((System.currentTimeMillis() % speed * Math.PI / speed), 0, 1) * textWidth;
     }
     public static int clampMin(int value, int min) {
         return value < min ? min : value;
@@ -229,7 +229,7 @@ public class MathUtil implements IMinecraft {
     public static final Matrix4f lastWorldSpaceMatrix = new Matrix4f();
 
     public static double getScaleFactor() {
-        return mc.getWindow().getScaleFactor();
+        return mc.getWindow().getGuiScale();
     }
 
     static {

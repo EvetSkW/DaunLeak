@@ -1,9 +1,14 @@
 package daunleak.base.module.impl.combat;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.event_impl.EventUpdate;
@@ -16,25 +21,6 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.ColorSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -42,6 +28,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Backtrack",
@@ -101,12 +102,12 @@ public final class Backtrack extends Module {
     public final BooleanSetting renderHitbox = showBox;
 
     private final Map<Integer, List<Position>> positions = new ConcurrentHashMap<>();
-    private final Map<Integer, Vec3d> savedPos = new ConcurrentHashMap<>();
-    private final Map<Integer, Box> savedBox = new ConcurrentHashMap<>();
-    private Vec3d bestPos = null;
+    private final Map<Integer, Vec3> savedPos = new ConcurrentHashMap<>();
+    private final Map<Integer, AABB> savedBox = new ConcurrentHashMap<>();
+    private Vec3 bestPos = null;
     private Entity crosshairTargetEntity = null;
 
-    private final BufferAllocator allocator = new BufferAllocator(1 << 16);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 16);
 
     public Backtrack() {
         INSTANCE = this;
@@ -116,8 +117,8 @@ public final class Backtrack extends Module {
         public double x, y, z, d;
         public int entityId;
         public int extra1, extra2, extra3;
-        public Box box;
-        public Vec3d pos;
+        public AABB box;
+        public Vec3 pos;
         public long timestamp;
 
         public Window(double x, double y, double z, double d, int entityId, int extra1, int extra2, int extra3) {
@@ -130,11 +131,11 @@ public final class Backtrack extends Module {
             this.extra2 = extra2;
             this.extra3 = extra3;
             this.timestamp = System.currentTimeMillis();
-            this.pos = new Vec3d(x, y, z);
-            this.box = new Box(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3);
+            this.pos = new Vec3(x, y, z);
+            this.box = new AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3);
         }
 
-        public Window(Box box, Vec3d pos, int entityId, long timestamp) {
+        public Window(AABB box, Vec3 pos, int entityId, long timestamp) {
             this.box = box;
             this.pos = pos;
             this.entityId = entityId;
@@ -147,24 +148,24 @@ public final class Backtrack extends Module {
                 this.x = (box.minX + box.maxX) / 2.0;
                 this.y = box.minY;
                 this.z = (box.minZ + box.maxZ) / 2.0;
-                this.pos = new Vec3d(this.x, this.y, this.z);
+                this.pos = new Vec3(this.x, this.y, this.z);
             }
         }
     }
 
     public static class Position extends Window {
-        public final Vec3d position;
-        public final Box box;
+        public final Vec3 position;
+        public final AABB box;
         public final long timestamp;
 
-        public Position(Vec3d position, Box box, long timestamp) {
+        public Position(Vec3 position, AABB box, long timestamp) {
             super(box, position, 0, timestamp);
             this.position = position;
             this.box = box;
             this.timestamp = timestamp;
         }
 
-        public Position(Vec3d position, Box box, int entityId, long timestamp) {
+        public Position(Vec3 position, AABB box, int entityId, long timestamp) {
             super(box, position, entityId, timestamp);
             this.position = position;
             this.box = box;
@@ -205,16 +206,16 @@ public final class Backtrack extends Module {
             return;
         }
 
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
 
-        MatrixStack matrixStack = event.getMatrixStack();
+        PoseStack matrixStack = event.getMatrixStack();
         if (matrixStack == null) return;
 
-        Vec3d cam = event.getCamera() != null ? event.getCamera().getCameraPos() : null;
-        if (cam == null && mc.gameRenderer != null && mc.gameRenderer.getCamera() != null) {
-            cam = mc.gameRenderer.getCamera().getCameraPos();
+        Vec3 cam = event.getCamera() != null ? event.getCamera().position() : null;
+        if (cam == null && mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null) {
+            cam = mc.gameRenderer.mainCamera().position();
         }
         if (cam == null) return;
 
@@ -225,7 +226,7 @@ public final class Backtrack extends Module {
         }
     }
 
-    public void drawWindowPass(List<Window> list, int color, float labelSize, float labelAlpha, double[] alphaSteps, boolean fill, boolean outline, int labelColor, MatrixStack matrixStack, Vec3d cam) {
+    public void drawWindowPass(List<Window> list, int color, float labelSize, float labelAlpha, double[] alphaSteps, boolean fill, boolean outline, int labelColor, PoseStack matrixStack, Vec3 cam) {
         if (list.isEmpty() || matrixStack == null || cam == null) return;
 
         float a = ((color >> 24) & 0xFF) / 255.0F;
@@ -233,11 +234,11 @@ public final class Backtrack extends Module {
         float g = ((color >> 8) & 0xFF) / 255.0F;
         float b = (color & 0xFF) / 255.0F;
 
-        matrixStack.push();
+        matrixStack.pushPose();
         matrixStack.translate(-cam.x, -cam.y, -cam.z);
         try {
-            Matrix4f matrix = matrixStack.peek().getPositionMatrix();
-            VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+            Matrix4f matrix = matrixStack.last().pose();
+            MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
 
             if (fill) {
                 VertexConsumer fillBuffer = immediate.getBuffer(BACKTRACK_FILL_LAYER);
@@ -257,13 +258,13 @@ public final class Backtrack extends Module {
                 }
             }
 
-            immediate.draw();
+            immediate.endBatch();
         } finally {
-            matrixStack.pop();
+            matrixStack.popPose();
         }
     }
 
-    private static void drawBoxFill(VertexConsumer buffer, Matrix4f matrix, Box box, float r, float g, float b, float a) {
+    private static void drawBoxFill(VertexConsumer buffer, Matrix4f matrix, AABB box, float r, float g, float b, float a) {
         float minX = (float) box.minX;
         float minY = (float) box.minY;
         float minZ = (float) box.minZ;
@@ -272,43 +273,43 @@ public final class Backtrack extends Module {
         float maxZ = (float) box.maxZ;
 
         // Down
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
 
         // Up
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
 
         // North
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
 
         // South
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
 
         // West
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
 
         // East
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
     }
 
-    private static void drawBoxLines(VertexConsumer buffer, Matrix4f matrix, Box box, float r, float g, float b, float a) {
+    private static void drawBoxLines(VertexConsumer buffer, Matrix4f matrix, AABB box, float r, float g, float b, float a) {
         float minX = (float) box.minX;
         float minY = (float) box.minY;
         float minZ = (float) box.minZ;
@@ -317,41 +318,41 @@ public final class Backtrack extends Module {
         float maxZ = (float) box.maxZ;
 
         // Bottom
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
 
         // Top
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
 
         // Verticals
-        buffer.vertex(matrix, minX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, minZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, maxX, maxY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, minY, maxZ).color(r, g, b, a);
-        buffer.vertex(matrix, minX, maxY, maxZ).color(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, minZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, maxX, maxY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, minY, maxZ).setColor(r, g, b, a);
+        buffer.addVertex(matrix, minX, maxY, maxZ).setColor(r, g, b, a);
     }
 
     private void trackWindows() {
         this.refreshWindowScale();
         this.clearWindows();
 
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             return;
         }
 
@@ -359,29 +360,29 @@ public final class Backtrack extends Module {
         long windowTime = (long) this.window();
         long maxHistory = Math.max(windowTime + 200L, 650L);
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && entity != mc.player && living.isAlive()) {
-                if (this.onlyPlayers.getValue() && !(entity instanceof PlayerEntity)) continue;
-                if (mc.player.squaredDistanceTo(living) > 144.0) continue;
+                if (this.onlyPlayers.getValue() && !(entity instanceof Player)) continue;
+                if (mc.player.distanceToSqr(living) > 144.0) continue;
 
                 List<Position> list = this.positions.computeIfAbsent(living.getId(), k -> new ArrayList<>());
                 synchronized (list) {
-                    list.add(new Position(new Vec3d(living.getX(), living.getY(), living.getZ()), living.getBoundingBox(), living.getId(), currentTime));
+                    list.add(new Position(new Vec3(living.getX(), living.getY(), living.getZ()), living.getBoundingBox(), living.getId(), currentTime));
                     list.removeIf(p -> currentTime - p.timestamp > maxHistory);
                 }
             }
         }
 
         this.positions.keySet().removeIf(id -> {
-            Entity entity = mc.world.getEntityById(id);
+            Entity entity = mc.level.getEntity(id);
             return entity == null || !entity.isAlive();
         });
 
         if (this.showBox()) {
-            for (Entity entity : mc.world.getEntities()) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
                 if (!(entity instanceof LivingEntity living) || entity == mc.player || !living.isAlive()) continue;
-                if (this.onlyPlayers.getValue() && !(entity instanceof PlayerEntity)) continue;
-                if (mc.player.squaredDistanceTo(living) > 144.0) continue;
+                if (this.onlyPlayers.getValue() && !(entity instanceof Player)) continue;
+                if (mc.player.distanceToSqr(living) > 144.0) continue;
 
                 int id = entity.getId();
                 double[] raw = windowSnapshot(entity);
@@ -409,19 +410,19 @@ public final class Backtrack extends Module {
         if (windowScale <= 0.0) {
             this.setStatus(STATUS_WINDOW_CLOSED);
             this.crosshairTargetEntity = null;
-        } else if (mc.targetedEntity != null) {
+        } else if (mc.crosshairPickEntity != null) {
             this.setStatus(STATUS_VANILLA_AIMING);
-            this.crosshairTargetEntity = mc.targetedEntity;
+            this.crosshairTargetEntity = mc.crosshairPickEntity;
         } else {
             Entity self = mc.player;
-            if (self == null || mc.world == null) {
+            if (self == null || mc.level == null) {
                 this.setStatus(STATUS_NO_PLAYER);
                 this.crosshairTargetEntity = null;
             } else {
                 double reachVal = this.reach();
-                Vec3d selfPosition = self.getCameraPosVec(1.0F);
-                Vec3d look = self.getRotationVec(1.0F);
-                Vec3d rayEnd = new Vec3d(reachVal * look.x + selfPosition.x, reachVal * look.y + selfPosition.y, reachVal * look.z + selfPosition.z);
+                Vec3 selfPosition = self.getEyePosition(1.0F);
+                Vec3 look = self.getViewVector(1.0F);
+                Vec3 rayEnd = new Vec3(reachVal * look.x + selfPosition.x, reachVal * look.y + selfPosition.y, reachVal * look.z + selfPosition.z);
                 double[] hitDistance = new double[]{0.0};
                 Entity hit = this.traceWindowTarget(selfPosition, rayEnd, hitDistance);
                 if (hit == null) {
@@ -441,8 +442,8 @@ public final class Backtrack extends Module {
         }
     }
 
-    public Entity traceWindowTarget(Vec3d start, Vec3d end, double[] hitDistance) {
-        if (mc.world == null) return null;
+    public Entity traceWindowTarget(Vec3 start, Vec3 end, double[] hitDistance) {
+        if (mc.level == null) return null;
         Entity bestEntity = null;
         double closestDist = Double.MAX_VALUE;
 
@@ -450,7 +451,7 @@ public final class Backtrack extends Module {
         long windowTime = (long) this.window();
 
         for (Map.Entry<Integer, List<Position>> entry : this.positions.entrySet()) {
-            Entity entity = mc.world.getEntityById(entry.getKey());
+            Entity entity = mc.level.getEntity(entry.getKey());
             if (entity == null || !entity.isAlive()) continue;
 
             List<Position> list = entry.getValue();
@@ -460,7 +461,7 @@ public final class Backtrack extends Module {
                 for (Position p : list) {
                     long age = currentTime - p.timestamp;
                     if (age >= 15L && age <= windowTime && p.box != null) {
-                        Optional<Vec3d> hit = p.box.raycast(start, end);
+                        Optional<Vec3> hit = p.box.clip(start, end);
                         if (hit.isPresent()) {
                             double dist = start.distanceTo(hit.get());
                             if (dist < closestDist) {
@@ -480,17 +481,17 @@ public final class Backtrack extends Module {
         return null;
     }
 
-    public double traceDistance(Entity self, Vec3d start, Vec3d end, double reachVal) {
-        if (mc.world == null || self == null) return reachVal;
-        BlockHitResult result = mc.world.raycast(new RaycastContext(
+    public double traceDistance(Entity self, Vec3 start, Vec3 end, double reachVal) {
+        if (mc.level == null || self == null) return reachVal;
+        BlockHitResult result = mc.level.clip(new ClipContext(
                 start,
                 end,
-                RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
                 self
         ));
         if (result != null && result.getType() == HitResult.Type.BLOCK) {
-            return start.distanceTo(result.getPos());
+            return start.distanceTo(result.getLocation());
         }
         return reachVal;
     }
@@ -533,7 +534,7 @@ public final class Backtrack extends Module {
     }
 
     public static boolean clientReady() {
-        return mc.player != null && mc.world != null;
+        return mc.player != null && mc.level != null;
     }
 
     public double reach() {
@@ -582,7 +583,7 @@ public final class Backtrack extends Module {
     }
 
     public Position getBestPosition(LivingEntity target) {
-        if (!this.isEnabled() || target == null || mc.player == null || mc.world == null) {
+        if (!this.isEnabled() || target == null || mc.player == null || mc.level == null) {
             return null;
         }
 
@@ -591,8 +592,8 @@ public final class Backtrack extends Module {
             return null;
         }
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d rotVec = mc.player.getRotationVec(1.0F);
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 rotVec = mc.player.getViewVector(1.0F);
         double maxReachVal = this.reach();
         double currentDist = getDistanceToBox(eyePos, target.getBoundingBox());
 
@@ -600,7 +601,7 @@ public final class Backtrack extends Module {
             return null;
         }
 
-        boolean lookingAtCurrent = target.getBoundingBox().raycast(eyePos, eyePos.add(rotVec.multiply(maxReachVal))).isPresent();
+        boolean lookingAtCurrent = target.getBoundingBox().clip(eyePos, eyePos.add(rotVec.scale(maxReachVal))).isPresent();
         if (this.smartOnly.getValue() && currentDist <= 2.85 && lookingAtCurrent) {
             return null;
         }
@@ -618,7 +619,7 @@ public final class Backtrack extends Module {
                     if (dist > maxReachVal) continue;
                     if (this.checkWalls.getValue() && this.checkWall(eyePos, p.box.getCenter())) continue;
 
-                    Optional<Vec3d> rayHit = p.box.raycast(eyePos, eyePos.add(rotVec.multiply(maxReachVal + 0.5)));
+                    Optional<Vec3> rayHit = p.box.clip(eyePos, eyePos.add(rotVec.scale(maxReachVal + 0.5)));
                     boolean lookingAtOld = rayHit.isPresent();
 
                     double score = dist + (lookingAtOld ? 0.0 : 1.2) + (double) age * 0.003;
@@ -635,14 +636,14 @@ public final class Backtrack extends Module {
 
     public boolean shouldTargetBacktrack(LivingEntity target) {
         if (!this.isEnabled() || target == null || mc.player == null) return false;
-        Vec3d eyePos = mc.player.getEyePos();
+        Vec3 eyePos = mc.player.getEyePosition();
         double currentDist = getDistanceToBox(eyePos, target.getBoundingBox());
         float reachVal = this.reach.getValue();
         if (currentDist > reachVal) return true;
         if (!smartOnly.getValue()) return true;
 
-        Vec3d rotVec = mc.player.getRotationVec(1.0F);
-        boolean lookingAtCurrent = target.getBoundingBox().raycast(eyePos, eyePos.add(rotVec.multiply((double) reachVal))).isPresent();
+        Vec3 rotVec = mc.player.getViewVector(1.0F);
+        boolean lookingAtCurrent = target.getBoundingBox().clip(eyePos, eyePos.add(rotVec.scale((double) reachVal))).isPresent();
         return !(currentDist <= 2.85 && lookingAtCurrent);
     }
 
@@ -657,10 +658,10 @@ public final class Backtrack extends Module {
                 return;
             }
 
-            this.savedPos.put(living.getId(), new Vec3d(living.getX(), living.getY(), living.getZ()));
+            this.savedPos.put(living.getId(), new Vec3(living.getX(), living.getY(), living.getZ()));
             this.savedBox.put(living.getId(), living.getBoundingBox());
             this.bestPos = best.position;
-            living.setPosition(best.position.x, best.position.y, best.position.z);
+            living.setPos(best.position.x, best.position.y, best.position.z);
             living.setBoundingBox(best.box);
         } catch (Throwable ignored) {
         }
@@ -669,10 +670,10 @@ public final class Backtrack extends Module {
     public void restore(Entity entity) {
         try {
             if (entity instanceof LivingEntity living) {
-                Vec3d pos = this.savedPos.remove(living.getId());
-                Box box = this.savedBox.remove(living.getId());
+                Vec3 pos = this.savedPos.remove(living.getId());
+                AABB box = this.savedBox.remove(living.getId());
                 if (pos != null) {
-                    living.setPosition(pos.x, pos.y, pos.z);
+                    living.setPos(pos.x, pos.y, pos.z);
                 }
                 if (box != null) {
                     living.setBoundingBox(box);
@@ -685,13 +686,13 @@ public final class Backtrack extends Module {
 
     public void restoreAll() {
         try {
-            for (Map.Entry<Integer, Vec3d> entry : this.savedPos.entrySet()) {
-                Entity entity = mc.world != null ? mc.world.getEntityById(entry.getKey()) : null;
+            for (Map.Entry<Integer, Vec3> entry : this.savedPos.entrySet()) {
+                Entity entity = mc.level != null ? mc.level.getEntity(entry.getKey()) : null;
                 if (entity instanceof LivingEntity living) {
-                    Vec3d pos = entry.getValue();
-                    Box box = this.savedBox.get(entry.getKey());
+                    Vec3 pos = entry.getValue();
+                    AABB box = this.savedBox.get(entry.getKey());
                     if (pos != null) {
-                        living.setPosition(pos.x, pos.y, pos.z);
+                        living.setPos(pos.x, pos.y, pos.z);
                     }
                     if (box != null) {
                         living.setBoundingBox(box);
@@ -710,17 +711,17 @@ public final class Backtrack extends Module {
         this.bestPos = null;
     }
 
-    public static double getDistanceToBox(Vec3d point, Box box) {
-        double x = MathHelper.clamp(point.x, box.minX, box.maxX);
-        double y = MathHelper.clamp(point.y, box.minY, box.maxY);
-        double z = MathHelper.clamp(point.z, box.minZ, box.maxZ);
-        return point.distanceTo(new Vec3d(x, y, z));
+    public static double getDistanceToBox(Vec3 point, AABB box) {
+        double x = Mth.clamp(point.x, box.minX, box.maxX);
+        double y = Mth.clamp(point.y, box.minY, box.maxY);
+        double z = Mth.clamp(point.z, box.minZ, box.maxZ);
+        return point.distanceTo(new Vec3(x, y, z));
     }
 
     public static int getPlayerPing() {
         try {
-            if (mc.player != null && mc.getNetworkHandler() != null) {
-                PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
+            if (mc.player != null && mc.getConnection() != null) {
+                PlayerInfo entry = mc.getConnection().getPlayerInfo(mc.player.getUUID());
                 return entry != null ? Math.max(0, entry.getLatency()) : 50;
             } else {
                 return 50;
@@ -741,50 +742,50 @@ public final class Backtrack extends Module {
         }
     }
 
-    private boolean checkWall(Vec3d start, Vec3d end) {
-        if (mc.world == null || mc.player == null) {
+    private boolean checkWall(Vec3 start, Vec3 end) {
+        if (mc.level == null || mc.player == null) {
             return false;
         } else {
-            BlockHitResult result = mc.world.raycast(new RaycastContext(
+            BlockHitResult result = mc.level.clip(new ClipContext(
                     start,
                     end,
-                    RaycastContext.ShapeType.COLLIDER,
-                    RaycastContext.FluidHandling.NONE,
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
                     mc.player
             ));
             return result != null && result.getType() == HitResult.Type.BLOCK;
         }
     }
 
-    private static final RenderPipeline BACKTRACK_LINES_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "backtrack_box_lines"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline BACKTRACK_LINES_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "backtrack_box_lines"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.TRANSLUCENT)
                     .build()
     );
 
-    private static final RenderLayer BACKTRACK_LINES_LAYER = RenderLayer.of(
+    private static final RenderType BACKTRACK_LINES_LAYER = RenderType.create(
             "backtrack_box_lines",
-            RenderSetup.builder(BACKTRACK_LINES_PIPELINE).expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(BACKTRACK_LINES_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderPipeline BACKTRACK_FILL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "backtrack_box_fill"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline BACKTRACK_FILL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "backtrack_box_fill"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.TRANSLUCENT)
                     .build()
     );
 
-    private static final RenderLayer BACKTRACK_FILL_LAYER = RenderLayer.of(
+    private static final RenderType BACKTRACK_FILL_LAYER = RenderType.create(
             "backtrack_box_fill",
-            RenderSetup.builder(BACKTRACK_FILL_PIPELINE).expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(BACKTRACK_FILL_PIPELINE).createRenderSetup()
     );
 }

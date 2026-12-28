@@ -1,48 +1,49 @@
 package daunleak.base.utils.render.font;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.utils.render.DrawBatcher;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.util.Identifier;
 import org.lwjgl.system.MemoryUtil;
 import daunleak.base.utils.colors.ColorFormatting;
 
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.Identifier;
 
 public class FontPipeline implements DrawBatcher.Batched {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/msdf");
-    private static final Identifier SHADER_ID = Identifier.of("client", "core/msdf");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/msdf");
+    private static final Identifier SHADER_ID = Identifier.fromNamespaceAndPath("client", "core/msdf");
 
     private static final float FIXED_GUI_SCALE = 2.0f;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(SHADER_ID)
                     .withFragmentShader(SHADER_ID)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("FontData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build());
@@ -131,15 +132,15 @@ public class FontPipeline implements DrawBatcher.Batched {
     }
 
     private int getFixedScaledWidth() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return 960;
-        return (int) Math.ceil((double) client.getWindow().getFramebufferWidth() / FIXED_GUI_SCALE);
+        return (int) Math.ceil((double) client.getWindow().getWidth() / FIXED_GUI_SCALE);
     }
 
     private int getFixedScaledHeight() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return 540;
-        return (int) Math.ceil((double) client.getWindow().getFramebufferHeight() / FIXED_GUI_SCALE);
+        return (int) Math.ceil((double) client.getWindow().getHeight() / FIXED_GUI_SCALE);
     }
 
     private void ensureInitialized() {
@@ -182,8 +183,8 @@ public class FontPipeline implements DrawBatcher.Batched {
     public void drawText(FontAtlas atlas, String text, float x, float y, float size, int color,
                          float outlineWidth, int outlineColor, float rotation) {
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
         if (text == null || text.isEmpty()) return;
 
         text = preprocessText(text);
@@ -282,8 +283,8 @@ public class FontPipeline implements DrawBatcher.Batched {
 
     public void drawTextFading(FontAtlas atlas, String text, float x, float y, float size,
                                float maxWidth, int color) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
         if (text == null || text.isEmpty()) return;
 
         if (getTextWidth(atlas, text, size) <= maxWidth) {
@@ -366,8 +367,8 @@ public class FontPipeline implements DrawBatcher.Batched {
 
     public void drawTextFadingReverse(FontAtlas atlas, String text, float x, float y, float size,
                                       float maxWidth, int color) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
         if (text == null || text.isEmpty()) return;
 
         if (getTextWidth(atlas, text, size) <= maxWidth) {
@@ -459,8 +460,8 @@ public class FontPipeline implements DrawBatcher.Batched {
 
     public void drawTextRightAlignFadeLeft(FontAtlas atlas, String text, float rightX, float y, float size,
                                            float fadeStartX, int color) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
         if (text == null || text.isEmpty()) return;
 
         float totalWidth = getTextWidth(atlas, text, size);
@@ -548,8 +549,8 @@ public class FontPipeline implements DrawBatcher.Batched {
     public void drawTextRotatedAroundPoint(FontAtlas atlas, String text, float x, float y, float size, int color,
                                            float outlineWidth, int outlineColor, float rotation, float pivotX, float pivotY) {
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
         if (text == null || text.isEmpty()) return;
 
         text = preprocessText(text);
@@ -660,8 +661,8 @@ public class FontPipeline implements DrawBatcher.Batched {
 
         sealing = true;
         try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.getFramebuffer() == null) {
+            Minecraft client = Minecraft.getInstance();
+            if (daunleak.base.utils.render.RenderTargets.main(client) == null) {
                 batchedChars = 0;
                 currentAtlas = null;
                 return;
@@ -676,7 +677,7 @@ public class FontPipeline implements DrawBatcher.Batched {
 
             GpuTexture gpuTexture;
             try {
-                gpuTexture = texture.getGlTexture();
+                gpuTexture = texture.getTexture();
             } catch (Exception e) {
                 batchedChars = 0;
                 currentAtlas = null;
@@ -742,16 +743,16 @@ public class FontPipeline implements DrawBatcher.Batched {
     public void drawBatch(RenderPass pass) {
         if (chunks.isEmpty()) return;
 
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
-        pass.setPipeline(PIPELINE);
-        pass.setVertexBuffer(0, dummyVertexBuffer);
+        pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+        pass.setVertexBuffer(0, dummyVertexBuffer.slice());
 
         for (FontChunk chunk : chunks) {
             if (chunk.view().isClosed()) continue;
-            pass.bindTexture("Sampler0", chunk.view(), sampler);
+            pass.setUniform("Sampler0", chunk.view(), sampler);
             pass.setUniform("FontData", chunk.buffer());
-            pass.draw(0, chunk.count() * 6);
+            pass.draw(0, chunk.count() * 6, 0, 1);
         }
 
         chunks.clear();

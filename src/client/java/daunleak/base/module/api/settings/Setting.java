@@ -47,7 +47,7 @@ public class Setting<Value> implements ISetting, IMinecraft {
 
     public Setting<?> set(Value value) {
         this.value = value;
-        if (mc.world != null && mc.player != null && onAction != null) {
+        if (mc.level != null && mc.player != null && onAction != null) {
             onAction.run();
         }
         return this;
@@ -56,7 +56,7 @@ public class Setting<Value> implements ISetting, IMinecraft {
     @Override
     public Setting<?> setVisible(Supplier<Boolean> value) {
         visible = value;
-        if (mc.world != null && mc.player != null && onSetVisible != null) {
+        if (mc.level != null && mc.player != null && onSetVisible != null) {
             onSetVisible.run();
         }
         return this;

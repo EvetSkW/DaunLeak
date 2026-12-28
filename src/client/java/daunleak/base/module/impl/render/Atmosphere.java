@@ -1,9 +1,15 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.event_impl.FogEvent;
@@ -19,49 +25,44 @@ import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.math.MathUtil;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.render.AtmospherePipeline;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.block.GrassBlock;
-import net.minecraft.block.LeavesBlock;
-import net.minecraft.block.PlantBlock;
-import net.minecraft.block.TallPlantBlock;
-import net.minecraft.block.VineBlock;
-import net.minecraft.block.SnowyBlock;
-import net.minecraft.block.MossBlock;
-import net.minecraft.block.CarpetBlock;
-import net.minecraft.block.SugarCaneBlock;
-import net.minecraft.block.CactusBlock;
-import net.minecraft.block.BambooBlock;
-import net.minecraft.block.BambooShootBlock;
-import net.minecraft.block.LilyPadBlock;
-import net.minecraft.block.BigDripleafBlock;
-import net.minecraft.block.SmallDripleafBlock;
-import net.minecraft.block.SporeBlossomBlock;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.render.fog.FogData;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BlockModelPart;
-import net.minecraft.client.render.model.BlockStateModel;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.player.LocalPlayer;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.world.level.block.BambooSaplingBlock;
+import net.minecraft.world.level.block.BambooStalkBlock;
+import net.minecraft.world.level.block.BigDripleafBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BonemealableFeaturePlacerBlock;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.GrassBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.SmallDripleafBlock;
+import net.minecraft.world.level.block.SnowyBlock;
+import net.minecraft.world.level.block.SporeBlossomBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.VegetationBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.LilyPadBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -166,7 +167,7 @@ public class Atmosphere extends Module {
 
     private final List<AmbientParticle> ambientParticles = new ArrayList<>();
     private final List<GroundRipple> groundRipples = new ArrayList<>();
-    private final BufferAllocator particleBufferAllocator = new BufferAllocator(1 << 13);
+    private final ByteBufferBuilder particleBufferAllocator = new ByteBufferBuilder(1 << 13);
     private long lastTimeNanos = System.nanoTime();
     private String lastVibe = "";
     private long startTimeMillis = System.currentTimeMillis();
@@ -201,11 +202,7 @@ public class Atmosphere extends Module {
 
     private void reloadWorldRender() {
         clearState();
-        if (mc.worldRenderer != null) {
-            try {
-                mc.worldRenderer.reload();
-            } catch (Exception ignored) {}
-        }
+        daunleak.base.utils.render.RenderTargets.invalidateChunks(mc);
     }
 
     public int getVibeIndex() {
@@ -283,7 +280,7 @@ public class Atmosphere extends Module {
 
     public void applyFog(FogData fog) {
         float end = this.fogDistance.getValue();
-        float span = MathHelper.clamp(end / 8.0F, 5.0F, 60.0F);
+        float span = Mth.clamp(end / 8.0F, 5.0F, 60.0F);
         float start = Math.max(0.0F, end - span);
         fog.environmentalStart = start;
         fog.environmentalEnd = end;
@@ -308,10 +305,11 @@ public class Atmosphere extends Module {
     public BakedQuad getSnowQuad() {
         if (snowQuadCache != null) return snowQuadCache;
         try {
-            if (mc.getBlockRenderManager() != null) {
-                BlockStateModel model = mc.getBlockRenderManager().getModel(Blocks.SNOW_BLOCK.getDefaultState());
+            if (mc.getModelManager() != null) {
+                BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(Blocks.SNOW_BLOCK.defaultBlockState());
                 if (model != null) {
-                    List<BlockModelPart> parts = model.getParts(Random.create(42L));
+                    List<BlockStateModelPart> parts = new java.util.ArrayList<>();
+                    model.collectParts(RandomSource.create(42L), parts);
                     if (parts != null && !parts.isEmpty()) {
                         List<BakedQuad> quads = parts.getFirst().getQuads(Direction.UP);
                         if (quads != null && !quads.isEmpty()) {
@@ -331,11 +329,12 @@ public class Atmosphere extends Module {
         BakedQuad sideQuad = (idx >= 0 && idx < snowySideQuadCache.length) ? snowySideQuadCache[idx] : null;
         if (sideQuad == null) {
             try {
-                if (mc.getBlockRenderManager() != null) {
-                    BlockState snowyState = Blocks.GRASS_BLOCK.getDefaultState().with(SnowyBlock.SNOWY, true);
-                    BlockStateModel model = mc.getBlockRenderManager().getModel(snowyState);
+                if (mc.getModelManager() != null) {
+                    BlockState snowyState = Blocks.GRASS_BLOCK.defaultBlockState().setValue(SnowyBlock.SNOWY, true);
+                    BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(snowyState);
                     if (model != null) {
-                        List<BlockModelPart> parts = model.getParts(Random.create(42L));
+                        List<BlockStateModelPart> parts = new java.util.ArrayList<>();
+                    model.collectParts(RandomSource.create(42L), parts);
                         if (parts != null && !parts.isEmpty()) {
                             List<BakedQuad> quads = parts.getFirst().getQuads(face);
                             if (quads != null && !quads.isEmpty()) {
@@ -361,11 +360,8 @@ public class Atmosphere extends Module {
                 sideQuad.packedUV1(),
                 sideQuad.packedUV2(),
                 sideQuad.packedUV3(),
-                -1,
-                originalQuad.face(),
-                sideQuad.sprite(),
-                originalQuad.shade(),
-                originalQuad.lightEmission()
+                originalQuad.direction(),
+                sideQuad.materialInfo()
         );
     }
 
@@ -381,15 +377,12 @@ public class Atmosphere extends Module {
                 snow.packedUV1(),
                 snow.packedUV2(),
                 snow.packedUV3(),
-                -1,
-                originalQuad.face(),
-                snow.sprite(),
-                originalQuad.shade(),
-                originalQuad.lightEmission()
+                originalQuad.direction(),
+                snow.materialInfo()
         );
     }
 
-    public BakedQuad getAtmosphereQuad(BlockState state, BlockRenderView world, BlockPos pos, BakedQuad quad) {
+    public BakedQuad getAtmosphereQuad(BlockState state, BlockAndTintGetter world, BlockPos pos, BakedQuad quad) {
         if (!this.isEnabled() || !this.changeColors.getValue() || quad == null || state == null) {
             return quad;
         }
@@ -402,11 +395,11 @@ public class Atmosphere extends Module {
                 return quad;
             }
 
-            Direction face = quad.face();
+            Direction face = quad.direction();
             if (face == Direction.UP) {
                 if (world != null && pos != null) {
-                    BlockState above = world.getBlockState(pos.up());
-                    if (above != null && above.isOpaqueFullCube()) {
+                    BlockState above = world.getBlockState(pos.above());
+                    if (above != null && above.isSolidRender()) {
                         return quad;
                     }
                 }
@@ -420,15 +413,15 @@ public class Atmosphere extends Module {
         return quad;
     }
 
-    public int getCustomBlockColor(BlockState state, BlockRenderView world, BlockPos pos, int tintIndex) {
+    public int getCustomBlockColor(BlockState state, BlockAndTintGetter world, BlockPos pos, int tintIndex) {
         if (state == null) return 0;
         int vibe = getVibeIndex();
 
         Block block = state.getBlock();
-        if (block instanceof LeavesBlock || block instanceof PlantBlock || block instanceof TallPlantBlock
-                || block instanceof VineBlock || block instanceof MossBlock || block instanceof CarpetBlock
-                || block instanceof SugarCaneBlock || block instanceof CactusBlock || block instanceof BambooBlock
-                || block instanceof BambooShootBlock || block instanceof LilyPadBlock
+        if (block instanceof LeavesBlock || block instanceof VegetationBlock || block instanceof DoublePlantBlock
+                || block instanceof VineBlock || block instanceof BonemealableFeaturePlacerBlock || block instanceof CarpetBlock
+                || block instanceof SugarCaneBlock || block instanceof CactusBlock || block instanceof BambooStalkBlock
+                || block instanceof BambooSaplingBlock || block instanceof LilyPadBlock
                 || block instanceof BigDripleafBlock || block instanceof SmallDripleafBlock
                 || block instanceof SporeBlossomBlock) {
             return getFoliageColor();
@@ -438,7 +431,7 @@ public class Atmosphere extends Module {
             return getGrassColor();
         }
 
-        if (block instanceof FluidBlock) {
+        if (block instanceof LiquidBlock) {
             return getWaterColor();
         }
 
@@ -462,11 +455,11 @@ public class Atmosphere extends Module {
             reloadWorldRender();
         }
 
-        if (!this.particles.getValue() || mc.world == null || mc.player == null) {
+        if (!this.particles.getValue() || mc.level == null || mc.player == null) {
             return;
         }
 
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         int maxParticles = this.particleAmount.getValue().intValue();
 
         if (this.ambientParticles.size() < maxParticles) {
@@ -480,32 +473,32 @@ public class Atmosphere extends Module {
                 double pz = player.getZ() + Math.sin(angle) * dist;
                 double py = player.getY() + MathUtil.randomValue(-1.0, 16.0);
 
-                Vec3d pos = new Vec3d(px, py, pz);
-                Vec3d vel;
+                Vec3 pos = new Vec3(px, py, pz);
+                Vec3 vel;
                 int color;
                 float size;
                 boolean isRain = false;
 
                 switch (vibe) {
                     case 1 -> { // Summer: floating glowing sun motes
-                        vel = new Vec3d(MathUtil.randomValue(-0.015, 0.015), MathUtil.randomValue(0.01, 0.03), MathUtil.randomValue(-0.015, 0.015));
+                        vel = new Vec3(MathUtil.randomValue(-0.015, 0.015), MathUtil.randomValue(0.01, 0.03), MathUtil.randomValue(-0.015, 0.015));
                         color = ColorUtil.getColor(255, 235, 140, 220);
                         size = 0.08F + (float) Math.random() * 0.06F;
                     }
                     case 2 -> { // Autumn: falling orange leaves
-                        vel = new Vec3d(MathUtil.randomValue(-0.03, 0.03) + 0.02, MathUtil.randomValue(-0.05, -0.02), MathUtil.randomValue(-0.03, 0.03));
+                        vel = new Vec3(MathUtil.randomValue(-0.03, 0.03) + 0.02, MathUtil.randomValue(-0.05, -0.02), MathUtil.randomValue(-0.03, 0.03));
                         int[] autumnCols = {0xFFEA580C, 0xFFF59E0B, 0xFFDC2626, 0xFFD97706};
                         color = autumnCols[MathUtil.randomInt(0, autumnCols.length - 1)];
                         size = 0.12F + (float) Math.random() * 0.08F;
                     }
                     case 3 -> { // Spring: fast falling rain droplets
-                        vel = new Vec3d(MathUtil.randomValue(-0.03, 0.03), MathUtil.randomValue(-0.80, -0.95), MathUtil.randomValue(-0.03, 0.03));
+                        vel = new Vec3(MathUtil.randomValue(-0.03, 0.03), MathUtil.randomValue(-0.80, -0.95), MathUtil.randomValue(-0.03, 0.03));
                         color = ColorUtil.getColor(180, 215, 255, 190);
                         size = 0.22F + (float) Math.random() * 0.10F;
                         isRain = true;
                     }
                     default -> { // Winter: falling snowflakes all around player
-                        vel = new Vec3d(MathUtil.randomValue(-0.02, 0.02), MathUtil.randomValue(-0.07, -0.03), MathUtil.randomValue(-0.02, 0.02));
+                        vel = new Vec3(MathUtil.randomValue(-0.02, 0.02), MathUtil.randomValue(-0.07, -0.03), MathUtil.randomValue(-0.02, 0.02));
                         color = ColorUtil.getColor(245, 250, 255, 245);
                         size = 0.08F + (float) Math.random() * 0.07F;
                     }
@@ -519,12 +512,12 @@ public class Atmosphere extends Module {
         this.ambientParticles.removeIf(p -> {
             boolean expired = (now - p.spawnTime > (p.isRain ? 2500 : 9000));
             boolean tooLow = (p.pos.y < player.getY() - 3.0);
-            boolean tooFar = (player.squaredDistanceTo(p.pos) > 676.0); // > 26 blocks
+            boolean tooFar = (player.distanceToSqr(p.pos) > 676.0); // > 26 blocks
             if ((tooLow || expired) && p.isRain && Math.random() < 0.35) {
                 // Spawn ripple splash on ground
                 double floorY = Math.floor(p.pos.y) + 0.02;
                 if (Math.abs(p.pos.y - floorY) < 1.5) {
-                    this.groundRipples.add(new GroundRipple(new Vec3d(p.pos.x, floorY, p.pos.z), now));
+                    this.groundRipples.add(new GroundRipple(new Vec3(p.pos.x, floorY, p.pos.z), now));
                 }
             }
             return expired || tooLow || tooFar;
@@ -552,23 +545,23 @@ public class Atmosphere extends Module {
             return;
         }
 
-        MatrixStack matrix = event.getMatrixStack();
+        PoseStack matrix = event.getMatrixStack();
         long now = System.nanoTime();
         double deltaTime = (now - this.lastTimeNanos) / 1_000_000_000.0;
         this.lastTimeNanos = now;
 
-        matrix.push();
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(this.particleBufferAllocator);
+        matrix.pushPose();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(this.particleBufferAllocator);
 
         int vibe = getVibeIndex();
         Identifier texture = switch (vibe) {
-            case 1 -> Identifier.of("client", "textures/particles/glow.png");
-            case 2 -> Identifier.of("client", "textures/particles/pumpkin.png");
-            case 3 -> Identifier.of("client", "textures/particles/sparkle.png");
-            default -> Identifier.of("client", "textures/particles/snowflake.png");
+            case 1 -> Identifier.fromNamespaceAndPath("client", "textures/particles/glow.png");
+            case 2 -> Identifier.fromNamespaceAndPath("client", "textures/particles/pumpkin.png");
+            case 3 -> Identifier.fromNamespaceAndPath("client", "textures/particles/sparkle.png");
+            default -> Identifier.fromNamespaceAndPath("client", "textures/particles/snowflake.png");
         };
 
-        RenderLayer layer = PARTICLE_LAYER.apply(texture);
+        RenderType layer = PARTICLE_LAYER.apply(texture);
         VertexConsumer buffer = immediate.getBuffer(layer);
 
         for (AmbientParticle p : this.ambientParticles) {
@@ -577,75 +570,74 @@ public class Atmosphere extends Module {
             long age = System.currentTimeMillis() - p.spawnTime;
             long maxLife = p.isRain ? 2000L : 8000L;
             float lifeProgress = (float) age / (float) maxLife;
-            float alphaFactor = (float) Math.sin(MathHelper.clamp(lifeProgress, 0.0F, 1.0F) * Math.PI);
+            float alphaFactor = (float) Math.sin(Mth.clamp(lifeProgress, 0.0F, 1.0F) * Math.PI);
             int alpha = (int) (255 * alphaFactor);
             if (alpha <= 0) continue;
 
             int col = ColorUtil.replAlpha(p.color, alpha);
 
-            matrix.push();
+            matrix.pushPose();
             setupOrientationMatrix(matrix, p.pos.x, p.pos.y, p.pos.z);
-            matrix.multiply(mc.gameRenderer.getCamera().getRotation());
+            matrix.rotate(mc.gameRenderer.mainCamera().rotation());
 
             if (!p.isRain) {
-                matrix.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(p.rotation));
-                MatrixStack.Entry entry = matrix.peek();
-                drawParticleQuad(buffer, entry.getPositionMatrix(), entry.getNormalMatrix(), -p.size, -p.size, p.size * 2, p.size * 2, col, alpha);
+                matrix.rotate(Axis.ZP.rotationDegrees(p.rotation));
+                PoseStack.Pose entry = matrix.last();
+                drawParticleQuad(buffer, entry.pose(), entry.normal(), -p.size, -p.size, p.size * 2, p.size * 2, col, alpha);
             } else {
                 // Rain streak
-                MatrixStack.Entry entry = matrix.peek();
-                drawRainStreak(buffer, entry.getPositionMatrix(), entry.getNormalMatrix(), 0, -p.size, 0.035F, p.size * 2.2F, col, alpha);
+                PoseStack.Pose entry = matrix.last();
+                drawRainStreak(buffer, entry.pose(), entry.normal(), 0, -p.size, 0.035F, p.size * 2.2F, col, alpha);
             }
 
-            matrix.pop();
+            matrix.popPose();
         }
 
         // Draw ground ripple splashes for rain
         if (vibe == 3 && !this.groundRipples.isEmpty()) {
-            RenderLayer rippleLayer = PARTICLE_LAYER.apply(Identifier.of("client", "textures/particles/circle.png"));
+            RenderType rippleLayer = PARTICLE_LAYER.apply(Identifier.fromNamespaceAndPath("client", "textures/particles/circle.png"));
             VertexConsumer ripBuffer = immediate.getBuffer(rippleLayer);
             long currentTime = System.currentTimeMillis();
 
             for (GroundRipple r : this.groundRipples) {
                 long age = currentTime - r.spawnTime;
-                float progress = MathHelper.clamp((float) age / 350.0F, 0.0F, 1.0F);
+                float progress = Mth.clamp((float) age / 350.0F, 0.0F, 1.0F);
                 float radius = 0.06F + progress * 0.32F;
                 int alpha = (int) ((1.0F - progress) * 180);
                 if (alpha <= 0) continue;
 
                 int ripColor = ColorUtil.getColor(190, 225, 255, alpha);
 
-                matrix.push();
+                matrix.pushPose();
                 setupOrientationMatrix(matrix, r.pos.x, r.pos.y, r.pos.z);
-                MatrixStack.Entry entry = matrix.peek();
-                drawHorizontalQuad(ripBuffer, entry.getPositionMatrix(), entry.getNormalMatrix(), -radius, -radius, radius * 2, radius * 2, ripColor, alpha);
-                matrix.pop();
+                PoseStack.Pose entry = matrix.last();
+                drawHorizontalQuad(ripBuffer, entry.pose(), entry.normal(), -radius, -radius, radius * 2, radius * 2, ripColor, alpha);
+                matrix.popPose();
             }
         }
 
-        immediate.draw();
-        matrix.pop();
+        immediate.endBatch();
+        matrix.popPose();
     }
 
-    private static final RenderPipeline TEXTURED_PARTICLES_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/atmosphere_particles"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline TEXTURED_PARTICLES_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/atmosphere_particles"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    public static final Function<Identifier, RenderLayer> PARTICLE_LAYER =
+    public static final Function<Identifier, RenderType> PARTICLE_LAYER =
             Util.memoize(tex -> {
                 RenderSetup setup = RenderSetup.builder(TEXTURED_PARTICLES_PIPELINE)
-                        .texture("Sampler0", tex)
-                        .translucent()
-                        .expectedBufferSize(2048)
-                        .build();
-                return RenderLayer.of("atmosphere_part", setup);
+                        .withTexture("Sampler0", tex)
+                        .sortOnUpload()
+                        .createRenderSetup();
+                return RenderType.create("atmosphere_part", setup);
             });
 
     private static final Vector3f REUSABLE_NORMAL = new Vector3f(0, 0, 1);
@@ -664,10 +656,10 @@ public class Atmosphere extends Module {
         float x2 = x + width;
         float y2 = y + height;
 
-        buffer.vertex(matrix, x1, y1, 0.0f).color(r, g, b, alpha).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y1, 0.0f).color(r, g, b, alpha).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y2, 0.0f).color(r, g, b, alpha).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x1, y2, 0.0f).color(r, g, b, alpha).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y1, 0.0f).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y1, 0.0f).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y2, 0.0f).setColor(r, g, b, alpha).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y2, 0.0f).setColor(r, g, b, alpha).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
     }
 
     private void drawRainStreak(VertexConsumer buffer, Matrix4f matrix, Matrix3f normalMatrix, float x, float y, float width, float height, int color, int alpha) {
@@ -684,10 +676,10 @@ public class Atmosphere extends Module {
         float y1 = y;
         float y2 = y + height;
 
-        buffer.vertex(matrix, x1, y1, 0.0f).color(r, g, b, alpha).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y1, 0.0f).color(r, g, b, alpha).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y2, 0.0f).color(r, g, b, alpha).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x1, y2, 0.0f).color(r, g, b, alpha).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y1, 0.0f).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y1, 0.0f).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y2, 0.0f).setColor(r, g, b, alpha).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y2, 0.0f).setColor(r, g, b, alpha).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
     }
 
     private void drawHorizontalQuad(VertexConsumer buffer, Matrix4f matrix, Matrix3f normalMatrix, float x, float z, float width, float depth, int color, int alpha) {
@@ -700,20 +692,20 @@ public class Atmosphere extends Module {
         float x2 = x + width;
         float z2 = z + depth;
 
-        buffer.vertex(matrix, x1, 0.0f, z1).color(r, g, b, alpha).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0.0f, 1.0f, 0.0f);
-        buffer.vertex(matrix, x1, 0.0f, z2).color(r, g, b, alpha).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0.0f, 1.0f, 0.0f);
-        buffer.vertex(matrix, x2, 0.0f, z2).color(r, g, b, alpha).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0.0f, 1.0f, 0.0f);
-        buffer.vertex(matrix, x2, 0.0f, z1).color(r, g, b, alpha).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0.0f, 1.0f, 0.0f);
+        buffer.addVertex(matrix, x1, 0.0f, z1).setColor(r, g, b, alpha).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0.0f, 1.0f, 0.0f);
+        buffer.addVertex(matrix, x1, 0.0f, z2).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0.0f, 1.0f, 0.0f);
+        buffer.addVertex(matrix, x2, 0.0f, z2).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0.0f, 1.0f, 0.0f);
+        buffer.addVertex(matrix, x2, 0.0f, z1).setColor(r, g, b, alpha).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0.0f, 1.0f, 0.0f);
     }
 
-    public static void setupOrientationMatrix(MatrixStack matrix, double x, double y, double z) {
-        final Vec3d renderPos = mc.getEntityRenderDispatcher().camera.getCameraPos();
+    public static void setupOrientationMatrix(PoseStack matrix, double x, double y, double z) {
+        final Vec3 renderPos = mc.getEntityRenderDispatcher().camera.position();
         matrix.translate(x - renderPos.x, y - renderPos.y, z - renderPos.z);
     }
 
     private static class AmbientParticle {
-        Vec3d pos;
-        Vec3d vel;
+        Vec3 pos;
+        Vec3 vel;
         final int color;
         final float size;
         final long spawnTime;
@@ -721,7 +713,7 @@ public class Atmosphere extends Module {
         final float rotSpeed;
         final boolean isRain;
 
-        AmbientParticle(Vec3d pos, Vec3d vel, int color, float size, long spawnTime, boolean isRain) {
+        AmbientParticle(Vec3 pos, Vec3 vel, int color, float size, long spawnTime, boolean isRain) {
             this.pos = pos;
             this.vel = vel;
             this.color = color;
@@ -734,7 +726,7 @@ public class Atmosphere extends Module {
 
         void update(double deltaTime) {
             double ticks = deltaTime * 60.0;
-            pos = pos.add(vel.multiply(ticks));
+            pos = pos.add(vel.scale(ticks));
             if (!isRain) {
                 rotation += rotSpeed * deltaTime;
             }
@@ -742,10 +734,10 @@ public class Atmosphere extends Module {
     }
 
     private static class GroundRipple {
-        final Vec3d pos;
+        final Vec3 pos;
         final long spawnTime;
 
-        GroundRipple(Vec3d pos, long spawnTime) {
+        GroundRipple(Vec3 pos, long spawnTime) {
             this.pos = pos;
             this.spawnTime = spawnTime;
         }

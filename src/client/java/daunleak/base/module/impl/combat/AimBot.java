@@ -13,20 +13,20 @@ import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.aura.RayTraceUtils;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.mob.SlimeEntity;
-import net.minecraft.entity.passive.AnimalEntity;
-import net.minecraft.entity.passive.VillagerEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import daunleak.base.utils.aura.BoxPoints;
 
 import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.cubemob.Slime;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Aim Assist",
@@ -99,7 +99,7 @@ public class AimBot extends Module {
             target = AttackAura.target;
         }
 
-        if (target == null || mc.player == null || mc.world == null) {
+        if (target == null || mc.player == null || mc.level == null) {
             target = null;
 
             return;
@@ -113,9 +113,9 @@ public class AimBot extends Module {
             return;
         }
 
-        if (target != null && mc.player != null && mc.world != null && (!onlyHelpToInput.getValue() || !RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), 3, target))) {
-            Vec3d vec = BoxPoints.getBestVector3dOnEntityBox(target.getBoundingBox(),false
-            ).subtract(mc.player.getEyePos()).normalize();
+        if (target != null && mc.player != null && mc.level != null && (!onlyHelpToInput.getValue() || !RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), 3, target))) {
+            Vec3 vec = BoxPoints.getBestVector3dOnEntityBox(target.getBoundingBox(),false
+            ).subtract(mc.player.getEyePosition()).normalize();
 
             if (useNoise.getValue()) {
                 float maxNoise = noiseStrength.getValue();
@@ -124,8 +124,8 @@ public class AimBot extends Module {
                 noiseX += (float) (ThreadLocalRandom.current().nextDouble(-noiseStep, noiseStep));
                 noiseY += (float) (ThreadLocalRandom.current().nextDouble(-noiseStep, noiseStep));
 
-                noiseX = MathHelper.clamp(noiseX, -maxNoise, maxNoise);
-                noiseY = MathHelper.clamp(noiseY, -maxNoise, maxNoise);
+                noiseX = Mth.clamp(noiseX, -maxNoise, maxNoise);
+                noiseY = Mth.clamp(noiseY, -maxNoise, maxNoise);
             } else {
                 noiseX = 0;
                 noiseY = 0;
@@ -140,34 +140,34 @@ public class AimBot extends Module {
                 finalSpeedX += randomFactor;
                 finalSpeedY += randomFactor;
 
-                if (mc.player.handSwingProgress > 0) {
+                if (mc.player.isSwinging()) {
                     finalSpeedX *= attackSpeedBoost.getValue();
                     finalSpeedY *= attackSpeedBoost.getValue();
                 }
 
-                finalSpeedX = MathHelper.clamp(finalSpeedX, 0.01F, 1.5F);
-                finalSpeedY = MathHelper.clamp(finalSpeedY, 0.00F, 1.5F);
+                finalSpeedX = Mth.clamp(finalSpeedX, 0.01F, 1.5F);
+                finalSpeedY = Mth.clamp(finalSpeedY, 0.00F, 1.5F);
             }
 
             float targetYaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z)) + noiseX;
-            float currentYaw = mc.player.getYaw();
-            float yawDelta = MathHelper.wrapDegrees(targetYaw - currentYaw);
+            float currentYaw = mc.player.getYRot();
+            float yawDelta = Mth.wrapDegrees(targetYaw - currentYaw);
             float smoothYaw = currentYaw + yawDelta * finalSpeedX;
 
-            mc.player.setYaw(GCD.applyGCD(smoothYaw, currentYaw));
+            mc.player.setYRot(GCD.applyGCD(smoothYaw, currentYaw));
 
-            float targetYaw2 = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90, 90) + noiseY;
-            float currentYaw2 = mc.player.getPitch();
-            float yawDelta2 = MathHelper.wrapDegrees(targetYaw2 - currentYaw2);
+            float targetYaw2 = (float) Mth.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90, 90) + noiseY;
+            float currentYaw2 = mc.player.getXRot();
+            float yawDelta2 = Mth.wrapDegrees(targetYaw2 - currentYaw2);
             float smoothYaw2 = currentYaw2 + yawDelta2 * finalSpeedY;
 
-            mc.player.setPitch(GCD.applyGCD(smoothYaw2, currentYaw2));
+            mc.player.setXRot(GCD.applyGCD(smoothYaw2, currentYaw2));
         }
     }
 
     @EventHandler
     public void onLook(EventLook event) {
-        if (!mode.is("Нейро") || target == null || mc.player == null || mc.world == null) {
+        if (!mode.is("Нейро") || target == null || mc.player == null || mc.level == null) {
             resetNeuroMotion();
             return;
         }
@@ -178,7 +178,7 @@ public class AimBot extends Module {
             return;
         }
 
-        if (onlyHelpToInput.getValue() && RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), 3, target)) {
+        if (onlyHelpToInput.getValue() && RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), 3, target)) {
             mouseVelocityX *= 0.55;
             mouseVelocityY *= 0.55;
             return;
@@ -202,19 +202,19 @@ public class AimBot extends Module {
             return;
         }
 
-        Vec3d vec = target.getEntityPos()
-                .add(aimOffsetX, target.getHeight() * aimOffsetY, aimOffsetZ)
-                .subtract(mc.player.getEyePos());
+        Vec3 vec = target.position()
+                .add(aimOffsetX, target.getBbHeight() * aimOffsetY, aimOffsetZ)
+                .subtract(mc.player.getEyePosition());
 
         float targetYaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z));
-        float targetPitch = (float) MathHelper.clamp(
+        float targetPitch = (float) Mth.clamp(
                 -Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))),
                 -90,
                 90
         );
 
-        double yawDelta = MathHelper.wrapDegrees(targetYaw - mc.player.getYaw());
-        double pitchDelta = targetPitch - mc.player.getPitch();
+        double yawDelta = Mth.wrapDegrees(targetYaw - mc.player.getYRot());
+        double pitchDelta = targetPitch - mc.player.getXRot();
         double distance = Math.hypot(yawDelta, pitchDelta);
         if (distance < 0.08) {
             mouseVelocityX *= 0.62;
@@ -227,13 +227,13 @@ public class AimBot extends Module {
         double desiredMouseX = yawDelta / sensitivityStep;
         double desiredMouseY = pitchDelta / sensitivityStep;
 
-        double ease = MathHelper.clamp(distance / 35.0, 0.18, 1.0);
+        double ease = Mth.clamp(distance / 35.0, 0.18, 1.0);
         ease = ease * ease * (3.0 - 2.0 * ease);
-        double closeBrake = MathHelper.clamp(distance / 8.0, 0.22, 1.0);
+        double closeBrake = Mth.clamp(distance / 8.0, 0.22, 1.0);
         double baseGain = (0.07 + 0.21 * ease) * closeBrake * (1.0 - humanity * 0.28);
         double maxMouse = neuroMaxMouse.getValue() * (0.45 + ease * 0.75);
 
-        if (mc.player.handSwingProgress > 0) {
+        if (mc.player.isSwinging()) {
             baseGain *= attackSpeedBoost.getValue();
             maxMouse *= 1.25;
         }
@@ -243,13 +243,13 @@ public class AimBot extends Module {
         double driftX = (Math.sin(waveTime * 7.1) + Math.cos(waveTime * 3.7)) * tremor;
         double driftY = (Math.cos(waveTime * 6.4) - Math.sin(waveTime * 2.9)) * tremor;
 
-        double overshoot = MathHelper.clamp(distance / 90.0, 0.0, 1.0) * humanity;
+        double overshoot = Mth.clamp(distance / 90.0, 0.0, 1.0) * humanity;
         desiredMouseX += Math.signum(yawDelta) * overshoot * 0.65;
         desiredMouseY += Math.signum(pitchDelta) * overshoot * 0.35;
 
-        double curveProgress = MathHelper.clamp((now - neuroCurveStart) / 520.0, 0.0, 1.0);
+        double curveProgress = Mth.clamp((now - neuroCurveStart) / 520.0, 0.0, 1.0);
         double curveEase = Math.sin(curveProgress * Math.PI);
-        double curveMouse = curveEase * neuroCurveStrength * humanity * MathHelper.clamp(distance / 22.0, 0.0, 1.0);
+        double curveMouse = curveEase * neuroCurveStrength * humanity * Mth.clamp(distance / 22.0, 0.0, 1.0);
         if (distance > 0.001) {
             desiredMouseX += (-pitchDelta / distance) * curveMouse * neuroCurveSide;
             desiredMouseY += (yawDelta / distance) * curveMouse * 0.42 * neuroCurveSide;
@@ -262,8 +262,8 @@ public class AimBot extends Module {
         mouseVelocityX += ThreadLocalRandom.current().nextDouble(-speedRandomness.getValue(), speedRandomness.getValue()) * humanity;
         mouseVelocityY += ThreadLocalRandom.current().nextDouble(-speedRandomness.getValue(), speedRandomness.getValue()) * humanity;
 
-        double addX = MathHelper.clamp(mouseVelocityX + driftX, -maxMouse, maxMouse);
-        double addY = MathHelper.clamp(mouseVelocityY + driftY, -maxMouse, maxMouse);
+        double addX = Mth.clamp(mouseVelocityX + driftX, -maxMouse, maxMouse);
+        double addY = Mth.clamp(mouseVelocityY + driftY, -maxMouse, maxMouse);
 
         event.setYaw(event.getYaw() + addX);
         event.setPitch(event.getPitch() + addY);
@@ -275,7 +275,7 @@ public class AimBot extends Module {
         }
 
         double humanity = neuroHumanity.getValue();
-        double halfWidth = entity.getWidth() * 0.5;
+        double halfWidth = entity.getBbWidth() * 0.5;
         aimOffsetX = ThreadLocalRandom.current().nextDouble(-halfWidth, halfWidth) * 0.55 * humanity;
         aimOffsetY = ThreadLocalRandom.current().nextDouble(0.38, 0.82);
         aimOffsetZ = ThreadLocalRandom.current().nextDouble(-halfWidth, halfWidth) * 0.55 * humanity;
@@ -295,14 +295,14 @@ public class AimBot extends Module {
     private void updateTarget() {
         LivingEntity bestTarget = null;
         double bestAngle = Double.MAX_VALUE;
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d lookVec = mc.player.getRotationVec(1.0F).normalize();
-        for (Entity entity : mc.world.getEntities()) {
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 lookVec = mc.player.getViewVector(1.0F).normalize();
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)) continue;
             if (!isValidTarget(living)) continue;
-            Vec3d targetPos = living.getEntityPos().add(0, living.getHeight() * 0.5, 0);
-            Vec3d toTarget = targetPos.subtract(eyePos).normalize();
-            double angle = Math.acos(MathHelper.clamp(lookVec.dotProduct(toTarget), -1.0, 1.0));
+            Vec3 targetPos = living.position().add(0, living.getBbHeight() * 0.5, 0);
+            Vec3 toTarget = targetPos.subtract(eyePos).normalize();
+            double angle = Math.acos(Mth.clamp(lookVec.dot(toTarget), -1.0, 1.0));
             if (angle < bestAngle) {
                 bestAngle = angle;
                 bestTarget = living;
@@ -312,20 +312,20 @@ public class AimBot extends Module {
     }
 
     private boolean isValidTarget(LivingEntity entity) {
-        if (entity instanceof ClientPlayerEntity) return false;
+        if (entity instanceof LocalPlayer) return false;
         if (mc.player.distanceTo(entity) > 6) return false;
-        if (!mc.player.canSee(entity)) return false;
+        if (!mc.player.hasLineOfSight(entity)) return false;
 
-        if (entity instanceof PlayerEntity p) {
+        if (entity instanceof Player p) {
             if (Client.get().friendManager().isFriend(p.getName().getString()) && !friend.getValue()) return false;
         }
-        if (entity instanceof PlayerEntity && !player.getValue()) return false;
-        if (entity instanceof PlayerEntity && entity.getArmorVisibility() <= 0 && !golyPlayer.getValue()) return false;
-        if (entity instanceof PlayerEntity && ((PlayerEntity) entity).isCreative()) return false;
+        if (entity instanceof Player && !player.getValue()) return false;
+        if (entity instanceof Player && entity.getArmorCoverPercentage() <= 0 && !golyPlayer.getValue()) return false;
+        if (entity instanceof Player && ((Player) entity).isCreative()) return false;
 
-        if ((entity instanceof Monster || entity instanceof SlimeEntity || entity instanceof VillagerEntity || entity instanceof AnimalEntity)
+        if ((entity instanceof Enemy || entity instanceof Slime || entity instanceof Villager || entity instanceof Animal)
                 && !mobs.getValue()) return false;
 
-        return !entity.isInvulnerable() && entity.isAlive() && !(entity instanceof ArmorStandEntity);
+        return !entity.isInvulnerable() && entity.isAlive() && !(entity instanceof ArmorStand);
     }
 }

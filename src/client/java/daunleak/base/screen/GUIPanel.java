@@ -16,13 +16,13 @@ import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public class GUIPanel {
 
@@ -147,7 +147,7 @@ public class GUIPanel {
         return Math.max(22.0f * scale, titleAreaH + descH + 3.0f * scale);
     }
 
-    public void render(DrawContext context, double mouseX, double mouseY, float delta, float globalAlpha) {
+    public void render(GuiGraphicsExtractor context, double mouseX, double mouseY, float delta, float globalAlpha) {
         float scale = MenuScreen.S;
         this.lastMouseX = mouseX;
         this.lastMouseY = mouseY;
@@ -218,7 +218,7 @@ public class GUIPanel {
         );
     }
 
-    private void renderModules(DrawContext context, double mouseX, double mouseY, float delta, float globalAlpha, float scale, int hudColor) {
+    private void renderModules(GuiGraphicsExtractor context, double mouseX, double mouseY, float delta, float globalAlpha, float scale, int hudColor) {
         float listStartY = bounds.y + 26.0f * scale;
         float listHeight = bounds.w - 33.0f * scale;
         float listBottom = listStartY + listHeight;

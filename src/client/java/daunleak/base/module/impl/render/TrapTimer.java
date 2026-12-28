@@ -14,18 +14,17 @@ import daunleak.base.utils.other.Projection;
 import daunleak.base.utils.render.Draw;
 import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Trap Timer",
@@ -85,7 +84,7 @@ public class TrapTimer extends Module {
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         int currentCount = countNetheriteHoeInInventory();
 
@@ -95,7 +94,7 @@ public class TrapTimer extends Module {
         }
 
         if (previousNetheriteHoeCount > 0 && currentCount < previousNetheriteHoeCount) {
-            Vec3d playerPosition = mc.player.getEntityPos();
+            Vec3 playerPosition = mc.player.position();
             TrapPosition trap = new TrapPosition(playerPosition, System.currentTimeMillis(), TrapType.TRAPKA, TRAPKA_DURATION);
             trap.typeDetermined = true;
             trapPositions.add(trap);
@@ -107,20 +106,20 @@ public class TrapTimer extends Module {
     @EventHandler
     public void onPacket(EventPacket event) {
         if (event.isSend() || event.getPacket() == null) return;
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        if (event.getPacket() instanceof PlaySoundS2CPacket packet) {
+        if (event.getPacket() instanceof ClientboundSoundPacket packet) {
             try {
                 var soundEntry = packet.getSound().value();
                 if (soundEntry == null) return;
 
-                var soundId = Registries.SOUND_EVENT.getId(soundEntry);
+                var soundId = BuiltInRegistries.SOUND_EVENT.getKey(soundEntry);
                 if (soundId == null) return;
 
                 String soundName = soundId.getPath();
                 float pitch = packet.getPitch();
                 float volume = packet.getVolume();
-                Vec3d position = new Vec3d(packet.getX(), packet.getY(), packet.getZ());
+                Vec3 position = new Vec3(packet.getX(), packet.getY(), packet.getZ());
 
                 TrapType detectedType = null;
                 long duration = 0;
@@ -164,7 +163,7 @@ public class TrapTimer extends Module {
 
     @EventHandler
     public void onDisplay(EventDisplay event) {
-        if (mc.player == null || mc.world == null || trapPositions.isEmpty()) return;
+        if (mc.player == null || mc.level == null || trapPositions.isEmpty()) return;
 
         long currentTime = System.currentTimeMillis();
 
@@ -200,7 +199,7 @@ public class TrapTimer extends Module {
 
         if (trapPositions.isEmpty()) return;
 
-        DrawContext context = event.getDrawContext();
+        GuiGraphicsExtractor context = event.getDrawContext();
         float fontSize = 7.0f;
 
         for (TrapPosition trap : trapPositions) {
@@ -212,7 +211,7 @@ public class TrapTimer extends Module {
 
             if (remainingSeconds <= 0) continue;
 
-            Vec3d screenPos = Projection.worldSpaceToScreenSpace(new Vec3d(trap.position.x, trap.position.y + 2.0, trap.position.z));
+            Vec3 screenPos = Projection.worldSpaceToScreenSpace(new Vec3(trap.position.x, trap.position.y + 2.0, trap.position.z));
             if (screenPos == null || screenPos.z <= 0 || screenPos.z >= 1) {
                 continue;
             }
@@ -236,9 +235,9 @@ public class TrapTimer extends Module {
 
             ItemStack icon;
             if (trap.type == TrapType.TRAPKA || trap.type == TrapType.DRAGON_TRAP) {
-                icon = Items.NETHERITE_SCRAP.getDefaultStack();
+                icon = Items.NETHERITE_SCRAP.getDefaultInstance();
             } else {
-                icon = Items.DRIED_KELP.getDefaultStack();
+                icon = Items.DRIED_KELP.getDefaultInstance();
             }
 
             ItemRender.drawItemWithContext(context, icon, x + padding - 0.5f, y + (totalHeight - iconSize) / 2f, iconSize / 16.0f, 1.0f);
@@ -252,7 +251,7 @@ public class TrapTimer extends Module {
     }
 
     private void determineDragonType(TrapPosition trap) {
-        if (trap.typeDetermined || mc.world == null) return;
+        if (trap.typeDetermined || mc.level == null) return;
 
         if (hasRespawnAnchorInRadius(trap.position, 6)) {
             trap.type = TrapType.DRAGON_TRAP;
@@ -261,17 +260,17 @@ public class TrapTimer extends Module {
         }
     }
 
-    private boolean hasRespawnAnchorInRadius(Vec3d position, int radius) {
-        if (mc.world == null) return false;
+    private boolean hasRespawnAnchorInRadius(Vec3 position, int radius) {
+        if (mc.level == null) return false;
 
-        BlockPos centerPos = BlockPos.ofFloored(position);
+        BlockPos centerPos = BlockPos.containing(position);
 
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
                 for (int y = -3; y <= 3; y++) {
-                    BlockPos checkPos = centerPos.add(x, y, z);
+                    BlockPos checkPos = centerPos.offset(x, y, z);
                     try {
-                        if (mc.world.getBlockState(checkPos).getBlock() == Blocks.RESPAWN_ANCHOR) {
+                        if (mc.level.getBlockState(checkPos).getBlock() == Blocks.RESPAWN_ANCHOR) {
                             return true;
                         }
                     } catch (Exception ignored) {}
@@ -282,17 +281,17 @@ public class TrapTimer extends Module {
         return false;
     }
 
-    private boolean hasNetheriteBlockInRadius(Vec3d position, int radiusX, int radiusY, int radiusZ) {
-        if (mc.world == null) return false;
+    private boolean hasNetheriteBlockInRadius(Vec3 position, int radiusX, int radiusY, int radiusZ) {
+        if (mc.level == null) return false;
 
-        BlockPos centerPos = BlockPos.ofFloored(position);
+        BlockPos centerPos = BlockPos.containing(position);
 
         for (int x = -radiusX; x <= radiusX; x++) {
             for (int z = -radiusZ; z <= radiusZ; z++) {
                 for (int y = -radiusY; y <= radiusY; y++) {
-                    BlockPos checkPos = centerPos.add(x, y, z);
+                    BlockPos checkPos = centerPos.offset(x, y, z);
                     try {
-                        if (mc.world.getBlockState(checkPos).getBlock() == Blocks.NETHERITE_BLOCK) {
+                        if (mc.level.getBlockState(checkPos).getBlock() == Blocks.NETHERITE_BLOCK) {
                             return true;
                         }
                     } catch (Exception ignored) {}
@@ -308,15 +307,15 @@ public class TrapTimer extends Module {
 
         int count = 0;
         for (int i = 0; i < 45; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
-            if (stack.isOf(Items.NETHERITE_HOE)) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (stack.is(Items.NETHERITE_HOE)) {
                 count += stack.getCount();
             }
         }
         return count;
     }
 
-    public void addTrapTimer(Vec3d position) {
+    public void addTrapTimer(Vec3 position) {
         if (mode.is("SpookyTime")) return;
 
         TrapPosition trap = new TrapPosition(position, System.currentTimeMillis(), TrapType.TRAPKA, TRAPKA_DURATION);
@@ -324,7 +323,7 @@ public class TrapTimer extends Module {
         trapPositions.add(trap);
     }
 
-    public void addPlastTimer(Vec3d position) {
+    public void addPlastTimer(Vec3 position) {
         if (mode.is("SpookyTime")) return;
 
         TrapPosition trap = new TrapPosition(position, System.currentTimeMillis(), TrapType.PLAST, PLAST_DURATION);
@@ -340,14 +339,14 @@ public class TrapTimer extends Module {
     }
 
     public static class TrapPosition {
-        public final Vec3d position;
+        public final Vec3 position;
         public final long creationTime;
         public TrapType type;
         public long duration;
         public boolean typeDetermined;
         public boolean needsNetheriteCheck;
 
-        public TrapPosition(Vec3d position, long creationTime, TrapType type, long duration) {
+        public TrapPosition(Vec3 position, long creationTime, TrapType type, long duration) {
             this.position = position;
             this.creationTime = creationTime;
             this.type = type;

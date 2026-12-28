@@ -6,10 +6,23 @@ import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.render.Draw;
 import daunleak.base.utils.render.IGameRenderer;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.*;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractScrollArea;
+import net.minecraft.client.gui.components.AbstractSelectionList;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Checkbox;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.ImageWidget;
+import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.client.gui.components.MultiLineTextWidget;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.components.TabButton;
+import net.minecraft.client.gui.layouts.SpacerElement;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -17,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ClickableWidget.class)
+@Mixin(AbstractWidget.class)
 public abstract class ClickableWidgetMixin {
 
     @Shadow
@@ -33,7 +46,7 @@ public abstract class ClickableWidgetMixin {
     public boolean visible;
 
     @Shadow
-    protected boolean hovered;
+    protected boolean isHovered;
 
     @Shadow
     public abstract int getX();
@@ -42,7 +55,7 @@ public abstract class ClickableWidgetMixin {
     public abstract int getY();
 
     @Shadow
-    public abstract Text getMessage();
+    public abstract Component getMessage();
 
     @Shadow
     public abstract boolean isHovered();
@@ -53,32 +66,32 @@ public abstract class ClickableWidgetMixin {
     @Unique
     private final Animation Exclusive$hoverAnim = new Animation();
 
-    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
-    private void renderCustomWidget(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
+    private void renderCustomWidget(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         if (!this.visible) {
             return;
         }
 
         Object self = this;
 
-        if (self instanceof TextFieldWidget
-                || self instanceof EditBoxWidget
-                || self instanceof CheckboxWidget
-                || self instanceof EntryListWidget
-                || self instanceof ScrollableWidget
-                || self instanceof TextWidget
-                || self instanceof MultilineTextWidget
-                || self instanceof IconWidget
-                || self instanceof EmptyWidget
-                || self instanceof TabButtonWidget) {
+        if (self instanceof EditBox
+                || self instanceof MultiLineEditBox
+                || self instanceof Checkbox
+                || self instanceof AbstractSelectionList
+                || self instanceof AbstractScrollArea
+                || self instanceof StringWidget
+                || self instanceof MultiLineTextWidget
+                || self instanceof ImageWidget
+                || self instanceof SpacerElement
+                || self instanceof TabButton) {
             return;
         }
 
-        if (!(self instanceof PressableWidget || self instanceof SliderWidget)) {
+        if (!(self instanceof AbstractButton || self instanceof AbstractSliderButton)) {
             return;
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.getWindow() == null) return;
 
         if (this.width <= 0 || this.height <= 0) {
@@ -86,10 +99,10 @@ public abstract class ClickableWidgetMixin {
             return;
         }
 
-        this.hovered = mouseX >= this.getX() && mouseY >= this.getY()
+        this.isHovered = mouseX >= this.getX() && mouseY >= this.getY()
                 && mouseX < this.getX() + this.width && mouseY < this.getY() + this.height;
 
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = 2.0F / currentScale;
 
         float x = this.getX() / scaleFix;
@@ -97,7 +110,7 @@ public abstract class ClickableWidgetMixin {
         float w = this.width / scaleFix;
         float h = this.height / scaleFix;
 
-        boolean isHover = (this.hovered || this.isFocused()) && this.active;
+        boolean isHover = (this.isHovered || this.isFocused()) && this.active;
         this.Exclusive$hoverAnim.update();
         this.Exclusive$hoverAnim.run(isHover ? 1.0 : 0.0, 0.18, Easings.QUAD_OUT);
         float hp = (float) this.Exclusive$hoverAnim.get();
@@ -116,7 +129,7 @@ public abstract class ClickableWidgetMixin {
         }
         Draw.rect(x, y, w, h, bg, radius);
 
-        if (self instanceof SliderWidget slider) {
+        if (self instanceof AbstractSliderButton slider) {
             double value = slider.value;
             float progress = (float) Math.max(0.0, Math.min(1.0, value));
             if (this.active) {
@@ -139,7 +152,7 @@ public abstract class ClickableWidgetMixin {
         }
         Draw.outline(x, y, w, h, 0.5F, outlineColor, radius);
 
-        Text msg = this.getMessage();
+        Component msg = this.getMessage();
         if (msg != null) {
             String rawText = msg.getString();
             if (rawText != null && !rawText.isEmpty()) {
@@ -147,7 +160,7 @@ public abstract class ClickableWidgetMixin {
                 float fontSize = 6.8F;
 
                 float textWidth = Fonts.gt_regular.getWidth(text, fontSize);
-                float maxTextW = w - (self instanceof SliderWidget ? 16.0F : 10.0F);
+                float maxTextW = w - (self instanceof AbstractSliderButton ? 16.0F : 10.0F);
                 if (textWidth > maxTextW && textWidth > 0.0F) {
                     fontSize = Math.max(4.8F, fontSize * (maxTextW / textWidth));
                 }

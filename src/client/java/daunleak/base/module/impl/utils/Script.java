@@ -8,17 +8,17 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BindSetting;
 import daunleak.base.screen.ScriptScreen;
 import daunleak.base.script.ScriptManager;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 @ModuleInfo(
         name = "Script",
         desc = "Запуск пользовательских Lua скриптов",
         category = Category.OTHER,
-        key = GLFW.GLFW_KEY_UNKNOWN
+        key = InputCodes.KEY_UNKNOWN
 )
 public class Script extends Module {
 
-    public final BindSetting bind = new BindSetting(this, "Бинд", GLFW.GLFW_KEY_UNKNOWN);
+    public final BindSetting bind = new BindSetting(this, "Бинд", InputCodes.KEY_UNKNOWN);
 
     @Override
     protected void onEnable() {
@@ -30,8 +30,8 @@ public class Script extends Module {
     protected void onDisable() {
         super.onDisable();
         ScriptManager.get().setEnabled(false);
-        if (mc.currentScreen instanceof ScriptScreen) {
-            mc.setScreen(null);
+        if (mc.gui.screen() instanceof ScriptScreen) {
+            mc.gui.setScreen(null);
         }
     }
 
@@ -41,10 +41,10 @@ public class Script extends Module {
         if (!isEnabled()) return;
 
         if (event.getKey() == bind.get()) {
-            if (mc.currentScreen instanceof ScriptScreen) {
-                mc.setScreen(null);
+            if (mc.gui.screen() instanceof ScriptScreen) {
+                mc.gui.setScreen(null);
             } else {
-                mc.setScreen(new ScriptScreen());
+                mc.gui.setScreen(new ScriptScreen());
             }
         }
     }

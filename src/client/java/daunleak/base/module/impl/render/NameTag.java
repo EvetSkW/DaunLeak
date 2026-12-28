@@ -1,5 +1,6 @@
 package daunleak.base.module.impl.render;
 
+import java.util.Optional;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.manager.event_impl.EventTick;
@@ -24,36 +25,29 @@ import daunleak.base.utils.render.Draw;
 import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.util.DefaultSkinHelper;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.SkinTextures;
-import net.minecraft.item.ItemStack;
-import net.minecraft.scoreboard.ReadableScoreboardScore;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.number.StyledNumberFormat;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix3x2fStack;
 import org.joml.Vector4d;
 
 import java.util.*;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.numbers.StyledFormat;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ReadOnlyScoreInfo;
 
 @ModuleInfo(
         name = "Name Tag",
@@ -116,9 +110,9 @@ public class NameTag extends Module {
     public void onTick(EventTick e) {
         entities.clear();
         itemEntities.clear();
-        if (mc.world != null) {
-            for (Entity entity : mc.world.getEntities()) {
-                if (entity instanceof PlayerEntity p) {
+        if (mc.level != null) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof Player p) {
                     if (player.getValue()
                             && (p.getCustomName() == null || !p.getCustomName().getString().startsWith("Ghost_"))
                             && (!ignoreNaked.getValue() || hasArmor(p))) {
@@ -127,7 +121,7 @@ public class NameTag extends Module {
                 } else if (entity instanceof LivingEntity) {
                     if (mobs.getValue()) entities.add(entity);
                 } else if (entity instanceof ItemEntity item) {
-                    if (items.getValue() && !item.getStack().isEmpty()) {
+                    if (items.getValue() && !item.getItem().isEmpty()) {
                         itemEntities.add(item);
                     }
                 }
@@ -137,10 +131,10 @@ public class NameTag extends Module {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onTick(EventDisplay e) {
-        DrawContext context = e.getDrawContext();
+        GuiGraphicsExtractor context = e.getDrawContext();
         float tickDelta = e.getPartialTicks();
 
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         float scale = size.getValue();
 
@@ -148,7 +142,7 @@ public class NameTag extends Module {
             Vector4d vec4d = Projection.getVector4D(entity, tickDelta);
             if (Projection.cantSee(vec4d)) continue;
 
-            float distance = (float) mc.gameRenderer.getCamera().getCameraPos().distanceTo(entity.getBoundingBox().getCenter());
+            float distance = (float) mc.gameRenderer.mainCamera().position().distanceTo(entity.getBoundingBox().getCenter());
             if (distance < 1) continue;
 
             if (show2DBoxes.getValue()) {
@@ -162,7 +156,7 @@ public class NameTag extends Module {
             float x = (float) Projection.centerX(vec4d);
             float bgY = (float) vec4d.y - 15 * scale;
 
-            if (entity instanceof PlayerEntity p) {
+            if (entity instanceof Player p) {
                 renderPlayerTag(context, p, x, bgY, scale, tickDelta);
                 if (armor.getValue()) {
                     renderArmor(context, p, x, bgY, scale);
@@ -187,7 +181,7 @@ public class NameTag extends Module {
         float w = (float) (vec.z - vec.x);
         float h = (float) (vec.w - vec.y);
 
-        boolean isFriend = entity instanceof PlayerEntity p && Client.get().friendManager().isFriend(p.getName().getString());
+        boolean isFriend = entity instanceof Player p && Client.get().friendManager().isFriend(p.getName().getString());
         int color = isFriend ? 0xFF55FF55 : ThemeColor.getAccent();
         int outline = 0xFF000000;
 
@@ -235,7 +229,7 @@ public class NameTag extends Module {
         float h = (float) (vec.w - vec.y);
         float w = 2.0f;
 
-        float hp = MathHelper.clamp(getHealth(le) / le.getMaxHealth(), 0f, 1f);
+        float hp = Mth.clamp(getHealth(le) / le.getMaxHealth(), 0f, 1f);
         float filledH = h * hp;
 
         Draw.rect(x - 0.5f, y - 0.5f, w + 1f, h + 1f, 0xFF000000, 1.0f);
@@ -245,7 +239,7 @@ public class NameTag extends Module {
         Draw.rect(x, y + h - filledH, w, filledH, hpColor, 0.5f);
     }
 
-    private void renderPlayerTag(DrawContext context, PlayerEntity player, float x, float bgY, float scale, float tickDelta) {
+    private void renderPlayerTag(GuiGraphicsExtractor context, Player player, float x, float bgY, float scale, float tickDelta) {
         boolean isFriend = Client.get().friendManager().isFriend(player.getName().getString());
         TagData tagData = getPlayerTagData(player);
         List<DonateSegment> donateSegments = tagData.donateSegments();
@@ -307,7 +301,7 @@ public class NameTag extends Module {
 
         // 3. [HP]
         float maxHp = player.getMaxHealth();
-        float hpRatio = MathHelper.clamp(hp / maxHp, 0.0f, 1.0f);
+        float hpRatio = Mth.clamp(hp / maxHp, 0.0f, 1.0f);
         int hpColor = ColorUtil.interpolateColor(0xFFFF3333, 0xFF33FF33, hpRatio);
 
         int bracketColor = 0xFFAAAAAA;
@@ -318,8 +312,8 @@ public class NameTag extends Module {
         Fonts.gt_regular.draw(hpClose, drawX, textY, fontSize, bracketColor);
     }
 
-    private void renderLivingTag(DrawContext context, LivingEntity entity, float x, float bgY, float scale) {
-        String nameText = entity.getType().getName().getString();
+    private void renderLivingTag(GuiGraphicsExtractor context, LivingEntity entity, float x, float bgY, float scale) {
+        String nameText = entity.getType().getDescription().getString();
         String hpValText = String.valueOf(Math.round(getHealth(entity)));
 
         float fontSize = 6.2f * scale;
@@ -347,7 +341,7 @@ public class NameTag extends Module {
         drawX += nameWidth + spaceW;
 
         float maxHp = entity.getMaxHealth();
-        float hpRatio = MathHelper.clamp(getHealth(entity) / maxHp, 0.0f, 1.0f);
+        float hpRatio = Mth.clamp(getHealth(entity) / maxHp, 0.0f, 1.0f);
         int hpColor = ColorUtil.interpolateColor(0xFFFF3333, 0xFF33FF33, hpRatio);
         int bracketColor = 0xFFAAAAAA;
 
@@ -358,10 +352,10 @@ public class NameTag extends Module {
         Fonts.gt_regular.draw(hpClose, drawX, textY, fontSize, bracketColor);
     }
 
-    private void renderArmor(DrawContext context, PlayerEntity player, float centerX, float tagBgY, float scale) {
+    private void renderArmor(GuiGraphicsExtractor context, Player player, float centerX, float tagBgY, float scale) {
         List<ItemStack> armorItems = new ArrayList<>();
-        ItemStack mainHand = player.getMainHandStack();
-        ItemStack offHand = player.getOffHandStack();
+        ItemStack mainHand = player.getMainHandItem();
+        ItemStack offHand = player.getOffhandItem();
         if (!mainHand.isEmpty()) armorItems.add(mainHand);
         if (!offHand.isEmpty()) armorItems.add(offHand);
 
@@ -372,7 +366,7 @@ public class NameTag extends Module {
                 EquipmentSlot.FEET
         };
         for (EquipmentSlot slot : armorSlots) {
-            ItemStack stack = player.getEquippedStack(slot);
+            ItemStack stack = player.getItemBySlot(slot);
             if (!stack.isEmpty()) armorItems.add(stack);
         }
 
@@ -384,7 +378,7 @@ public class NameTag extends Module {
         float startX = centerX - totalW * 0.5f;
         float y = tagBgY - cellSize - 2.5f * scale;
 
-        int alphaVal = MathHelper.clamp((int) bgAlpha.getValue().floatValue(), 0, 255);
+        int alphaVal = Mth.clamp((int) bgAlpha.getValue().floatValue(), 0, 255);
         int slotAlpha = (int) (190 * (alphaVal / 255.0f));
 
         for (int i = 0; i < armorItems.size(); i++) {
@@ -400,8 +394,8 @@ public class NameTag extends Module {
     }
 
     private int getDurabilityColor(ItemStack stack, int alpha) {
-        if (stack.isDamageable() && stack.getMaxDamage() > 0) {
-            float durRatio = MathHelper.clamp((float) (stack.getMaxDamage() - stack.getDamage()) / (float) stack.getMaxDamage(), 0.0f, 1.0f);
+        if (stack.isDamageableItem() && stack.getMaxDamage() > 0) {
+            float durRatio = Mth.clamp((float) (stack.getMaxDamage() - stack.getDamageValue()) / (float) stack.getMaxDamage(), 0.0f, 1.0f);
             int durRgb;
             if (durRatio > 0.5f) {
                 float t = (durRatio - 0.5f) * 2.0f;
@@ -413,14 +407,14 @@ public class NameTag extends Module {
             return ColorUtil.getColor((durRgb >> 16) & 0xFF, (durRgb >> 8) & 0xFF, durRgb & 0xFF, alpha);
         }
 
-        if (stack.getItem() == net.minecraft.item.Items.TOTEM_OF_UNDYING || stack.getName().getString().toLowerCase().contains("сфера")) {
+        if (stack.getItem() == net.minecraft.world.item.Items.TOTEM_OF_UNDYING || stack.getHoverName().getString().toLowerCase().contains("сфера")) {
             return ColorUtil.getColor(125, 25, 25, alpha);
         }
         return ColorUtil.getColor(45, 45, 52, alpha);
     }
 
     private void drawDefaultTagPanel(float x, float y, float width, float height, float radius, boolean isFriend, Entity entity) {
-        int alphaVal = MathHelper.clamp((int) bgAlpha.getValue().floatValue(), 0, 255);
+        int alphaVal = Mth.clamp((int) bgAlpha.getValue().floatValue(), 0, 255);
         int bgColor = isFriend
                 ? ColorUtil.getColor(20, 110, 40, Math.min(210, Math.max(120, alphaVal)))
                 : ColorUtil.getColor(18, 18, 20, (int) (alphaVal * 0.85f));
@@ -432,10 +426,10 @@ public class NameTag extends Module {
         Draw.rect(x, y, width, height, bgColor, radius);
     }
 
-    private TagData getPlayerTagData(PlayerEntity player) {
-        boolean isLocal = (mc.player != null && player.getUuid().equals(mc.player.getUuid()))
+    private TagData getPlayerTagData(Player player) {
+        boolean isLocal = (mc.player != null && player.getUUID().equals(mc.player.getUUID()))
                 || player == mc.player
-                || (mc.getSession() != null && player.getName().getString().equalsIgnoreCase(mc.getSession().getUsername()));
+                || (mc.getUser() != null && player.getName().getString().equalsIgnoreCase(mc.getUser().getName()));
 
         boolean isFriend = Client.get().friendManager().isFriend(player.getName().getString());
         int defaultNameColor = isFriend ? 0xFF55FF55 : 0xFFFFFFFF;
@@ -452,7 +446,7 @@ public class NameTag extends Module {
         }
 
         long now = System.currentTimeMillis();
-        TagCache cache = tagCache.computeIfAbsent(player.getUuid(), uuid -> new TagCache());
+        TagCache cache = tagCache.computeIfAbsent(player.getUUID(), uuid -> new TagCache());
         if (now < cache.nextUpdateAt && cache.data != null) {
             if (isFriend && cache.data.nameColor() != 0xFF55FF55) {
                 return new TagData(cache.data.donateSegments(), 0xFF55FF55);
@@ -460,14 +454,14 @@ public class NameTag extends Module {
             return cache.data;
         }
 
-        PlayerListEntry entry = findTabEntry(player);
+        PlayerInfo entry = findTabEntry(player);
         String[] nameVariants = getNameVariants(player);
 
         List<DonateSegment> allSegments = new ArrayList<>();
         int parsedNameColor = -1;
 
-        if (entry != null && entry.getDisplayName() != null) {
-            ParsedText parsed = parseTextWithVariants(entry.getDisplayName(), nameVariants);
+        if (entry != null && entry.getTabListDisplayName() != null) {
+            ParsedText parsed = parseTextWithVariants(entry.getTabListDisplayName(), nameVariants);
             if (!parsed.segmentsBeforeName().isEmpty() || parsed.nameColor() != -1) {
                 allSegments.addAll(parsed.segmentsBeforeName());
                 if (parsed.nameColor() != -1) {
@@ -477,18 +471,18 @@ public class NameTag extends Module {
         }
 
         if (allSegments.isEmpty()) {
-            net.minecraft.scoreboard.Team team = player.getScoreboardTeam();
+            net.minecraft.world.scores.PlayerTeam team = player.getTeam();
             if (team == null && entry != null) {
-                team = entry.getScoreboardTeam();
+                team = entry.getTeam();
             }
-            if (team == null && mc.world != null) {
-                team = mc.world.getScoreboard().getScoreHolderTeam(player.getNameForScoreboard());
+            if (team == null && mc.level != null) {
+                team = mc.level.getScoreboard().getPlayersTeam(player.getScoreboardName());
                 if (team == null) {
-                    team = mc.world.getScoreboard().getScoreHolderTeam(player.getName().getString());
+                    team = mc.level.getScoreboard().getPlayersTeam(player.getName().getString());
                 }
             }
-            if (team != null && team.getPrefix() != null && !team.getPrefix().getString().trim().isEmpty()) {
-                appendTextSegments(allSegments, team.getPrefix());
+            if (team != null && team.getPlayerPrefix() != null && !team.getPlayerPrefix().getString().trim().isEmpty()) {
+                appendTextSegments(allSegments, team.getPlayerPrefix());
             }
         }
 
@@ -513,23 +507,23 @@ public class NameTag extends Module {
         }
 
         if (parsedNameColor == -1) {
-            net.minecraft.scoreboard.Team team = player.getScoreboardTeam();
+            net.minecraft.world.scores.PlayerTeam team = player.getTeam();
             if (team == null && entry != null) {
-                team = entry.getScoreboardTeam();
+                team = entry.getTeam();
             }
-            if (team == null && mc.world != null) {
-                team = mc.world.getScoreboard().getScoreHolderTeam(player.getNameForScoreboard());
+            if (team == null && mc.level != null) {
+                team = mc.level.getScoreboard().getPlayersTeam(player.getScoreboardName());
                 if (team == null) {
-                    team = mc.world.getScoreboard().getScoreHolderTeam(player.getName().getString());
+                    team = mc.level.getScoreboard().getPlayersTeam(player.getName().getString());
                 }
             }
-            if (team != null && team.getColor() != null && team.getColor().getColorValue() != null) {
-                parsedNameColor = 0xFF000000 | team.getColor().getColorValue();
+            if (team != null && team.getColor().isPresent()) {
+                parsedNameColor = 0xFF000000 | team.getColor().get().rgb();
             }
         }
 
         if (parsedNameColor == -1) {
-            int teamVal = player.getTeamColorValue();
+            int teamVal = player.getTeamColor();
             if (teamVal != 16777215 && teamVal != 0) {
                 parsedNameColor = 0xFF000000 | teamVal;
             }
@@ -546,7 +540,7 @@ public class NameTag extends Module {
 
     private record ParsedText(List<DonateSegment> segmentsBeforeName, int nameColor) {}
 
-    private ParsedText parseTextWithVariants(Text text, String[] nameVariants) {
+    private ParsedText parseTextWithVariants(Component text, String[] nameVariants) {
         List<DonateSegment> allSegments = new ArrayList<>();
         appendTextSegments(allSegments, text);
 
@@ -632,34 +626,34 @@ public class NameTag extends Module {
         return cleaned.isEmpty() ? Collections.emptyList() : List.copyOf(cleaned);
     }
 
-    private PlayerListEntry findTabEntry(PlayerEntity player) {
-        if (mc.getNetworkHandler() == null) return null;
-        PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
+    private PlayerInfo findTabEntry(Player player) {
+        if (mc.getConnection() == null) return null;
+        PlayerInfo entry = mc.getConnection().getPlayerInfo(player.getUUID());
         if (entry != null) return entry;
 
         String name = player.getName().getString();
-        entry = mc.getNetworkHandler().getPlayerListEntry(name);
+        entry = mc.getConnection().getPlayerInfo(name);
         if (entry != null) return entry;
 
         if (player.getGameProfile() != null && player.getGameProfile().name() != null) {
-            entry = mc.getNetworkHandler().getPlayerListEntry(player.getGameProfile().name());
+            entry = mc.getConnection().getPlayerInfo(player.getGameProfile().name());
             if (entry != null) return entry;
         }
 
-        for (PlayerListEntry e : mc.getNetworkHandler().getPlayerList()) {
+        for (PlayerInfo e : mc.getConnection().getOnlinePlayers()) {
             if (e.getProfile() != null && (
-                    e.getProfile().id().equals(player.getUuid()) ||
+                    e.getProfile().id().equals(player.getUUID()) ||
                     e.getProfile().name().equalsIgnoreCase(name) ||
-                    e.getProfile().name().equalsIgnoreCase(player.getNameForScoreboard()))) {
+                    e.getProfile().name().equalsIgnoreCase(player.getScoreboardName()))) {
                 return e;
             }
         }
         return null;
     }
 
-    private String[] getNameVariants(PlayerEntity player) {
+    private String[] getNameVariants(Player player) {
         String name = player.getName().getString();
-        String scoreboardName = player.getNameForScoreboard();
+        String scoreboardName = player.getScoreboardName();
         String protectedScoreboardName = getProtectedName(player);
         return new String[]{
                 name,
@@ -710,16 +704,16 @@ public class NameTag extends Module {
         segments.addAll(trimmed);
     }
 
-    private void appendTextSegments(List<DonateSegment> out, Text text) {
+    private void appendTextSegments(List<DonateSegment> out, Component text) {
         text.visit((style, string) -> {
             if (string == null || string.isEmpty()) {
                 return Optional.empty();
             }
 
-            int baseColor = style.getColor() != null ? (0xFF000000 | style.getColor().getRgb()) : 0xFFFFFFFF;
+            int baseColor = style.getColor() != null ? (0xFF000000 | style.getColor().getValue()) : 0xFFFFFFFF;
             appendColoredSegments(out, string.replace('\n', ' ').replace('\r', ' '), baseColor);
             return Optional.empty();
-        }, net.minecraft.text.Style.EMPTY);
+        }, net.minecraft.network.chat.Style.EMPTY);
     }
 
     private void appendColoredSegments(List<DonateSegment> out, String text, int baseColor) {
@@ -827,14 +821,14 @@ public class NameTag extends Module {
         };
     }
 
-    private String getProtectedName(PlayerEntity p) {
-        String name = p.getNameForScoreboard();
+    private String getProtectedName(Player p) {
+        String name = p.getScoreboardName();
         NameProtect protect = NameProtect.INSTANCE;
         if (protect != null && protect.isEnabled()) {
             if (protect.friends.getValue() && Client.get().friendManager().isFriend(name)) {
                 return "Exclusive Client";
             }
-            if (mc.player != null && (p.getUuid().equals(mc.player.getUuid()) || p == mc.player || (mc.getSession() != null && name.equalsIgnoreCase(mc.getSession().getUsername())))) {
+            if (mc.player != null && (p.getUUID().equals(mc.player.getUUID()) || p == mc.player || (mc.getUser() != null && name.equalsIgnoreCase(mc.getUser().getName())))) {
                 return "Exclusive";
             }
             if (mc.player != null) {
@@ -844,12 +838,12 @@ public class NameTag extends Module {
         return name;
     }
 
-    private void renderItemTags(DrawContext context, float tickDelta, float scale) {
+    private void renderItemTags(GuiGraphicsExtractor context, float tickDelta, float scale) {
         if (itemEntities.isEmpty()) return;
 
         List<ItemEntity> validItems = new ArrayList<>();
         for (ItemEntity item : itemEntities) {
-            if (item != null && !item.isRemoved() && !item.getStack().isEmpty()) {
+            if (item != null && !item.isRemoved() && !item.getItem().isEmpty()) {
                 validItems.add(item);
             }
         }
@@ -871,12 +865,12 @@ public class NameTag extends Module {
             while (head < queue.size()) {
                 ItemEntity current = queue.get(head++);
                 cluster.add(current);
-                Vec3d currentPos = current.getLerpedPos(tickDelta);
+                Vec3 currentPos = current.getPosition(tickDelta);
                 for (int j = 0; j < size; j++) {
                     if (!visited[j]) {
                         ItemEntity other = validItems.get(j);
-                        Vec3d otherPos = other.getLerpedPos(tickDelta);
-                        if (currentPos.squaredDistanceTo(otherPos) <= radiusSq) {
+                        Vec3 otherPos = other.getPosition(tickDelta);
+                        if (currentPos.distanceToSqr(otherPos) <= radiusSq) {
                             visited[j] = true;
                             queue.add(other);
                         }
@@ -889,17 +883,17 @@ public class NameTag extends Module {
         for (List<ItemEntity> cluster : clusters) {
             if (cluster.isEmpty()) continue;
 
-            Box clusterBox = null;
+            AABB clusterBox = null;
             for (ItemEntity item : cluster) {
-                Vec3d interp = item.getLerpedPos(tickDelta);
-                Vec3d entityPos = item.getEntityPos();
-                Box b = item.getBoundingBox().offset(interp.subtract(entityPos));
-                clusterBox = (clusterBox == null) ? b : clusterBox.union(b);
+                Vec3 interp = item.getPosition(tickDelta);
+                Vec3 entityPos = item.position();
+                AABB b = item.getBoundingBox().move(interp.subtract(entityPos));
+                clusterBox = (clusterBox == null) ? b : clusterBox.minmax(b);
             }
 
             if (clusterBox == null) continue;
 
-            float distance = (float) mc.gameRenderer.getCamera().getCameraPos().distanceTo(clusterBox.getCenter());
+            float distance = (float) mc.gameRenderer.mainCamera().position().distanceTo(clusterBox.getCenter());
             if (distance < 1) continue;
 
             Vector4d vec4d = Projection.getVector4D(clusterBox);
@@ -907,12 +901,12 @@ public class NameTag extends Module {
 
             List<StackedItem> stackedItems = new ArrayList<>();
             for (ItemEntity item : cluster) {
-                ItemStack stack = item.getStack();
+                ItemStack stack = item.getItem();
                 if (stack.isEmpty()) continue;
 
                 boolean merged = false;
                 for (StackedItem si : stackedItems) {
-                    if (ItemStack.areItemsAndComponentsEqual(si.stack, stack)) {
+                    if (ItemStack.isSameItemSameComponents(si.stack, stack)) {
                         si.count += stack.getCount();
                         merged = true;
                         break;
@@ -934,21 +928,21 @@ public class NameTag extends Module {
 
             for (int i = 0; i < countToShow; i++) {
                 StackedItem si = stackedItems.get(i);
-                String line = si.stack.getFormattedName().getString() + Formatting.GRAY + " x" + Formatting.WHITE + si.count;
+                String line = si.stack.getStyledHoverName().getString() + ChatFormatting.GRAY + " x" + ChatFormatting.WHITE + si.count;
                 TextFactoryEvent nameEvent = new TextFactoryEvent(line);
                 nameEvent.hook();
                 rows.add(new ClusterRow(si.stack, nameEvent.getText()));
             }
 
             if (total > maxDisplay) {
-                rows.add(new ClusterRow(null, Formatting.GRAY + "+ ещё " + Formatting.WHITE + (total - maxDisplay)));
+                rows.add(new ClusterRow(null, ChatFormatting.GRAY + "+ ещё " + ChatFormatting.WHITE + (total - maxDisplay)));
             }
 
             renderItemClusterPlate(context, rows, (float) Projection.centerX(vec4d), (float) vec4d.y, scale);
         }
     }
 
-    private void renderItemClusterPlate(DrawContext context, List<ClusterRow> rows, float centerX, float topY, float scale) {
+    private void renderItemClusterPlate(GuiGraphicsExtractor context, List<ClusterRow> rows, float centerX, float topY, float scale) {
         if (rows.isEmpty()) return;
 
         float fontSize = 6.5f * scale;
@@ -1003,9 +997,9 @@ public class NameTag extends Module {
         }
     }
 
-    private void renderHandItems(DrawContext context, PlayerEntity entity, float centerX, float feetY, float scale) {
-        ItemStack offHand = entity.getOffHandStack();
-        ItemStack mainHand = entity.getMainHandStack();
+    private void renderHandItems(GuiGraphicsExtractor context, Player entity, float centerX, float feetY, float scale) {
+        ItemStack offHand = entity.getOffhandItem();
+        ItemStack mainHand = entity.getMainHandItem();
 
         List<ItemStack> hands = new ArrayList<>();
         if (!offHand.isEmpty()) hands.add(offHand);
@@ -1021,7 +1015,7 @@ public class NameTag extends Module {
         float y = feetY + 2.0f * scale;
 
         for (ItemStack stack : hands) {
-            String name = toColoredString(stack.getFormattedName());
+            String name = toColoredString(stack.getStyledHoverName());
             if (stack.getCount() > 1) {
                 name += " §7x" + stack.getCount();
             }
@@ -1039,38 +1033,36 @@ public class NameTag extends Module {
         }
     }
 
-    public static boolean hasArmor(PlayerEntity p) {
-        return !p.getEquippedStack(EquipmentSlot.HEAD).isEmpty()
-                || !p.getEquippedStack(EquipmentSlot.CHEST).isEmpty()
-                || !p.getEquippedStack(EquipmentSlot.LEGS).isEmpty()
-                || !p.getEquippedStack(EquipmentSlot.FEET).isEmpty();
+    public static boolean hasArmor(Player p) {
+        return !p.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                || !p.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                || !p.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+                || !p.getItemBySlot(EquipmentSlot.FEET).isEmpty();
     }
 
     private float getHealth(LivingEntity entity) {
         float hp = entity.getHealth() + entity.getAbsorptionAmount();
-        if (entity instanceof PlayerEntity player && mc.world != null) {
-            ScoreboardObjective scoreBoard = mc.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.BELOW_NAME);
+        if (entity instanceof Player player && mc.level != null) {
+            Objective scoreBoard = mc.level.getScoreboard().getDisplayObjective(DisplaySlot.BELOW_NAME);
             if (scoreBoard != null) {
-                MutableText text = ReadableScoreboardScore.getFormattedScore(
-                        mc.world.getScoreboard().getScore(player, scoreBoard),
-                        scoreBoard.getNumberFormatOr(StyledNumberFormat.EMPTY)
-                );
+                ReadOnlyScoreInfo scoreInfo = mc.level.getScoreboard().getPlayerScoreInfo(player, scoreBoard);
+                MutableComponent text = scoreInfo.formatValue(scoreBoard.numberFormatOrDefault(StyledFormat.NO_STYLE));
                 try {
                     hp = Float.parseFloat(ColorUtil.removeFormatting(text.getString()));
                 } catch (Exception ignored) {}
             }
         }
-        return ServerUtil.isCopyTime() ? entity.getHealth() : MathHelper.clamp(hp, 0, entity.getMaxHealth() + entity.getAbsorptionAmount());
+        return ServerUtil.isCopyTime() ? entity.getHealth() : Mth.clamp(hp, 0, entity.getMaxHealth() + entity.getAbsorptionAmount());
     }
 
-    private static String toColoredString(Text text) {
+    private static String toColoredString(Component text) {
         StringBuilder sb = new StringBuilder();
         text.visit((style, str) -> {
             TextColor tc = style.getColor();
-            if (tc != null) sb.append("§#").append(String.format("%06X", tc.getRgb()));
+            if (tc != null) sb.append("§#").append(String.format("%06X", tc.getValue()));
             sb.append(str);
             return Optional.empty();
-        }, net.minecraft.text.Style.EMPTY);
+        }, net.minecraft.network.chat.Style.EMPTY);
         return sb.toString();
     }
 }

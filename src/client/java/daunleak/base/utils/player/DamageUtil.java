@@ -4,9 +4,9 @@ import daunleak.base.manager.event_impl.EventDamage;
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.math.StopWatchP;
-import net.minecraft.network.packet.s2c.play.EntityDamageS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.ExplosionS2CPacket;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 
 public class DamageUtil implements IMinecraft {
     private final StopWatchP timer = new StopWatchP();
@@ -37,17 +37,17 @@ public class DamageUtil implements IMinecraft {
     public void onPacketEvent(EventPacket packet) {
         if (mc.player == null) return;
 
-        if (packet.getPacket() instanceof EntityVelocityUpdateS2CPacket velocityPacket) {
-            if (velocityPacket.getEntityId() == mc.player.getId()) {
+        if (packet.getPacket() instanceof ClientboundSetEntityMotionPacket velocityPacket) {
+            if (velocityPacket.id() == mc.player.getId()) {
                 normalDamage = true;
                 timer.reset();
             }
-        } else if (packet.getPacket() instanceof EntityDamageS2CPacket damagePacket) {
+        } else if (packet.getPacket() instanceof ClientboundDamageEventPacket damagePacket) {
             if (damagePacket.entityId() == mc.player.getId()) {
                 normalDamage = true;
                 timer.reset();
             }
-        } else if (packet.getPacket() instanceof ExplosionS2CPacket) {
+        } else if (packet.getPacket() instanceof ClientboundExplodePacket) {
             normalDamage = true;
             timer.reset();
         }

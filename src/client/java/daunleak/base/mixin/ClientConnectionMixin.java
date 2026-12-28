@@ -2,11 +2,6 @@ package daunleak.base.mixin;
 
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.manager.event_impl.ScreenCloseEvent;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.network.ClientConnection;
-import net.minecraft.network.listener.PacketListener;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,8 +11,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import static daunleak.base.utils.annotation.IMinecraft.mc;
 
 import daunleak.base.utils.network.NetworkFixer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 
-@Mixin(ClientConnection.class)
+@Mixin(Connection.class)
 public class ClientConnectionMixin {
 
     static {
@@ -27,7 +27,7 @@ public class ClientConnectionMixin {
     @Unique
     private static boolean stackOverflowFix;
 
-    @Inject(method = "handlePacket", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "genericsFtw", at = @At("HEAD"), cancellable = true)
     private static <T extends PacketListener> void triggerReceivePacketEvent(Packet<T> packet, PacketListener listener, CallbackInfo ci) {
         EventPacket event = new EventPacket(packet, EventPacket.Type.RECEIVE);
         event.hook();
@@ -37,7 +37,7 @@ public class ClientConnectionMixin {
         }
     }
 
-    @Inject(method = "send(Lnet/minecraft/network/packet/Packet;)V", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)
     public void triggerSendPacketEvent(Packet<?> packet, CallbackInfo ci) {
 
         if (stackOverflowFix) return;
@@ -53,14 +53,14 @@ public class ClientConnectionMixin {
             ci.cancel();
 
             stackOverflowFix = true;
-            mc.getNetworkHandler().sendPacket(newPacket);
+            mc.getConnection().send(newPacket);
             stackOverflowFix = false;
         }
-        if (packet instanceof CloseHandledScreenC2SPacket closePacket) {
-            MinecraftClient mc = MinecraftClient.getInstance();
+        if (packet instanceof ServerboundContainerClosePacket closePacket) {
+            Minecraft mc = Minecraft.getInstance();
             ScreenCloseEvent screenCloseEvent = new ScreenCloseEvent(
-                    mc.currentScreen,
-                    closePacket.getSyncId()
+                    mc.gui.screen(),
+                    closePacket.getContainerId()
             );
             screenCloseEvent.hook();
             if (screenCloseEvent.isCancelled()) {

@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -10,21 +11,21 @@ layout(std140) uniform Projection {
     mat4 ProjMat;
 };
 
-in vec3 Position;
-in vec4 Color;
-in vec2 UV0;
-in ivec2 UV1;
-in ivec2 UV2;
-in vec3 Normal;
-in float LineWidth;
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;
+layout(location = 2) in vec2 UV0;
+layout(location = 3) in ivec2 UV1;
+layout(location = 4) in ivec2 UV2;
+layout(location = 5) in vec3 Normal;
+layout(location = 6) in float LineWidth;
 
-out vec4 vertexColor;
-out vec2 quadCoord;
-out vec4 radiusData;
-out vec2 smoothnessData;
-out float valueData;
-out float typeData;
-out vec2 screenUv;
+layout(location = 0) out vec4 vertexColor;
+layout(location = 1) out vec2 quadCoord;
+layout(location = 2) out vec4 radiusData;
+layout(location = 3) out vec2 smoothnessData;
+layout(location = 4) out float valueData;
+layout(location = 5) out float typeData;
+layout(location = 6) out vec2 screenUv;
 
 const float RADIUS_SCALE = 16.0;
 

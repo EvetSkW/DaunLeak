@@ -83,12 +83,12 @@ public class MotionBlur extends Module {
         lastPlayerX = mc.player.getX();
         lastPlayerY = mc.player.getY();
         lastPlayerZ = mc.player.getZ();
-        lastPlayerYaw = mc.player.getYaw();
-        lastPlayerPitch = mc.player.getPitch();
+        lastPlayerYaw = mc.player.getYRot();
+        lastPlayerPitch = mc.player.getXRot();
     }
 
     public void render() {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             MotionBlurPipeline.reset();
             return;
         }
@@ -97,9 +97,9 @@ public class MotionBlur extends Module {
         float baseFactor = (blurAmount.getValue() / 10.0F) * 0.85F;
 
         double moveSpeed = Math.hypot(mc.player.getX() - lastPlayerX, mc.player.getZ() - lastPlayerZ);
-        double rotSpeed = Math.hypot(mc.player.getYaw() - lastPlayerYaw, mc.player.getPitch() - lastPlayerPitch);
+        double rotSpeed = Math.hypot(mc.player.getYRot() - lastPlayerYaw, mc.player.getXRot() - lastPlayerPitch);
 
-        boolean isMoving = moveSpeed > 0.005 || rotSpeed > 0.1 || (mc.player.handSwinging);
+        boolean isMoving = moveSpeed > 0.005 || rotSpeed > 0.1 || (mc.player.isSwinging());
 
         if (movementOnly.getValue() && !isMoving) {
             MotionBlurPipeline.reset();

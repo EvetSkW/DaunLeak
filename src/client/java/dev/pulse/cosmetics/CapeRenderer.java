@@ -2,41 +2,41 @@
  * Decompiled with CFR 0.152.
  * 
  * Could not load the following classes:
- *  net.minecraft.client.render.OverlayTexture
- *  net.minecraft.client.render.VertexConsumer
- *  net.minecraft.client.render.VertexConsumerProvider
+ *  net.minecraft.client.renderer.OverlayTexture
+ *  net.minecraft.client.renderer.VertexConsumer
+ *  net.minecraft.client.renderer.VertexConsumerProvider
  *  net.minecraft.client.util.math.MatrixStack
- *  net.minecraft.util.math.RotationAxis
+ *  net.minecraft.util.RotationAxis
  *  org.joml.Matrix4f
  *  org.joml.Matrix4fc
  *  org.joml.Quaternionfc
  */
 package dev.pulse.cosmetics;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.VersionCompat;
 import dev.pulse.cosmetics.mixin.PlayerCapeStateAccessor;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionfc;
 
 public final class CapeRenderer {
-    public static void render(CosmeticEntry entry, MatrixStack matrices, VertexConsumerProvider providers, int light, float timeSeconds, Object state) {
+    public static void render(CosmeticEntry entry, PoseStack matrices, MultiBufferSource providers, int light, float timeSeconds, Object state) {
         if (entry == null || entry.textureId() == null) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         CapeRenderer.applyVanillaPhysics(matrices, state);
         CapeRenderer.renderPrism(entry, matrices, providers, light, timeSeconds);
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private static void renderPrism(CosmeticEntry entry, MatrixStack matrices, VertexConsumerProvider providers, int light, float timeSeconds) {
+    private static void renderPrism(CosmeticEntry entry, PoseStack matrices, MultiBufferSource providers, int light, float timeSeconds) {
         float halfW = 0.3125f;
         float height = 1.0f;
         float thickness = 0.0625f;
@@ -44,7 +44,7 @@ public final class CapeRenderer {
         float zOuter = 0.0625f;
         Uv uv = CapeRenderer.frameUv(entry, timeSeconds);
         VertexConsumer vc = providers.getBuffer(VersionCompat.entityCutoutNoCull(entry.textureId()));
-        Matrix4f m = matrices.peek().getPositionMatrix();
+        Matrix4f m = matrices.last().pose();
         CapeRenderer.quad(vc, m, -0.3125f, 0.0f, 0.0625f, 0.3125f, 0.0f, 0.0625f, 0.3125f, 1.0f, 0.0625f, -0.3125f, 1.0f, 0.0625f, uv.u1, uv.v0, uv.u0, uv.v1, 0.0f, 0.0f, 1.0f, light);
         CapeRenderer.quad(vc, m, 0.3125f, 0.0f, 0.0f, -0.3125f, 0.0f, 0.0f, -0.3125f, 1.0f, 0.0f, 0.3125f, 1.0f, 0.0f, uv.u1, uv.v0, uv.u0, uv.v1, 0.0f, 0.0f, -1.0f, light);
         CapeRenderer.edgeQuad(vc, m, -0.3125f, 0.0f, 0.0f, -0.3125f, 0.0f, 0.0625f, -0.3125f, 1.0f, 0.0625f, -0.3125f, 1.0f, 0.0f, uv.u0, uv.v0, uv.u0, uv.v1, -1.0f, 0.0f, 0.0f, light);
@@ -53,27 +53,27 @@ public final class CapeRenderer {
         CapeRenderer.capQuad(vc, m, -0.3125f, 1.0f, 0.0625f, 0.3125f, 1.0f, 0.0625f, 0.3125f, 1.0f, 0.0f, -0.3125f, 1.0f, 0.0f, uv, false, 0.0f, 1.0f, 0.0f, light);
     }
 
-    public static void applyVanillaPhysics(MatrixStack matrices, Object state) {
+    public static void applyVanillaPhysics(PoseStack matrices, Object state) {
         PlayerCapeStateAccessor cape = (PlayerCapeStateAccessor)state;
         CapeRenderer.applyCapePhysics(matrices, cape.pulsecosmetics$capeFlap(), cape.pulsecosmetics$capeLean(), cape.pulsecosmetics$capeLean2());
     }
 
-    private static void applyCapePhysics(MatrixStack matrices, float flap, float lean, float lean2) {
+    private static void applyCapePhysics(PoseStack matrices, float flap, float lean, float lean2) {
         matrices.translate(0.0, 0.0, 0.125);
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_X.rotationDegrees(6.0f + lean / 2.0f + flap));
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(lean2 / 2.0f));
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - lean2 / 2.0f));
+        matrices.rotate((Quaternionfc)Axis.XP.rotationDegrees(6.0f + lean / 2.0f + flap));
+        matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(lean2 / 2.0f));
+        matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(180.0f - lean2 / 2.0f));
     }
 
-    public static void render(CosmeticEntry entry, MatrixStack matrices, VertexConsumerProvider providers, int light, float timeSeconds, float limbAngle, float limbDistance, boolean sneaking, boolean gliding) {
+    public static void render(CosmeticEntry entry, PoseStack matrices, MultiBufferSource providers, int light, float timeSeconds, float limbAngle, float limbDistance, boolean sneaking, boolean gliding) {
         if (entry == null || entry.textureId() == null) {
             return;
         }
         float movement = Math.min(1.0f, Math.abs(limbDistance));
-        matrices.push();
+        matrices.pushPose();
         CapeRenderer.applyCapePhysics(matrices, movement * 26.0f, 0.0f, (float)Math.sin(limbAngle) * movement * 10.0f);
         CapeRenderer.renderPrism(entry, matrices, providers, light, timeSeconds);
-        matrices.pop();
+        matrices.popPose();
     }
 
     private static Uv frameUv(CosmeticEntry entry, float timeSeconds) {
@@ -135,7 +135,7 @@ public final class CapeRenderer {
     }
 
     private static void vert(VertexConsumer vc, Matrix4f m, float x, float y, float z, float u, float v, float nx, float ny, float nz, int light) {
-        vc.vertex((Matrix4fc)m, x, y, z).color(255, 255, 255, 255).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(nx, ny, nz);
+        vc.addVertex((Matrix4fc)m, x, y, z).setColor(255, 255, 255, 255).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(nx, ny, nz);
     }
 
     private CapeRenderer() {

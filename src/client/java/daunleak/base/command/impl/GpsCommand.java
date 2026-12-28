@@ -8,15 +8,15 @@ import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.option.Perspective;
-import net.minecraft.util.Identifier;
 import org.joml.Vector2f;
 
 import java.util.List;
+import net.minecraft.client.CameraType;
+import net.minecraft.resources.Identifier;
 
 public class GpsCommand extends Command implements IMinecraft {
 
-    private static final Identifier ARROW_TEX = Identifier.of("client", "textures/arrow.png");
+    private static final Identifier ARROW_TEX = Identifier.fromNamespaceAndPath("client", "textures/arrow.png");
 
     private static final float SIZE   = 20F;
     private static final float RADIUS = 40F;
@@ -66,26 +66,26 @@ public class GpsCommand extends Command implements IMinecraft {
 
     @EventHandler(priority = -500)
     public void onDisplay(EventDisplay e) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (target == null) return;
-        if (mc.options.hudHidden) return;
-        if (!mc.options.getPerspective().equals(Perspective.FIRST_PERSON)) return;
+        if (mc.gui.hud.isHidden()) return;
+        if (!mc.options.getCameraType().equals(CameraType.FIRST_PERSON)) return;
 
         double dx = (target.x + 0.5) - mc.player.getX();
         double dz = (target.y + 0.5) - mc.player.getZ();
         int dst = (int) Math.sqrt(dx * dx + dz * dz);
 
         float targetScale  = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix     = targetScale / currentScale;
 
-        int screenWidth  = (int) (mc.getWindow().getScaledWidth()  / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth  = (int) (mc.getWindow().getGuiScaledWidth()  / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
         float middleW = screenWidth  / 2f;
         float middleH = screenHeight / 2f - 90;
 
         float angleToTarget = (float) -(Math.atan2(dx, dz) * (180.0 / Math.PI));
-        float realYaw       = angleToTarget - mc.gameRenderer.getCamera().getYaw();
+        float realYaw       = angleToTarget - mc.gameRenderer.mainCamera().yRot();
         float rad           = (float) Math.toRadians(realYaw);
 
         float posY   = middleH - RADIUS;

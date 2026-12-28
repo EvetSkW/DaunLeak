@@ -1,9 +1,9 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.textures.GpuTextureView;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import daunleak.base.theme.ThemeColor;
+import net.minecraft.client.Minecraft;
 
 public class ScreenBlur {
 
@@ -46,23 +46,23 @@ public class ScreenBlur {
     }
 
     private static void doCapture(int iterations, float offset) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        Framebuffer fb = mc.getFramebuffer();
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(mc);
         if (fb == null) return;
 
         DrawBatcher.flushPending();
 
         try {
-            var colorAttachment = fb.getColorAttachment();
-            var colorAttachmentView = fb.getColorAttachmentView();
+            var colorAttachment = fb.getColorTexture();
+            var colorAttachmentView = fb.getColorTextureView();
             if (colorAttachment == null || colorAttachmentView == null) {
                 blurredView = null;
                 return;
             }
 
-            int w = fb.textureWidth;
-            int h = fb.textureHeight;
+            int w = fb.width;
+            int h = fb.height;
             if (w <= 0 || h <= 0) {
                 blurredView = null;
                 return;

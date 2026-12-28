@@ -6,14 +6,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
@@ -38,6 +30,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
 
 public final class InventoryPresetManager {
     private static final Path DIRECTORY = Path.of("C:/Exclusive/client1_21_11/inventory-presets");
@@ -51,7 +51,7 @@ public final class InventoryPresetManager {
     private static final Pattern EDGE_DECORATION =
             Pattern.compile("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$");
 
-    private final MinecraftClient mc = MinecraftClient.getInstance();
+    private final Minecraft mc = Minecraft.getInstance();
     private final Map<String, InventoryPreset> presets = new LinkedHashMap<>();
     private final ArrayDeque<ClickStep> clickSteps = new ArrayDeque<>();
     private final Random random = new Random();
@@ -102,12 +102,12 @@ public final class InventoryPresetManager {
 
         List<InventoryPreset.Entry> slots = new ArrayList<>(InventoryPreset.SLOT_COUNT);
         for (int i = 0; i < InventoryPreset.INVENTORY_SLOTS; i++) {
-            slots.add(InventoryPreset.Entry.fromStack(mc.player.getInventory().getStack(i)));
+            slots.add(InventoryPreset.Entry.fromStack(mc.player.getInventory().getItem(i)));
         }
         for (EquipmentSlot equipmentSlot : ARMOR) {
-            slots.add(InventoryPreset.Entry.fromStack(mc.player.getEquippedStack(equipmentSlot)));
+            slots.add(InventoryPreset.Entry.fromStack(mc.player.getItemBySlot(equipmentSlot)));
         }
-        slots.add(InventoryPreset.Entry.fromStack(mc.player.getOffHandStack()));
+        slots.add(InventoryPreset.Entry.fromStack(mc.player.getOffhandItem()));
 
         InventoryPreset preset = new InventoryPreset(name, System.currentTimeMillis(), slots);
         presets.put(key(name), preset);
@@ -144,12 +144,12 @@ public final class InventoryPresetManager {
     public ItemStack currentStack(int logicalSlot) {
         if (mc.player == null) return ItemStack.EMPTY;
         if (logicalSlot >= 0 && logicalSlot < 36) {
-            return mc.player.getInventory().getStack(logicalSlot);
+            return mc.player.getInventory().getItem(logicalSlot);
         }
         if (logicalSlot >= 36 && logicalSlot < 40) {
-            return mc.player.getEquippedStack(ARMOR[logicalSlot - 36]);
+            return mc.player.getItemBySlot(ARMOR[logicalSlot - 36]);
         }
-        return logicalSlot == InventoryPreset.OFFHAND_SLOT ? mc.player.getOffHandStack() : ItemStack.EMPTY;
+        return logicalSlot == InventoryPreset.OFFHAND_SLOT ? mc.player.getOffhandItem() : ItemStack.EMPTY;
     }
 
     public SlotState stateFor(int logicalSlot) {
@@ -186,16 +186,16 @@ public final class InventoryPresetManager {
     }
 
     public boolean startArrange() {
-        if (activePreset().isEmpty() || mc.player == null || !(mc.currentScreen instanceof InventoryScreen)) {
+        if (activePreset().isEmpty() || mc.player == null || !(mc.gui.screen() instanceof InventoryScreen)) {
             return false;
         }
-        if (!mc.player.currentScreenHandler.getCursorStack().isEmpty()) {
+        if (!mc.player.containerMenu.getCarried().isEmpty()) {
 
             return false;
         }
         clickSteps.clear();
         arranging = true;
-        arrangeSyncId = mc.player.currentScreenHandler.syncId;
+        arrangeSyncId = mc.player.containerMenu.containerId;
         recoverySlot = -1;
         noMovePasses = 0;
         nextClickAt = 0L;
@@ -218,15 +218,15 @@ public final class InventoryPresetManager {
         String query = cleanSearchName(missing.entry().displayName());
         if (query.isBlank()) {
             ItemStack fallback = missing.entry().toStack();
-            query = fallback.isEmpty() ? missing.entry().itemId() : fallback.getName().getString();
+            query = fallback.isEmpty() ? missing.entry().itemId() : fallback.getHoverName().getString();
         }
         query = cleanSearchName(query);
-        if (!query.isBlank()) mc.player.networkHandler.sendChatCommand("ah search " + query);
+        if (!query.isBlank()) mc.player.connection.sendCommand("ah search " + query);
     }
 
     public static String cleanSearchName(String source) {
         if (source == null) return "";
-        String value = Formatting.strip(source);
+        String value = ChatFormatting.stripFormatting(source);
         if (value == null) return "";
         value = DECORATIVE_BRACKETS.matcher(value).replaceFirst("");
         value = value.replaceAll("\\s+", " ").trim();
@@ -255,19 +255,19 @@ public final class InventoryPresetManager {
     @EventHandler
     public void onTick(EventTick event) {
         if (activePreset().isPresent() && !arranging && mc.player != null
-                && mc.player.currentScreenHandler.getCursorStack().isEmpty() && isComplete()) {
+                && mc.player.containerMenu.getCarried().isEmpty() && isComplete()) {
             activeName = null;
             saveCurrentName();
         }
         if (!arranging) return;
-        if (mc.player == null || mc.interactionManager == null || !(mc.currentScreen instanceof InventoryScreen)
-                || mc.player.currentScreenHandler.syncId != arrangeSyncId) {
+        if (mc.player == null || mc.gameMode == null || !(mc.gui.screen() instanceof InventoryScreen)
+                || mc.player.containerMenu.containerId != arrangeSyncId) {
             cancelArrange(true);
             return;
         }
         if (System.currentTimeMillis() < nextClickAt) return;
 
-        if (clickSteps.isEmpty() && !mc.player.currentScreenHandler.getCursorStack().isEmpty()) {
+        if (clickSteps.isEmpty() && !mc.player.containerMenu.getCarried().isEmpty()) {
             if (!queueCursorRecovery()) {
                 nextClickAt = System.currentTimeMillis() + 150L;
             }
@@ -292,28 +292,28 @@ public final class InventoryPresetManager {
 
         ClickStep step = clickSteps.peekFirst();
         if (step == null) return;
-        if (step.slot() < 0 || step.slot() >= mc.player.currentScreenHandler.slots.size()) {
+        if (step.slot() < 0 || step.slot() >= mc.player.containerMenu.slots.size()) {
             clickSteps.clear();
             nextClickAt = System.currentTimeMillis() + 150L;
             return;
         }
-        if (!step.matches(mc.player.currentScreenHandler.getCursorStack(),
-                mc.player.currentScreenHandler.getSlot(step.slot()).getStack(),
-                step.actionType() == SlotActionType.SWAP
-                        ? mc.player.currentScreenHandler.getSlot(logicalToScreenSlot(step.button())).getStack()
+        if (!step.matches(mc.player.containerMenu.getCarried(),
+                mc.player.containerMenu.getSlot(step.slot()).getItem(),
+                step.actionType() == ContainerInput.SWAP
+                        ? mc.player.containerMenu.getSlot(logicalToScreenSlot(step.button())).getItem()
                         : ItemStack.EMPTY)) {
             clickSteps.clear();
-            if (!mc.player.currentScreenHandler.getCursorStack().isEmpty()) queueCursorRecovery();
+            if (!mc.player.containerMenu.getCarried().isEmpty()) queueCursorRecovery();
             nextClickAt = System.currentTimeMillis() + 150L;
             return;
         }
         clickSteps.pollFirst();
-        mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, step.slot(), step.button(),
+        mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId, step.slot(), step.button(),
                 step.actionType(), mc.player);
         noMovePasses = 0;
-        long baseDelay = step.actionType() == SlotActionType.SWAP || step.button() == 1 ? 35L : 65L;
+        long baseDelay = step.actionType() == ContainerInput.SWAP || step.button() == 1 ? 35L : 65L;
         nextClickAt = System.currentTimeMillis() + baseDelay + random.nextInt(31);
-        if (clickSteps.isEmpty() && mc.player.currentScreenHandler.getCursorStack().isEmpty()) recoverySlot = -1;
+        if (clickSteps.isEmpty() && mc.player.containerMenu.getCarried().isEmpty()) recoverySlot = -1;
     }
 
     @EventHandler
@@ -357,7 +357,7 @@ public final class InventoryPresetManager {
             ItemStack sourceStack = currentStack(source);
             int sourceScreen = logicalToScreenSlot(source);
             if (sourceScreen < 0) return false;
-            if (!ItemStack.areItemsAndComponentsEqual(sourceStack, targetStack)) {
+            if (!ItemStack.isSameItemSameComponents(sourceStack, targetStack)) {
                 return queueWholeMove(source, target, sourceStack, targetStack);
             }
             int needed = wanted.count() - targetStack.getCount();
@@ -370,7 +370,7 @@ public final class InventoryPresetManager {
             addPickup(sourceScreen, StackSnapshot.EMPTY, sourceSnapshot);
             addPickup(targetScreen, sourceSnapshot, targetSnapshot);
             int remainder = Math.max(0,
-                    sourceStack.getCount() + targetStack.getCount() - targetStack.getMaxCount());
+                    sourceStack.getCount() + targetStack.getCount() - targetStack.getMaxStackSize());
             if (remainder > 0) {
                 addPickup(sourceScreen, sourceSnapshot.withCount(remainder), StackSnapshot.EMPTY);
             }
@@ -427,8 +427,8 @@ public final class InventoryPresetManager {
     private boolean queuePartialMove(int sourceScreen, int targetScreen, ItemStack sourceStack,
                                      ItemStack targetStack, int amount) {
         if (amount <= 0 || sourceStack.isEmpty() || sourceStack.getCount() <= amount) return false;
-        if (!targetStack.isEmpty() && !ItemStack.areItemsAndComponentsEqual(sourceStack, targetStack)) return false;
-        if (targetStack.getCount() + amount > sourceStack.getMaxCount()) return false;
+        if (!targetStack.isEmpty() && !ItemStack.isSameItemSameComponents(sourceStack, targetStack)) return false;
+        if (targetStack.getCount() + amount > sourceStack.getMaxStackSize()) return false;
 
         recoverySlot = sourceScreen;
         StackSnapshot source = StackSnapshot.of(sourceStack);
@@ -467,39 +467,39 @@ public final class InventoryPresetManager {
     }
 
     private void addPickup(int slot, int button, StackSnapshot expectedCursor, StackSnapshot expectedSlot) {
-        clickSteps.add(new ClickStep(slot, button, SlotActionType.PICKUP,
+        clickSteps.add(new ClickStep(slot, button, ContainerInput.PICKUP,
                 expectedCursor, expectedSlot, StackSnapshot.EMPTY));
     }
 
     private void addSwap(int slot, int hotbarSlot, StackSnapshot expectedSlot, StackSnapshot expectedHotbar) {
-        clickSteps.add(new ClickStep(slot, hotbarSlot, SlotActionType.SWAP,
+        clickSteps.add(new ClickStep(slot, hotbarSlot, ContainerInput.SWAP,
                 StackSnapshot.EMPTY, expectedSlot, expectedHotbar));
     }
 
     private void recoverCursor() {
-        if (mc.player == null || mc.interactionManager == null || !(mc.currentScreen instanceof InventoryScreen)
-                || mc.player.currentScreenHandler.getCursorStack().isEmpty()) return;
-        int destination = findCursorDestination(mc.player.currentScreenHandler.getCursorStack());
+        if (mc.player == null || mc.gameMode == null || !(mc.gui.screen() instanceof InventoryScreen)
+                || mc.player.containerMenu.getCarried().isEmpty()) return;
+        int destination = findCursorDestination(mc.player.containerMenu.getCarried());
         if (destination >= 0) {
-            mc.interactionManager.clickSlot(mc.player.currentScreenHandler.syncId, destination, 0,
-                    SlotActionType.PICKUP, mc.player);
+            mc.gameMode.handleContainerInput(mc.player.containerMenu.containerId, destination, 0,
+                    ContainerInput.PICKUP, mc.player);
         }
     }
 
     private boolean queueCursorRecovery() {
-        if (mc.player == null || mc.player.currentScreenHandler.getCursorStack().isEmpty()) return true;
-        ItemStack cursor = mc.player.currentScreenHandler.getCursorStack();
+        if (mc.player == null || mc.player.containerMenu.getCarried().isEmpty()) return true;
+        ItemStack cursor = mc.player.containerMenu.getCarried();
         int destination = findCursorDestination(cursor);
         if (destination < 0) return false;
-        clickSteps.add(new ClickStep(destination, 0, SlotActionType.PICKUP, StackSnapshot.of(cursor),
-                StackSnapshot.of(mc.player.currentScreenHandler.getSlot(destination).getStack()),
+        clickSteps.add(new ClickStep(destination, 0, ContainerInput.PICKUP, StackSnapshot.of(cursor),
+                StackSnapshot.of(mc.player.containerMenu.getSlot(destination).getItem()),
                 StackSnapshot.EMPTY));
         recoverySlot = -1;
         return true;
     }
 
     private int findCursorDestination(ItemStack cursor) {
-        if (recoverySlot >= 0 && recoverySlot < mc.player.currentScreenHandler.slots.size()
+        if (recoverySlot >= 0 && recoverySlot < mc.player.containerMenu.slots.size()
                 && canPlaceCursor(recoverySlot, cursor)) {
             return recoverySlot;
         }
@@ -512,13 +512,13 @@ public final class InventoryPresetManager {
     }
 
     private boolean canPlaceCursor(int screenSlot, ItemStack cursor) {
-        if (screenSlot < 0 || screenSlot >= mc.player.currentScreenHandler.slots.size()) return false;
-        var slot = mc.player.currentScreenHandler.getSlot(screenSlot);
-        if (!slot.canInsert(cursor)) return false;
-        ItemStack existing = slot.getStack();
+        if (screenSlot < 0 || screenSlot >= mc.player.containerMenu.slots.size()) return false;
+        var slot = mc.player.containerMenu.getSlot(screenSlot);
+        if (!slot.mayPlace(cursor)) return false;
+        ItemStack existing = slot.getItem();
         return existing.isEmpty()
-                || ItemStack.areItemsAndComponentsEqual(existing, cursor)
-                && existing.getCount() + cursor.getCount() <= existing.getMaxCount();
+                || ItemStack.isSameItemSameComponents(existing, cursor)
+                && existing.getCount() + cursor.getCount() <= existing.getMaxStackSize();
     }
 
     private Map<String, Integer> missingCounts(InventoryPreset preset) {
@@ -543,7 +543,7 @@ public final class InventoryPresetManager {
             }
         }
         if (mc.player != null) {
-            ItemStack cursor = mc.player.currentScreenHandler.getCursorStack();
+            ItemStack cursor = mc.player.containerMenu.getCarried();
             if (!cursor.isEmpty()) {
                 variants.stream()
                         .filter(variant -> variant.sameItem(cursor))
@@ -599,7 +599,7 @@ public final class InventoryPresetManager {
                             ? object.get("potionData").toString() : "";
 
                     Identifier id = Identifier.tryParse(item);
-                    slots.add(id != null && Registries.ITEM.containsId(id)
+                    slots.add(id != null && BuiltInRegistries.ITEM.containsKey(id)
                             ? new InventoryPreset.Entry(item, count, displayName, potionSignature, potionData)
                             : InventoryPreset.Entry.EMPTY);
                 }
@@ -672,13 +672,13 @@ public final class InventoryPresetManager {
         }
     }
 
-    private record ClickStep(int slot, int button, SlotActionType actionType,
+    private record ClickStep(int slot, int button, ContainerInput actionType,
                              StackSnapshot expectedCursor, StackSnapshot expectedSlot,
                              StackSnapshot expectedHotbar) {
         private boolean matches(ItemStack cursor, ItemStack slotStack, ItemStack hotbarStack) {
             return expectedCursor.matches(cursor)
                     && expectedSlot.matches(slotStack)
-                    && (actionType != SlotActionType.SWAP || expectedHotbar.matches(hotbarStack));
+                    && (actionType != ContainerInput.SWAP || expectedHotbar.matches(hotbarStack));
         }
     }
 
@@ -687,7 +687,7 @@ public final class InventoryPresetManager {
 
         private static StackSnapshot of(ItemStack stack) {
             if (stack == null || stack.isEmpty()) return EMPTY;
-            return new StackSnapshot(Registries.ITEM.getId(stack.getItem()).toString(),
+            return new StackSnapshot(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
                     stack.getCount(), stack.getComponents().toString(), false);
         }
 
@@ -698,7 +698,7 @@ public final class InventoryPresetManager {
         private boolean matches(ItemStack stack) {
             if (empty) return stack == null || stack.isEmpty();
             if (stack == null || stack.isEmpty() || stack.getCount() != count) return false;
-            return itemId.equals(Registries.ITEM.getId(stack.getItem()).toString())
+            return itemId.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())
                     && components.equals(stack.getComponents().toString());
         }
     }

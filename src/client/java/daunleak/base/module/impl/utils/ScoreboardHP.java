@@ -4,13 +4,13 @@ import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.scoreboard.ReadableScoreboardScore;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ReadOnlyScoreInfo;
+import net.minecraft.world.scores.Scoreboard;
 
 @ModuleInfo(
         name = "ScoreboardHP",
@@ -47,9 +47,9 @@ public class ScoreboardHP extends Module {
         } else if (!isModuleActive(entity)) {
             return entity.getHealth();
         } else {
-            ReadableScoreboardScore score = getScoreboardScore(entity);
+            ReadOnlyScoreInfo score = getScoreboardScore(entity);
             if (score != null) {
-                return (float) score.getScore();
+                return (float) score.value();
             } else {
                 float health = entity.getHealth();
                 return health > 0.05F && health < 19.95F ? health : 20.0F;
@@ -60,29 +60,29 @@ public class ScoreboardHP extends Module {
     private static boolean isModuleActive(LivingEntity entity) {
         if (INSTANCE == null || !INSTANCE.isEnabled()) {
             return false;
-        } else if (entity instanceof ClientPlayerEntity) {
+        } else if (entity instanceof LocalPlayer) {
             return false;
-        } else if (!(entity instanceof PlayerEntity)) {
+        } else if (!(entity instanceof Player)) {
             return false;
         } else {
-            return mc.getCurrentServerEntry() != null;
+            return mc.getCurrentServer() != null;
         }
     }
 
-    private static ReadableScoreboardScore getScoreboardScore(LivingEntity entity) {
+    private static ReadOnlyScoreInfo getScoreboardScore(LivingEntity entity) {
         try {
-            if (mc.world == null) return null;
-            Scoreboard scoreboard = mc.world.getScoreboard();
-            ScoreboardObjective objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.BELOW_NAME);
+            if (mc.level == null) return null;
+            Scoreboard scoreboard = mc.level.getScoreboard();
+            Objective objective = scoreboard.getDisplayObjective(DisplaySlot.BELOW_NAME);
             if (objective == null) {
-                objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.LIST);
+                objective = scoreboard.getDisplayObjective(DisplaySlot.LIST);
             }
 
             if (objective == null) {
-                objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+                objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
             }
 
-            return objective == null ? null : scoreboard.getScore((PlayerEntity) entity, objective);
+            return objective == null ? null : scoreboard.getPlayerScoreInfo((Player) entity, objective);
         } catch (Exception e) {
             return null;
         }

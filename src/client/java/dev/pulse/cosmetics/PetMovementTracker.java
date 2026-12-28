@@ -9,23 +9,23 @@ package dev.pulse.cosmetics;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.player.AbstractClientPlayer;
 
 public final class PetMovementTracker {
     private static final double MOVE_PER_TICK_SQ = 4.0E-4;
     private static final int STOP_AFTER_TICKS = 2;
     private static final Map<UUID, State> STATES = new HashMap<UUID, State>();
 
-    public static boolean isMoving(AbstractClientPlayerEntity player) {
+    public static boolean isMoving(AbstractClientPlayer player) {
         double dz;
-        State state = STATES.computeIfAbsent(player.getUuid(), ignored -> new State(player.getX(), player.getZ(), player.age));
-        if (state.age == player.age) {
+        State state = STATES.computeIfAbsent(player.getUUID(), ignored -> new State(player.getX(), player.getZ(), player.tickCount));
+        if (state.age == player.tickCount) {
             return state.moving;
         }
-        if (player.age < state.age || player.age - state.age > 20) {
+        if (player.tickCount < state.age || player.tickCount - state.age > 20) {
             state.x = player.getX();
             state.z = player.getZ();
-            state.age = player.age;
+            state.age = player.tickCount;
             state.stillTicks = 0;
             state.moving = false;
             return false;
@@ -34,7 +34,7 @@ public final class PetMovementTracker {
         boolean moved = dx * dx + (dz = player.getZ() - state.z) * dz >= 4.0E-4;
         state.x = player.getX();
         state.z = player.getZ();
-        state.age = player.age;
+        state.age = player.tickCount;
         if (moved) {
             state.stillTicks = 0;
             state.moving = true;
@@ -42,7 +42,7 @@ public final class PetMovementTracker {
             state.moving = false;
         }
         if (STATES.size() > 512) {
-            STATES.entrySet().removeIf(entry -> ((State)entry.getValue()).age + 200 < player.age);
+            STATES.entrySet().removeIf(entry -> ((State)entry.getValue()).age + 200 < player.tickCount);
         }
         return state.moving;
     }

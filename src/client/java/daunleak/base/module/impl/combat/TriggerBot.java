@@ -11,17 +11,17 @@ import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.aura.AuraUtility;
 import daunleak.base.utils.aura.TriggerAttack;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
-import static net.minecraft.util.Hand.MAIN_HAND;
+import static net.minecraft.world.InteractionHand.MAIN_HAND;
 
 @ModuleInfo(
         name = "TriggerBot",
@@ -49,7 +49,7 @@ public class TriggerBot extends Module {
     @EventHandler
 
     public void onUpdate(EventUpdate eventUpdate) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (nohitead.getValue() && mc.player.isUsingItem()) return;
 
@@ -99,30 +99,30 @@ public class TriggerBot extends Module {
     private LivingEntity resolveTarget() {
         if (!hitOfBlock.getValue()) {
 
-            HitResult hitResult = mc.crosshairTarget;
+            HitResult hitResult = mc.hitResult;
             if (!(hitResult instanceof EntityHitResult ehr)) return null;
             Entity e = ehr.getEntity();
             return e instanceof LivingEntity living ? living : null;
         }
 
-        Vec3d eyePos  = mc.player.getEyePos();
-        Vec3d lookVec = mc.player.getRotationVec(1.0F).normalize();
+        Vec3 eyePos  = mc.player.getEyePosition();
+        Vec3 lookVec = mc.player.getViewVector(1.0F).normalize();
 
         LivingEntity best      = null;
         double       bestAngle = Double.MAX_VALUE;
 
         final double MAX_ANGLE_RAD = Math.toRadians(10.0);
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)) continue;
-            if (entity instanceof ClientPlayerEntity) continue;
+            if (entity instanceof LocalPlayer) continue;
             if (!entity.isAlive()) continue;
 
             double dist = mc.player.distanceTo(entity);
             if (dist > attackRange.getValue()) continue;
 
-            Vec3d toTarget = entity.getEyePos().subtract(eyePos).normalize();
-            double cosAngle = MathHelper.clamp(lookVec.dotProduct(toTarget), -1.0, 1.0);
+            Vec3 toTarget = entity.getEyePosition().subtract(eyePos).normalize();
+            double cosAngle = Mth.clamp(lookVec.dot(toTarget), -1.0, 1.0);
             double angle    = Math.acos(cosAngle);
 
             if (angle <= MAX_ANGLE_RAD && angle < bestAngle) {
@@ -134,13 +134,13 @@ public class TriggerBot extends Module {
     }
 
     private boolean isValidTarget(LivingEntity target) {
-        if (target instanceof PlayerEntity playerEntity) {
+        if (target instanceof Player playerEntity) {
             if (!player.getValue()) return false;
             if (Client.get().friendManager().isFriend(playerEntity.getName().getString()) && !friend.getValue()) return false;
-            if (playerEntity.getArmorVisibility() <= 0 && !golyPlayer.getValue()) return false;
+            if (playerEntity.getArmorCoverPercentage() <= 0 && !golyPlayer.getValue()) return false;
             if (playerEntity.isCreative()) return false;
         }
-        if (target instanceof MobEntity && !mobs.getValue()) return false;
+        if (target instanceof Mob && !mobs.getValue()) return false;
         return true;
     }
 }

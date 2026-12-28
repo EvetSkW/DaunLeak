@@ -7,9 +7,9 @@ import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.utils.math.DarkUtils;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.world.ClientWorld;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,29 +18,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import daunleak.base.utils.network.NetworkFixer;
 
 @Environment(EnvType.CLIENT)
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public class ClientMixin {
 
     static {
         NetworkFixer.applyNetworkFixes();
     }
 
-    @Inject(method = "onResolutionChanged", at = @At("TAIL"))
+    @Inject(method = "resizeGui", at = @At("TAIL"))
     private void applyDarkMode(CallbackInfo ci) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        DarkUtils.enableImmersiveDarkMode(client.getWindow().getHandle());
+        Minecraft client = Minecraft.getInstance();
+        DarkUtils.enableImmersiveDarkMode(client.getWindow().handle());
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void publishClientTick(CallbackInfo ci) {
-        MinecraftClient client = (MinecraftClient) (Object) this;
+        Minecraft client = (Minecraft) (Object) this;
 
         if (client.isPaused()) {
             return;
         }
 
-        ClientPlayerEntity player = client.player;
-        ClientWorld world = client.world;
+        LocalPlayer player = client.player;
+        ClientLevel world = client.level;
         if (player == null || world == null) {
             return;
         }
@@ -48,10 +48,10 @@ public class ClientMixin {
         Client.eventHandler().post(new EventTick());
     }
 
-    @Inject(method = "getWindowTitle", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "createTitle", at = @At("RETURN"), cancellable = true)
     private void getWindowTitle(CallbackInfoReturnable<String> cir) {
 
-        cir.setReturnValue("Minecraft 1.21.11");
+        cir.setReturnValue("Minecraft 26.3");
 
     }
 

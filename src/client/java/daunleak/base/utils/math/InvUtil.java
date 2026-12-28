@@ -1,16 +1,16 @@
 package daunleak.base.utils.math;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.stream.IntStream;
 
@@ -18,21 +18,21 @@ import java.util.stream.IntStream;
 public class InvUtil implements IMinecraft {
 
     public int getItemInHotBar(Item item) {
-        return IntStream.range(0, 9).filter(i -> mc.player.getInventory().getStack(i).getItem().equals(item)).findFirst().orElse(-1);
+        return IntStream.range(0, 9).filter(i -> mc.player.getInventory().getItem(i).getItem().equals(item)).findFirst().orElse(-1);
     }
 
     public static int getItemIndex(Item item) {
         if (mc.player == null) return -1;
 
-        for (int i = 0; i < mc.player.getInventory().size(); i++) {
-            if (mc.player.getInventory().getStack(i).getItem() == item) {
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            if (mc.player.getInventory().getItem(i).getItem() == item) {
                 return i;
             }
         }
         return -1;
     }
     public static boolean isKeyPressed(long handle, int code) {
-        return GLFW.glfwGetKey(handle, code) == 1;
+        return InputCodes.getKeyState(handle, code) == 1;
     }
     public void addTaskWithLock(Runnable task, long delayMs) {
         if (mc.player == null) return;
@@ -63,27 +63,27 @@ public class InvUtil implements IMinecraft {
         }).start();
     }
     private void setMovementKeys(boolean state) {
-        KeyBinding[] movementKeys = {
-                mc.options.forwardKey,
-                mc.options.backKey,
-                mc.options.leftKey,
-                mc.options.rightKey,
-                mc.options.jumpKey,
-                mc.options.sprintKey
+        KeyMapping[] movementKeys = {
+                mc.options.keyUp,
+                mc.options.keyDown,
+                mc.options.keyLeft,
+                mc.options.keyRight,
+                mc.options.keyJump,
+                mc.options.keySprint
         };
 
-        long handle = mc.getWindow().getHandle();
+        long handle = mc.getWindow().handle();
 
-        for (KeyBinding keyBinding : movementKeys) {
-            boolean pressed = state && InputUtil.isKeyPressed(mc.getWindow(), keyBinding.getDefaultKey().getCode());
-            keyBinding.setPressed(pressed);
+        for (KeyMapping keyBinding : movementKeys) {
+            boolean pressed = state && InputConstants.isKeyDown(keyBinding.getDefaultKey().getValue());
+            keyBinding.setDown(pressed);
         }
     }
     public static boolean doesHotbarHaveItem(Item item) {
         if (mc.player == null) return false;
 
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).getItem() == item) {
+            if (mc.player.getInventory().getItem(i).getItem() == item) {
                 return true;
             }
         }
@@ -91,7 +91,7 @@ public class InvUtil implements IMinecraft {
     }
 
     public static void inventorySwapClick(Item item, boolean rotation) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
 
         int index = getItemIndex(item);
         if (index == -1) return;
@@ -100,18 +100,18 @@ public class InvUtil implements IMinecraft {
 
         if (index < 9) {
             if (index != currentSlot) {
-                mc.player.networkHandler.sendPacket(
-                        new UpdateSelectedSlotC2SPacket(index)
+                mc.player.connection.send(
+                        new ServerboundSetCarriedItemPacket(index)
                 );
             }
 
-            mc.player.networkHandler.sendPacket(
-                    new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0,mc.player.getYaw(),mc.player.getPitch())
+            mc.player.connection.send(
+                    new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0,mc.player.getYRot(),mc.player.getXRot())
             );
 
             if (index != currentSlot) {
-                mc.player.networkHandler.sendPacket(
-                        new UpdateSelectedSlotC2SPacket(currentSlot)
+                mc.player.connection.send(
+                        new ServerboundSetCarriedItemPacket(currentSlot)
                 );
             }
             return;
@@ -119,31 +119,31 @@ public class InvUtil implements IMinecraft {
 
         int swapSlot = currentSlot;
 
-        mc.interactionManager.clickSlot(
-                mc.player.currentScreenHandler.syncId,
+        mc.gameMode.handleContainerInput(
+                mc.player.containerMenu.containerId,
                 index,
                 swapSlot,
-                SlotActionType.SWAP,
+                ContainerInput.SWAP,
                 mc.player
         );
 
-        mc.player.networkHandler.sendPacket(
-                new UpdateSelectedSlotC2SPacket(swapSlot)
+        mc.player.connection.send(
+                new ServerboundSetCarriedItemPacket(swapSlot)
         );
 
-        mc.player.networkHandler.sendPacket(
-                new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0,mc.player.getYaw(),mc.player.getPitch())
+        mc.player.connection.send(
+                new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0,mc.player.getYRot(),mc.player.getXRot())
         );
 
-        mc.player.networkHandler.sendPacket(
-                new UpdateSelectedSlotC2SPacket(currentSlot)
+        mc.player.connection.send(
+                new ServerboundSetCarriedItemPacket(currentSlot)
         );
 
-        mc.interactionManager.clickSlot(
-                mc.player.currentScreenHandler.syncId,
+        mc.gameMode.handleContainerInput(
+                mc.player.containerMenu.containerId,
                 index,
                 swapSlot,
-                SlotActionType.SWAP,
+                ContainerInput.SWAP,
                 mc.player
         );
     }
@@ -152,7 +152,7 @@ public class InvUtil implements IMinecraft {
         int slot = -1;
 
         for (int i = 0; i < 36; ++i) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (!stack.isEmpty() && stack.getItem() == item) {
                 slot = i;
                 break;
@@ -168,11 +168,11 @@ public class InvUtil implements IMinecraft {
     public static int findnew(Item item, int start, int end) {
         if (mc.player != null) {
             for (int i = end; i >= start; --i) {
-                if (mc.player.currentScreenHandler.syncId != 0 && mc.player.currentScreenHandler.getSlot(i).getStack().getItem() == item) {
+                if (mc.player.containerMenu.containerId != 0 && mc.player.containerMenu.getSlot(i).getItem().getItem() == item) {
                     return i;
                 }
 
-                if (mc.player.currentScreenHandler.syncId == 0 && mc.player.getInventory().getStack(i).getItem() == item) {
+                if (mc.player.containerMenu.containerId == 0 && mc.player.getInventory().getItem(i).getItem() == item) {
                     return i;
                 }
             }
@@ -189,8 +189,8 @@ public class InvUtil implements IMinecraft {
 
         if (onlyEnchanted) {
             for (int i = 0; i < 36; ++i) {
-                ItemStack stack = mc.player.getInventory().getStack(i);
-                if (!stack.isEmpty() && stack.getItem() == item && stack.hasEnchantments()) {
+                ItemStack stack = mc.player.getInventory().getItem(i);
+                if (!stack.isEmpty() && stack.getItem() == item && stack.isEnchanted()) {
                     slot = i;
                     break;
                 }
@@ -198,8 +198,8 @@ public class InvUtil implements IMinecraft {
         } else {
 
             for (int i = 0; i < 36; ++i) {
-                ItemStack stack = mc.player.getInventory().getStack(i);
-                if (!stack.isEmpty() && stack.getItem() == item && !stack.hasEnchantments()) {
+                ItemStack stack = mc.player.getInventory().getItem(i);
+                if (!stack.isEmpty() && stack.getItem() == item && !stack.isEnchanted()) {
                     slot = i;
                     break;
                 }
@@ -207,7 +207,7 @@ public class InvUtil implements IMinecraft {
 
             if (slot == -1 && !ignoreEnchanted) {
                 for (int i = 0; i < 36; ++i) {
-                    ItemStack stack = mc.player.getInventory().getStack(i);
+                    ItemStack stack = mc.player.getInventory().getItem(i);
                     if (!stack.isEmpty() && stack.getItem() == item) {
                         slot = i;
                         break;

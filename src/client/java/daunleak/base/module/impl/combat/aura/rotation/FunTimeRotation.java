@@ -1,10 +1,5 @@
 package daunleak.base.module.impl.combat.aura.rotation;
 
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import daunleak.base.manager.rotation.FreeLookUtil;
 import daunleak.base.manager.rotation.Rotation;
 import daunleak.base.manager.rotation.RotationProcess;
@@ -15,6 +10,10 @@ import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.aura.RayTraceUtils;
 import daunleak.base.utils.aura.UpdateAttack;
 import daunleak.base.utils.math.MathUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public class FunTimeRotation implements RotationAura {
 
@@ -40,33 +39,33 @@ public class FunTimeRotation implements RotationAura {
 
     @Override
     public void onRotation(AttackAura aura, LivingEntity target, float[] ranges, boolean canAttack) {
-        if (mc.player == null || target == null || mc.world == null) {
+        if (mc.player == null || target == null || mc.level == null) {
             initialized = false;
             return;
         }
 
         FreeLookUtil.active = true;
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d aimPoint = AuraUtility.getSmartPoint(target);
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 aimPoint = AuraUtility.getSmartPoint(target);
         if (aimPoint == null) {
-            Box box = target.getBoundingBox();
-            double heightPct = (mc.player.isTouchingWater() || target.isTouchingWater()) ? 0.55 : 0.68;
-            aimPoint = new Vec3d(
+            AABB box = target.getBoundingBox();
+            double heightPct = (mc.player.isInWater() || target.isInWater()) ? 0.55 : 0.68;
+            aimPoint = new Vec3(
                     (box.minX + box.maxX) / 2.0,
                     box.minY + (box.maxY - box.minY) * heightPct,
                     (box.minZ + box.maxZ) / 2.0
             );
         }
 
-        Vec3d diff = aimPoint.subtract(eyePos);
+        Vec3 diff = aimPoint.subtract(eyePos);
         double distHoriz = Math.max(Math.hypot(diff.x, diff.z), 0.01);
 
-        float targetYaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
-        float targetPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(diff.y, distHoriz)), -89.5F, 89.5F);
+        float targetYaw = (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
+        float targetPitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(diff.y, distHoriz)), -89.5F, 89.5F);
 
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
+        float currentYaw = mc.player.getYRot();
+        float currentPitch = mc.player.getXRot();
 
         if (!initialized) {
             smoothedYaw = currentYaw;
@@ -86,7 +85,7 @@ public class FunTimeRotation implements RotationAura {
             lastNoiseUpdate = now;
         }
 
-        float yawDelta = MathHelper.wrapDegrees(targetYaw - smoothedYaw);
+        float yawDelta = Mth.wrapDegrees(targetYaw - smoothedYaw);
         float pitchDelta = targetPitch - smoothedPitch;
         float totalDelta = (float) Math.hypot(yawDelta, pitchDelta);
 
@@ -104,10 +103,10 @@ public class FunTimeRotation implements RotationAura {
 
         smoothedYaw += yawDelta * lerpFactor;
         smoothedPitch += pitchDelta * lerpFactor;
-        smoothedPitch = MathHelper.clamp(smoothedPitch, -89.5F, 89.5F);
+        smoothedPitch = Mth.clamp(smoothedPitch, -89.5F, 89.5F);
 
         float finalYaw = smoothedYaw + microNoiseYaw + recoilYaw;
-        float finalPitch = MathHelper.clamp(smoothedPitch + microNoisePitch + recoilPitch, -89.5F, 89.5F);
+        float finalPitch = Mth.clamp(smoothedPitch + microNoisePitch + recoilPitch, -89.5F, 89.5F);
 
         // Apply mouse GCD to ensure bypass on FunTime/Grim/Matrix
         finalYaw = GCD.applyGCDYaw(finalYaw, currentYaw);

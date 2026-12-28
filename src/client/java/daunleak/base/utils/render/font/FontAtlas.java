@@ -4,9 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.resource.Resource;
-import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,6 +14,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.Resource;
 
 public class FontAtlas {
 
@@ -64,7 +64,7 @@ public class FontAtlas {
 
     private void doLoad() {
         try {
-            Optional<Resource> resourceOpt = MinecraftClient.getInstance()
+            Optional<Resource> resourceOpt = Minecraft.getInstance()
                     .getResourceManager().getResource(jsonId);
 
             if (resourceOpt.isEmpty()) {
@@ -73,7 +73,7 @@ public class FontAtlas {
                 return;
             }
 
-            try (InputStream is = resourceOpt.get().getInputStream();
+            try (InputStream is = resourceOpt.get().open();
                  InputStreamReader reader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
 
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();

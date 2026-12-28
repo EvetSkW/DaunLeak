@@ -11,29 +11,42 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.impl.render.Particles;
 import daunleak.base.module.impl.render.TotemGhost;
 import daunleak.base.utils.math.MathUtil;
-import net.minecraft.client.network.OtherClientPlayerEntity;
-import net.minecraft.enchantment.EnchantmentHelper;
-import net.minecraft.enchantment.Enchantments;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.boss.WitherEntity;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.mob.*;
-import net.minecraft.entity.passive.BeeEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
-import net.minecraft.network.packet.s2c.play.ExplosionS2CPacket;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.entity.monster.*;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.bee.Bee;
+import net.minecraft.world.entity.animal.equine.ZombieHorse;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.Endermite;
+import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.entity.monster.Silverfish;
+import net.minecraft.world.entity.monster.Zoglin;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
+import net.minecraft.world.entity.monster.skeleton.Stray;
+import net.minecraft.world.entity.monster.skeleton.WitherSkeleton;
+import net.minecraft.world.entity.monster.spider.CaveSpider;
+import net.minecraft.world.entity.monster.spider.Spider;
+import net.minecraft.world.entity.monster.zombie.Drowned;
+import net.minecraft.world.entity.monster.zombie.Husk;
+import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.phys.Vec3;
 import java.util.UUID;
 
 @ModuleInfo(
@@ -42,19 +55,19 @@ import java.util.UUID;
         category = Category.OTHER
 )
 public class FakePlayer extends Module {
-    public static OtherClientPlayerEntity fakePlayer;
+    public static RemotePlayer fakePlayer;
 
     private int fakeRegenTicks = 0;
     private long lastSoundTime = 0;
 
     @EventHandler
     public void onRender(EventRender3D event) {
-        if (mc.player == null || mc.world == null || fakePlayer == null) return;
+        if (mc.player == null || mc.level == null || fakePlayer == null) return;
 
-        fakePlayer.setYaw(0);
-        fakePlayer.setPitch(0);
-        fakePlayer.setHeadYaw(0);
-        fakePlayer.setBodyYaw(0);
+        fakePlayer.setYRot(0);
+        fakePlayer.setXRot(0);
+        fakePlayer.setYHeadRot(0);
+        fakePlayer.setYBodyRot(0);
 
         fakePlayer.setMainArm(mc.player.getMainArm());
 
@@ -70,52 +83,34 @@ public class FakePlayer extends Module {
 
     @EventHandler
     public void onPacket(EventPacket event) {
-        if (mc.player == null || mc.world == null || fakePlayer == null) return;
+        if (mc.player == null || mc.level == null || fakePlayer == null) return;
 
         if (!event.isSend()) return;
 
-        if (event.getPacket() instanceof PlayerInteractEntityC2SPacket packet) {
-
-            if (mc.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult entityHit) {
-                Entity targetEntity = entityHit.getEntity();
-                if (targetEntity != null && targetEntity.getId() == fakePlayer.getId()) {
-                    packet.handle(new PlayerInteractEntityC2SPacket.Handler() {
-
-                        @Override
-                        public void attack() {
-                            handleAttack();
-                        }
-
-                        @Override
-                        public void interact(Hand hand) {}
-
-                        @Override
-                        public void interactAt(Hand hand, Vec3d pos) {}
-                    });
-                }
-            }
+        if (event.getPacket() instanceof ServerboundAttackPacket packet && packet.entityId() == fakePlayer.getId()) {
+            handleAttack();
         }
 
-        if (event.getPacket() instanceof ExplosionS2CPacket explosion) {
+        if (event.getPacket() instanceof ClientboundExplodePacket explosion) {
             handleExplosion(explosion);
         }
     }
 
     private void handleAttack() {
-        if (mc.player.squaredDistanceTo(fakePlayer) > 36) return;
+        if (mc.player.distanceToSqr(fakePlayer) > 36) return;
 
         float damage = calculateDamage(mc.player, fakePlayer);
 
         long currentTime = System.currentTimeMillis();
         if (currentTime - lastSoundTime >= 100) {
             boolean crit =
-                    mc.player.getVelocity().y < -0.08
-                            && !mc.player.isOnGround()
+                    mc.player.getDeltaMovement().y < -0.08
+                            && !mc.player.onGround()
                             && !mc.player.isSprinting();
             mc.player.playSound(
                     crit
-                            ? SoundEvents.ENTITY_PLAYER_ATTACK_CRIT
-                            : SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
+                            ? SoundEvents.PLAYER_ATTACK_CRIT
+                            : SoundEvents.PLAYER_ATTACK_STRONG,
                     1.0F,
                     1.0F
             );
@@ -125,45 +120,45 @@ public class FakePlayer extends Module {
         applyFakeDamage(fakePlayer, damage  );
     }
 
-    private float calculateDamage(PlayerEntity attacker, LivingEntity target) {
+    private float calculateDamage(Player attacker, LivingEntity target) {
 
-        ItemStack weapon = attacker.getMainHandStack();
+        ItemStack weapon = attacker.getMainHandItem();
 
-        double base = attacker.getAttributeValue(EntityAttributes.ATTACK_DAMAGE);
+        double base = attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);
 
-        float cooled = attacker.getAttackCooldownProgress(0.5f);
+        float cooled = attacker.getAttackStrengthScale(0.5f);
         float damage = (float) (base * (0.2F + cooled * cooled * 0.8F));
 
         boolean crit =
-                attacker.getVelocity().y < -0.08D &&
-                        !attacker.isOnGround() &&
+                attacker.getDeltaMovement().y < -0.08D &&
+                        !attacker.onGround() &&
                         !attacker.isSprinting();
 
         if (crit) {
             damage *= 1.5F;
         }
 
-        DynamicRegistryManager registryManager = attacker.getEntityWorld().getRegistryManager();
-        var enchantmentRegistry = registryManager.getOrThrow(RegistryKeys.ENCHANTMENT);
+        RegistryAccess registryManager = attacker.level().registryAccess();
+        var enchantmentRegistry = registryManager.lookupOrThrow(Registries.ENCHANTMENT);
 
-        int sharp = enchantmentRegistry.getEntry(Enchantments.SHARPNESS.getValue())
-                .map(entry -> EnchantmentHelper.getLevel(entry, weapon))
+        int sharp = enchantmentRegistry.get(Enchantments.SHARPNESS.identifier())
+                .map(entry -> EnchantmentHelper.getItemEnchantmentLevel(entry, weapon))
                 .orElse(0);
         if (sharp > 0) {
             float sharpBonus = 0.5F + 0.5F * sharp;
             damage += sharpBonus;
         }
 
-        int smite = enchantmentRegistry.getEntry(Enchantments.SMITE.getValue())
-                .map(entry -> EnchantmentHelper.getLevel(entry, weapon))
+        int smite = enchantmentRegistry.get(Enchantments.SMITE.identifier())
+                .map(entry -> EnchantmentHelper.getItemEnchantmentLevel(entry, weapon))
                 .orElse(0);
         if (smite > 0 && isUndead(target)) {
             float smiteBonus = 2.5F * smite;
             damage += smiteBonus;
         }
 
-        int bane = enchantmentRegistry.getEntry(Enchantments.BANE_OF_ARTHROPODS.getValue())
-                .map(entry -> EnchantmentHelper.getLevel(entry, weapon))
+        int bane = enchantmentRegistry.get(Enchantments.BANE_OF_ARTHROPODS.identifier())
+                .map(entry -> EnchantmentHelper.getItemEnchantmentLevel(entry, weapon))
                 .orElse(0);
         if (bane > 0 && isArthropod(target)) {
             float baneBonus = 2.5F * bane;
@@ -174,28 +169,28 @@ public class FakePlayer extends Module {
     }
 
     private boolean isUndead(Entity e) {
-        return e instanceof ZombieEntity
-                || e instanceof SkeletonEntity
-                || e instanceof WitherSkeletonEntity
-                || e instanceof WitherEntity
-                || e instanceof ZoglinEntity
-                || e instanceof ZombieHorseEntity
-                || e instanceof ZombieVillagerEntity
-                || e instanceof HuskEntity
-                || e instanceof StrayEntity
-                || e instanceof DrownedEntity
-                || e instanceof PhantomEntity;
+        return e instanceof Zombie
+                || e instanceof Skeleton
+                || e instanceof WitherSkeleton
+                || e instanceof WitherBoss
+                || e instanceof Zoglin
+                || e instanceof ZombieHorse
+                || e instanceof ZombieVillager
+                || e instanceof Husk
+                || e instanceof Stray
+                || e instanceof Drowned
+                || e instanceof Phantom;
     }
 
     private boolean isArthropod(Entity e) {
-        return e instanceof SpiderEntity
-                || e instanceof CaveSpiderEntity
-                || e instanceof SilverfishEntity
-                || e instanceof EndermiteEntity
-                || e instanceof BeeEntity;
+        return e instanceof Spider
+                || e instanceof CaveSpider
+                || e instanceof Silverfish
+                || e instanceof Endermite
+                || e instanceof Bee;
     }
 
-    private void applyFakeDamage(OtherClientPlayerEntity target, float damage) {
+    private void applyFakeDamage(RemotePlayer target, float damage) {
         float absorption = target.getAbsorptionAmount();
 
         if (absorption > 0) {
@@ -211,32 +206,32 @@ public class FakePlayer extends Module {
         }
 
         target.hurtTime = 10;
-        target.timeUntilRegen = 10;
+        target.setInvulnerableTime(10);
 
-        if (!target.hasStatusEffect(StatusEffects.REGENERATION) ||
-                target.getStatusEffect(StatusEffects.REGENERATION).getDuration() < 100) {
-            target.addStatusEffect(
-                    new StatusEffectInstance(StatusEffects.REGENERATION, 900, 1)
+        if (!target.hasEffect(MobEffects.REGENERATION) ||
+                target.getEffect(MobEffects.REGENERATION).getDuration() < 100) {
+            target.addEffect(
+                    new MobEffectInstance(MobEffects.REGENERATION, 900, 1)
             );
         }
 
-        if (!target.hasStatusEffect(StatusEffects.ABSORPTION) ||
-                target.getStatusEffect(StatusEffects.ABSORPTION).getDuration() < 20) {
-            target.addStatusEffect(
-                    new StatusEffectInstance(StatusEffects.ABSORPTION, 100, 1)
+        if (!target.hasEffect(MobEffects.ABSORPTION) ||
+                target.getEffect(MobEffects.ABSORPTION).getDuration() < 20) {
+            target.addEffect(
+                    new MobEffectInstance(MobEffects.ABSORPTION, 100, 1)
             );
         }
 
         if (target.getHealth() <= 1.0F
-                && target.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+                && target.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
 
             triggerTotem(target);
         }
     }
 
-    private void triggerTotem(OtherClientPlayerEntity target) {
+    private void triggerTotem(RemotePlayer target) {
         mc.player.playSound(
-                SoundEvents.ITEM_TOTEM_USE,
+                SoundEvents.TOTEM_USE,
                 1.0F,
                 1.0F
         );
@@ -254,14 +249,14 @@ public class FakePlayer extends Module {
                 double speedXZ = MathUtil.randomValue(2.5, 4.0);
                 double motionX = Math.cos(angle) * speedXZ;
                 double motionZ = Math.sin(angle) * speedXZ;
-                double motionY = MathUtil.randomValue(0.0, target.getHeight() / 2);
+                double motionY = MathUtil.randomValue(0.0, target.getBbHeight() / 2);
 
-                particles.spawnParticleTotem(particles.totemParticles, new Vec3d(target.getX() + MathUtil.randomValue(-0.2, 0.2),
-                        target.getY() + MathUtil.randomValue(0.1F, target.getHeight()),
-                        target.getZ() + MathUtil.randomValue(-0.2, 0.2)), new Vec3d(motionX, motionY, motionZ));
+                particles.spawnParticleTotem(particles.totemParticles, new Vec3(target.getX() + MathUtil.randomValue(-0.2, 0.2),
+                        target.getY() + MathUtil.randomValue(0.1F, target.getBbHeight()),
+                        target.getZ() + MathUtil.randomValue(-0.2, 0.2)), new Vec3(motionX, motionY, motionZ));
             }
         } else {
-            mc.particleManager.addEmitter(
+            mc.particleEngine.createTrackingEmitter(
                     target,
                     ParticleTypes.TOTEM_OF_UNDYING,
                     30
@@ -269,17 +264,17 @@ public class FakePlayer extends Module {
 
         }
 
-        target.clearStatusEffects();
+        target.removeAllEffects();
         target.setHealth(4.0F);
         target.setAbsorptionAmount(12.0F);
 
         fakeRegenTicks = 1400;
     }
 
-    private void handleExplosion(ExplosionS2CPacket explosion) {
+    private void handleExplosion(ClientboundExplodePacket explosion) {
 
-        Vec3d expPos = explosion.center();
-        double dist = fakePlayer.getEntityPos().distanceTo(expPos);
+        Vec3 expPos = explosion.center();
+        double dist = fakePlayer.position().distanceTo(expPos);
 
         if (dist > 11.0) return;
 
@@ -288,14 +283,14 @@ public class FakePlayer extends Module {
         applyFakeDamage(fakePlayer, damage);
 
         mc.player.playSound(
-                SoundEvents.ENTITY_GENERIC_EXPLODE.value(),
+                SoundEvents.GENERIC_EXPLODE.value(),
                 0.7F,
                 1.0F
         );
     }
 
     public void onToggled(boolean active) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (!active) {
             if (fakePlayer != null) {
@@ -310,30 +305,30 @@ public class FakePlayer extends Module {
                 "Мама пионера и спукикета"
         );
 
-        fakePlayer = new OtherClientPlayerEntity(mc.world, profile);
+        fakePlayer = new RemotePlayer(mc.level, profile);
 
-        fakePlayer.refreshPositionAndAngles(
+        fakePlayer.snapTo(
                 mc.player.getX(),
                 mc.player.getY(),
                 mc.player.getZ(),
-                mc.player.getYaw(),
-                mc.player.getPitch()
+                mc.player.getYRot(),
+                mc.player.getXRot()
         );
 
-        fakePlayer.setStackInHand(
-                Hand.MAIN_HAND,
+        fakePlayer.setItemInHand(
+                InteractionHand.MAIN_HAND,
                 new ItemStack(Items.NETHERITE_SWORD)
         );
 
-        fakePlayer.setStackInHand(
-                Hand.OFF_HAND,
+        fakePlayer.setItemInHand(
+                InteractionHand.OFF_HAND,
                 new ItemStack(Items.TOTEM_OF_UNDYING)
         );
 
         fakePlayer.setHealth(20.0F);
         fakePlayer.setAbsorptionAmount(0);
 
-        mc.world.addEntity(fakePlayer);
+        mc.level.addEntity(fakePlayer);
     }
 
     @Override

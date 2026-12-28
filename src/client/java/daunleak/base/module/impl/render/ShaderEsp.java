@@ -1,5 +1,6 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -17,17 +18,15 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.render.ShaderEspOutlinePipeline;
 import daunleak.base.utils.render.ShaderEspRenderer;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 
 @ModuleInfo(name = "Shader ESP",
         desc = "Боксы сущностей через стены", category = Category.RENDER)
@@ -101,7 +100,7 @@ public class ShaderEsp extends Module implements ModulePreview {
         instance = this;
     }
 
-    public Framebuffer customFboReference;
+    public RenderTarget customFboReference;
 
     public static ShaderEsp getInstance() {
         return instance;
@@ -141,9 +140,9 @@ public class ShaderEsp extends Module implements ModulePreview {
     @EventHandler
     public void onTick(EventTick event) {
         allTargets.clear();
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (shouldTarget(entity)) {
                 allTargets.add(entity);
             }
@@ -187,19 +186,19 @@ public class ShaderEsp extends Module implements ModulePreview {
     }
 
     public void onRender3D() {
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
         if (allTargets.isEmpty()) return;
 
-        Framebuffer fb = mc.getFramebuffer();
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(mc);
         if (fb == null) return;
 
-        Framebuffer outlineFbo = customFboReference;
-        if (outlineFbo == null || outlineFbo.getColorAttachmentView() == null) return;
+        RenderTarget outlineFbo = customFboReference;
+        if (outlineFbo == null || outlineFbo.getColorTextureView() == null) return;
 
         ShaderEspRenderer renderer = ShaderEspRenderer.getInstance();
         applySettings(renderer.params);
 
-        renderer.renderFromFbo(outlineFbo, fb.textureWidth, fb.textureHeight);
+        renderer.renderFromFbo(outlineFbo, fb.width, fb.height);
     }
 
     private void applySettings(ShaderEspOutlinePipeline.Params p) {
@@ -235,23 +234,23 @@ public class ShaderEsp extends Module implements ModulePreview {
     }
 
     private boolean shouldTarget(Entity entity) {
-        if (entity instanceof PlayerEntity p) {
+        if (entity instanceof Player p) {
             if (p.getCustomName() != null && p.getCustomName().getString().startsWith("Ghost_")) return false;
             if (!players.getValue()) return false;
             if (ignoreNaked.getValue() && !hasArmor(p)) return false;
             return true;
         }
-        if (entity instanceof ClientPlayerEntity) return localPlayer.getValue();
-        if (entity instanceof net.minecraft.entity.decoration.EndCrystalEntity) return crystals.getValue();
+        if (entity instanceof LocalPlayer) return localPlayer.getValue();
+        if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EndCrystal) return crystals.getValue();
         if (entity instanceof LivingEntity) return mobs.getValue();
         if (entity instanceof ItemEntity) return items.getValue();
         return false;
     }
 
-    private static boolean hasArmor(PlayerEntity p) {
-        return !p.getEquippedStack(EquipmentSlot.HEAD).isEmpty()
-            || !p.getEquippedStack(EquipmentSlot.CHEST).isEmpty()
-            || !p.getEquippedStack(EquipmentSlot.LEGS).isEmpty()
-            || !p.getEquippedStack(EquipmentSlot.FEET).isEmpty();
+    private static boolean hasArmor(Player p) {
+        return !p.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+            || !p.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+            || !p.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+            || !p.getItemBySlot(EquipmentSlot.FEET).isEmpty();
     }
 }

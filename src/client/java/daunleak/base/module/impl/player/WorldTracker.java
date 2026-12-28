@@ -1,8 +1,6 @@
 package daunleak.base.module.impl.player;
 
 import daunleak.base.module.impl.render.NameTag;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.player.PlayerEntity;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventUpdate;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
@@ -21,6 +19,8 @@ import daunleak.base.utils.render.font.Fonts;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.player.Player;
 
 @ModuleInfo(
         name = "Use World Tracker",
@@ -77,12 +77,12 @@ public class WorldTracker extends Module {
         UseCooldowns.debug = debug.getValue();
     }
 
-    public void render(DrawContext context, PlayerEntity player, float centerX, float topY) {
+    public void render(GuiGraphicsExtractor context, Player player, float centerX, float topY) {
         if (!isEnabled()) return;
 
         List<UseCooldowns.Item> active = new ArrayList<>();
 
-        for (UseCooldowns.Item item : UseCooldowns.of(player.getUuid()).keySet()) {
+        for (UseCooldowns.Item item : UseCooldowns.of(player.getUUID()).keySet()) {
             if (items.getValue(item.label)) active.add(item);
         }
 
@@ -97,7 +97,7 @@ public class WorldTracker extends Module {
 
         for (UseCooldowns.Item item : active) {
             String label = names.getValue() ? item.label + " " : "";
-            String time = UseCooldowns.format(UseCooldowns.remaining(player.getUuid(), item));
+            String time = UseCooldowns.format(UseCooldowns.remaining(player.getUUID(), item));
 
             labels.add(label);
             times.add(time);

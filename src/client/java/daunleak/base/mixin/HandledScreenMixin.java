@@ -4,13 +4,13 @@ import daunleak.base.Client;
 import daunleak.base.inventorypreset.InventoryPreset;
 import daunleak.base.inventorypreset.InventoryPresetManager;
 import daunleak.base.module.impl.player.AuctionHelper;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -22,31 +22,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import org.jetbrains.annotations.Nullable;
 
-@Mixin(HandledScreen.class)
+@Mixin(AbstractContainerScreen.class)
 public abstract class HandledScreenMixin {
 
     @Shadow
     @Final
-    protected ScreenHandler handler;
+    protected AbstractContainerMenu menu;
 
     @Shadow
-    protected int x;
+    protected int leftPos;
 
     @Shadow
-    protected int y;
+    protected int topPos;
 
     @Shadow
-    protected int backgroundWidth;
+    protected int imageWidth;
 
     @Shadow
     @Nullable
-    protected Slot focusedSlot;
+    protected Slot hoveredSlot;
 
     @Shadow
-    public abstract ScreenHandler getScreenHandler();
+    public abstract AbstractContainerMenu getMenu();
 
-    @Inject(method = "drawMouseoverTooltip", at = @At("HEAD"), cancellable = true)
-    private void onDrawMouseoverTooltip(DrawContext context, int x, int y, CallbackInfo ci) {
+    @Inject(method = "extractTooltip", at = @At("HEAD"), cancellable = true)
+    private void onDrawMouseoverTooltip(GuiGraphicsExtractor context, int x, int y, CallbackInfo ci) {
 
     }
 
@@ -62,10 +62,10 @@ public abstract class HandledScreenMixin {
             return;
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.currentScreen == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui.screen() == null) return;
 
-        String title = mc.currentScreen.getTitle().getString();
+        String title = mc.gui.screen().getTitle().getString();
         if (!isAuctionScreen(title)) {
             ahSlot1 = ahSlot2 = ahSlot3 = null;
             return;
@@ -74,12 +74,12 @@ public abstract class HandledScreenMixin {
         ahSlot1 = ahSlot2 = ahSlot3 = null;
         long p1 = Long.MAX_VALUE, p2 = Long.MAX_VALUE, p3 = Long.MAX_VALUE;
 
-        for (Slot slot : getScreenHandler().slots) {
-            if (!slot.hasStack()) continue;
+        for (Slot slot : getMenu().slots) {
+            if (!slot.hasItem()) continue;
             int total = AuctionHelper.getPrice(slot);
             if (total <= 0) continue;
 
-            long perOne = (long) total / Math.max(slot.getStack().getCount(), 1);
+            long perOne = (long) total / Math.max(slot.getItem().getCount(), 1);
 
             if (perOne < p1) {
                 p3 = p2; ahSlot3 = ahSlot2;
@@ -95,10 +95,10 @@ public abstract class HandledScreenMixin {
     }
 
     @Inject(
-            method = "drawSlot(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/screen/slot/Slot;II)V",
+            method = "extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/inventory/Slot;II)V",
             at = @At("HEAD")
     )
-    private void onDrawSlot(DrawContext context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
+    private void onDrawSlot(GuiGraphicsExtractor context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
         AuctionHelper mod = AuctionHelper.get();
         if (mod == null || !mod.isEnabled()) return;
 
@@ -108,10 +108,10 @@ public abstract class HandledScreenMixin {
     }
 
     @Inject(
-            method = "drawSlot(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/screen/slot/Slot;II)V",
+            method = "extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/inventory/Slot;II)V",
             at = @At("TAIL")
     )
-    private void onDrawPresetSlot(DrawContext context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
+    private void onDrawPresetSlot(GuiGraphicsExtractor context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
         if (!((Object) this instanceof InventoryScreen) || Client.get() == null
                 || Client.get().inventoryPresetManager() == null) return;
 
@@ -119,7 +119,7 @@ public abstract class HandledScreenMixin {
         InventoryPreset preset = manager.activePreset().orElse(null);
         if (preset == null) return;
 
-        int logical = InventoryPresetManager.screenToLogicalSlot(slot.id);
+        int logical = InventoryPresetManager.screenToLogicalSlot(slot.index);
         if (logical < 0) return;
 
         InventoryPreset.Entry expected = preset.slot(logical);
@@ -134,12 +134,12 @@ public abstract class HandledScreenMixin {
         };
 
         if (state != InventoryPresetManager.SlotState.CORRECT) {
-            if (!slot.hasStack()) {
+            if (!slot.hasItem()) {
                 ItemStack ghost = expected.toStack();
                 if (!ghost.isEmpty()) {
-                    context.drawItem(ghost, slot.x, slot.y);
+                    context.item(ghost, slot.x, slot.y);
                     context.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x650A0A0A);
-                    context.drawStackOverlay(MinecraftClient.getInstance().textRenderer, ghost, slot.x, slot.y);
+                    context.itemDecorations(Minecraft.getInstance().font, ghost, slot.x, slot.y);
                 }
             }
         }

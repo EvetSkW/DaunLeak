@@ -1,16 +1,15 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.imageio.stream.ImageInputStream;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -96,7 +95,7 @@ public class GifTexture {
 
                 pixelData.add(canvas.getRGB(0, 0, canvasW, canvasH, null, 0, canvasW));
                 delays.add(readDelay(reader, i));
-                frameIds.add(Identifier.of("white", "gif/" + uid + "/" + i));
+                frameIds.add(Identifier.fromNamespaceAndPath("white", "gif/" + uid + "/" + i));
 
                 java.awt.Graphics2D gc = canvas.createGraphics();
                 gc.setComposite(java.awt.AlphaComposite.Clear);
@@ -114,21 +113,21 @@ public class GifTexture {
 
             final int uploadW = canvasW;
             final int uploadH = canvasH;
-            MinecraftClient.getInstance().execute(() -> {
+            Minecraft.getInstance().execute(() -> {
                 for (int i = 0; i < pixelData.size(); i++) {
                     int[] px = pixelData.get(i);
 
                     NativeImage img = new NativeImage(NativeImage.Format.RGBA, uploadW, uploadH, false);
                     for (int y = 0; y < uploadH; y++) {
                         for (int x = 0; x < uploadW; x++) {
-                            img.setColorArgb(x, y, px[y * uploadW + x]);
+                            img.setPixel(x, y, px[y * uploadW + x]);
                         }
                     }
 
                     final int idx = i;
-                    NativeImageBackedTexture tex = new NativeImageBackedTexture(() -> "white:gif_" + uid + "_" + idx, img);
+                    DynamicTexture tex = new DynamicTexture(() -> "white:gif_" + uid + "_" + idx, img);
                     tex.upload();
-                    MinecraftClient.getInstance().getTextureManager().registerTexture(frameIds.get(idx), tex);
+                    Minecraft.getInstance().getTextureManager().register(frameIds.get(idx), tex);
                 }
                 loaded = true;
             });
@@ -185,19 +184,19 @@ public class GifTexture {
         return frameIds.get(frameIds.size() - 1);
     }
 
-    public void draw(DrawContext ctx, int x, int y, int w, int h) {
+    public void draw(GuiGraphicsExtractor ctx, int x, int y, int w, int h) {
         draw(ctx, x, y, w, h, 1f);
     }
 
-    public void draw(DrawContext ctx, int x, int y, int w, int h, float alpha) {
+    public void draw(GuiGraphicsExtractor ctx, int x, int y, int w, int h, float alpha) {
         int a = (int)(Math.min(Math.max(alpha, 0f), 1f) * 255) & 0xFF;
         draw(ctx, x, y, w, h, (a << 24) | 0x00FFFFFF);
     }
 
-    public void draw(DrawContext ctx, int x, int y, int w, int h, int color) {
+    public void draw(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int color) {
         Identifier frame = currentFrame();
         if (frame == null) return;
-        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, frame, x, y, 0f, 0f, w, h, w, h, color);
+        ctx.blit(RenderPipelines.GUI_TEXTURED, frame, x, y, 0f, 0f, w, h, w, h, color);
     }
 
     public void reset()           { startTime = System.currentTimeMillis(); }
@@ -206,9 +205,9 @@ public class GifTexture {
     public int getHeight()        { return height; }
 
     public void destroy() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         List<Identifier> copy = new ArrayList<>(frameIds);
-        mc.execute(() -> copy.forEach(id -> mc.getTextureManager().destroyTexture(id)));
+        mc.execute(() -> copy.forEach(id -> mc.getTextureManager().release(id)));
         frameIds.clear();
         delays.clear();
         loaded = false;

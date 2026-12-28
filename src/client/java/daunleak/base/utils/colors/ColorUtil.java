@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.*;
@@ -32,7 +32,7 @@ public class ColorUtil {
         );
     }
     public static int getHealthColor(float health, float maxHealth) {
-        float progress = MathHelper.clamp(health / maxHealth, 0F, 1F);
+        float progress = Mth.clamp(health / maxHealth, 0F, 1F);
 
         if (progress <= 0.5F) {
             return interpolateColor2(
@@ -57,7 +57,7 @@ public class ColorUtil {
         return ThemeColor.getHudBg();
     }
     public static int interpolateColor2(int color1, int color2, float amount) {
-        amount = MathHelper.clamp(amount, 0F, 1F);
+        amount = Mth.clamp(amount, 0F, 1F);
 
         Color c1 = new Color(color1, true);
         Color c2 = new Color(color2, true);
@@ -157,7 +157,7 @@ public class ColorUtil {
 
     public static int reAlphaInt(final int color,
                                  final int alpha) {
-        return (MathHelper.clamp(alpha, 0, 255) << 24) | (color & 16777215);
+        return (Mth.clamp(alpha, 0, 255) << 24) | (color & 16777215);
     }
 
     public static int swapAlpha(int color, float alpha) {
@@ -176,12 +176,12 @@ public class ColorUtil {
     }
 
     public static Color TwoColoreffect(final Color color, final Color color2, final double n) {
-        final float clamp = MathHelper.clamp((float) Math.sin(18.84955592153876 * (n / 4.0 % 1.0)) / 2.0f + 0.5f, 0.0f,
+        final float clamp = Mth.clamp((float) Math.sin(18.84955592153876 * (n / 4.0 % 1.0)) / 2.0f + 0.5f, 0.0f,
                 1.0f);
-        return new Color(MathHelper.lerp(color.getRed() / 255.0f, color2.getRed() / 255.0f, clamp),
-                MathHelper.lerp(color.getGreen() / 255.0f, color2.getGreen() / 255.0f, clamp),
-                MathHelper.lerp(color.getBlue() / 255.0f, color2.getBlue() / 255.0f, clamp),
-                MathHelper.lerp(color.getAlpha() / 255.0f, color2.getAlpha() / 255.0f, clamp));
+        return new Color(Mth.lerp(color.getRed() / 255.0f, color2.getRed() / 255.0f, clamp),
+                Mth.lerp(color.getGreen() / 255.0f, color2.getGreen() / 255.0f, clamp),
+                Mth.lerp(color.getBlue() / 255.0f, color2.getBlue() / 255.0f, clamp),
+                Mth.lerp(color.getAlpha() / 255.0f, color2.getAlpha() / 255.0f, clamp));
     }
 
     public static int interpolateInt(int oldValue, int newValue, double interpolationValue) {
@@ -434,7 +434,7 @@ public class ColorUtil {
     }
 
     public int overCol(int color1, int color2, float percent01) {
-        final float percent = MathHelper.clamp(percent01, 0F, 1F);
+        final float percent = Mth.clamp(percent01, 0F, 1F);
         return getColorRaw(
                 Interpolator.lerp(red(color1), red(color2), percent),
                 Interpolator.lerp(green(color1), green(color2), percent),
@@ -456,7 +456,7 @@ public class ColorUtil {
     }
 
     public static int interpolate(int color1, int color2, double amount) {
-        amount = (float) MathHelper.clamp(amount, 0, 1);
+        amount = (float) Mth.clamp(amount, 0, 1);
         return getColorRaw(
                 Interpolator.lerp(red(color1), red(color2), amount),
                 Interpolator.lerp(green(color1), green(color2), amount),
@@ -571,7 +571,7 @@ public class ColorUtil {
     public static int gradient(int start, int end, int index, int speed) {
         int angle = (int) ((System.currentTimeMillis() / speed + index) % 360);
         angle = (angle > 180 ? 360 - angle : angle) + 180;
-        int color = interpolate(start, end, MathHelper.clamp(angle / 180f - 1, 0, 1));
+        int color = interpolate(start, end, Mth.clamp(angle / 180f - 1, 0, 1));
         float[] hs = rgba(color);
         float[] hsb = Color.RGBtoHSB((int) (hs[0] * 255), (int) (hs[1] * 255), (int) (hs[2] * 255), null);
 
@@ -591,17 +591,17 @@ public class ColorUtil {
         return cacheEntry.getColor();
     }
     public int getColorRaw(int red, int green, int blue, int alpha) {
-        return ((MathHelper.clamp(alpha, 0, 255) << 24) |
-                (MathHelper.clamp(red, 0, 255) << 16) |
-                (MathHelper.clamp(green, 0, 255) << 8) |
-                MathHelper.clamp(blue, 0, 255));
+        return ((Mth.clamp(alpha, 0, 255) << 24) |
+                (Mth.clamp(red, 0, 255) << 16) |
+                (Mth.clamp(green, 0, 255) << 8) |
+                Mth.clamp(blue, 0, 255));
     }
 
     public static int getColorRaw(float red, float green, float blue, float alpha) {
-        return ((MathHelper.clamp(Math.round(alpha), 0, 255) << 24) |
-                (MathHelper.clamp(Math.round(red), 0, 255) << 16) |
-                (MathHelper.clamp(Math.round(green), 0, 255) << 8) |
-                MathHelper.clamp(Math.round(blue), 0, 255));
+        return ((Mth.clamp(Math.round(alpha), 0, 255) << 24) |
+                (Mth.clamp(Math.round(red), 0, 255) << 16) |
+                (Mth.clamp(Math.round(green), 0, 255) << 8) |
+                Mth.clamp(Math.round(blue), 0, 255));
     }
 
     public int getColor(int red, int green, int blue) {
@@ -609,10 +609,10 @@ public class ColorUtil {
     }
 
     private static int computeColor(int red, int green, int blue, int alpha) {
-        return ((MathHelper.clamp(alpha, 0, 255) << 24) |
-                (MathHelper.clamp(red, 0, 255) << 16) |
-                (MathHelper.clamp(green, 0, 255) << 8) |
-                MathHelper.clamp(blue, 0, 255));
+        return ((Mth.clamp(alpha, 0, 255) << 24) |
+                (Mth.clamp(red, 0, 255) << 16) |
+                (Mth.clamp(green, 0, 255) << 8) |
+                Mth.clamp(blue, 0, 255));
     }
     private String generateKey(int red, int green, int blue, int alpha) {
         return red + "," + green + "," + blue + "," + alpha;

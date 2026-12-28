@@ -1,10 +1,9 @@
 package daunleak.base.utils.colors;
 
 import lombok.experimental.UtilityClass;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -21,24 +20,24 @@ public class ColorFormatting {
     private static final HashMap<String, String> FORMATS = new HashMap<>();
 
     static {
-        FORMATS.put("${black}", Formatting.BLACK.toString());
-        FORMATS.put("${dark_blue}", Formatting.DARK_BLUE.toString());
-        FORMATS.put("${dark_green}", Formatting.DARK_GREEN.toString());
-        FORMATS.put("${dark_aqua}", Formatting.DARK_AQUA.toString());
-        FORMATS.put("${dark_red}", Formatting.DARK_RED.toString());
-        FORMATS.put("${dark_purple}", Formatting.DARK_PURPLE.toString());
-        FORMATS.put("${orange}", Formatting.GOLD.toString());
-        FORMATS.put("${gray}", Formatting.GRAY.toString());
-        FORMATS.put("${dark_gray}", Formatting.DARK_GRAY.toString());
-        FORMATS.put("${blue}", Formatting.BLUE.toString());
-        FORMATS.put("${green}", Formatting.GREEN.toString());
-        FORMATS.put("${aqua}", Formatting.AQUA.toString());
-        FORMATS.put("${red}", Formatting.RED.toString());
-        FORMATS.put("${purple}", Formatting.LIGHT_PURPLE.toString());
-        FORMATS.put("${yellow}", Formatting.YELLOW.toString());
-        FORMATS.put("${white}", Formatting.WHITE.toString());
-        FORMATS.put("${bold}", Formatting.BOLD.toString());
-        FORMATS.put("${reset}", Formatting.RESET.toString());
+        FORMATS.put("${black}", ChatFormatting.BLACK.toString());
+        FORMATS.put("${dark_blue}", ChatFormatting.DARK_BLUE.toString());
+        FORMATS.put("${dark_green}", ChatFormatting.DARK_GREEN.toString());
+        FORMATS.put("${dark_aqua}", ChatFormatting.DARK_AQUA.toString());
+        FORMATS.put("${dark_red}", ChatFormatting.DARK_RED.toString());
+        FORMATS.put("${dark_purple}", ChatFormatting.DARK_PURPLE.toString());
+        FORMATS.put("${orange}", ChatFormatting.GOLD.toString());
+        FORMATS.put("${gray}", ChatFormatting.GRAY.toString());
+        FORMATS.put("${dark_gray}", ChatFormatting.DARK_GRAY.toString());
+        FORMATS.put("${blue}", ChatFormatting.BLUE.toString());
+        FORMATS.put("${green}", ChatFormatting.GREEN.toString());
+        FORMATS.put("${aqua}", ChatFormatting.AQUA.toString());
+        FORMATS.put("${red}", ChatFormatting.RED.toString());
+        FORMATS.put("${purple}", ChatFormatting.LIGHT_PURPLE.toString());
+        FORMATS.put("${yellow}", ChatFormatting.YELLOW.toString());
+        FORMATS.put("${white}", ChatFormatting.WHITE.toString());
+        FORMATS.put("${bold}", ChatFormatting.BOLD.toString());
+        FORMATS.put("${reset}", ChatFormatting.RESET.toString());
     }
 
     public static String get(String input) {
@@ -69,12 +68,12 @@ public class ColorFormatting {
         return getColor(ColorUtil.red(color), ColorUtil.green(color), ColorUtil.blue(color), ColorUtil.alpha(color));
     }
 
-    public static Text gradient(String message) {
-        MutableText text = Text.empty();
+    public static Component gradient(String message) {
+        MutableComponent text = Component.empty();
         for (int i = 0; i < message.length(); i++) {
             int fade = ColorUtil.fade(i);
-            text.append(Text.literal(String.valueOf(message.charAt(i)))
-                    .styled(style -> style.withColor(fade)));
+            text.append(Component.literal(String.valueOf(message.charAt(i)))
+                    .withStyle(style -> style.withColor(fade)));
         }
         return text;
     }

@@ -12,16 +12,15 @@ import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.Identifier;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 
 public class CsThemeRenderer {
 
-    private static final Identifier THEME_FRAME = Identifier.of("client", "textures/frame/rectthemegui.png");
+    private static final Identifier THEME_FRAME = Identifier.fromNamespaceAndPath("client", "textures/frame/rectthemegui.png");
 
     private final Map<String, Animation> themeHoverAnims = new HashMap<>();
 
@@ -29,7 +28,7 @@ public class CsThemeRenderer {
         return themeHoverAnims.computeIfAbsent(key, k -> new EaseInOutQuad(200, 1, Direction.BACKWARDS));
     }
 
-    public void render(DrawContext context, float startX, float startY, float width, float height,
+    public void render(GuiGraphicsExtractor context, float startX, float startY, float width, float height,
                        float scrollOffset, String searchQuery,
                        double mouseX, double mouseY, float delta, float globalAlpha, float scale) {
 

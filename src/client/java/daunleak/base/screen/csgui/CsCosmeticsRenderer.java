@@ -14,9 +14,8 @@ import daunleak.base.utils.render.font.Fonts;
 import dev.pulse.cosmetics.CosmeticCategory;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.CosmeticSelection;
-import net.minecraft.client.gui.DrawContext;
-
 import java.util.*;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public class CsCosmeticsRenderer {
 
@@ -37,7 +36,7 @@ public class CsCosmeticsRenderer {
         return catHoverAnims.computeIfAbsent(name, k -> new EaseInOutQuad(200, 1, Direction.BACKWARDS));
     }
 
-    public void render(DrawContext context, float startX, float startY, float width, float height,
+    public void render(GuiGraphicsExtractor context, float startX, float startY, float width, float height,
                        float scrollOffset, String searchQuery,
                        double mouseX, double mouseY, float delta, float globalAlpha, float scale) {
 
@@ -138,7 +137,7 @@ public class CsCosmeticsRenderer {
         Fonts.gt_regular.drawCentered(title, bx + bw / 2.0f, by + (bh - Fonts.gt_regular.getHeight(4.6f * scale)) / 2.0f + 0.2f * scale, 4.6f * scale, textCol);
     }
 
-    private void renderCosmeticCard(DrawContext context, CosmeticEntry entry, float x, float y, float w, float h,
+    private void renderCosmeticCard(GuiGraphicsExtractor context, CosmeticEntry entry, float x, float y, float w, float h,
                                     float mouseX, float mouseY, float globalAlpha, float scale, int hudColor) {
         float radius = 5.5f * scale;
         boolean isHover = MathUtil.isHovered(mouseX, mouseY, x, y, w, h);

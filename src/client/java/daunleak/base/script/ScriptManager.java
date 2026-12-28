@@ -6,8 +6,7 @@ import daunleak.base.manager.event_impl.EventUpdate;
 import daunleak.base.manager.events.orbit.EventHandler;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.MinecraftClient;
-
+import net.minecraft.client.Minecraft;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,7 +66,7 @@ public class ScriptManager {
     }
 
     public File getScriptsDirectory() {
-        File runDir = MinecraftClient.getInstance().runDirectory;
+        File runDir = Minecraft.getInstance().gameDirectory;
         File dir = new File(runDir, "Exclusive/scripts");
         if (!dir.exists()) {
             dir.mkdirs();

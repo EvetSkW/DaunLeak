@@ -4,16 +4,16 @@ import daunleak.base.manager.events.CancellableEvent;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.util.PlayerInput;
+import net.minecraft.world.entity.player.Input;
 
 @Getter
 @Setter
 @AllArgsConstructor
 public class EventMoveInput extends CancellableEvent {
-    private PlayerInput input;
+    private Input input;
     private float forward, strafe;
 
     public void setDirectionalLow(boolean forward, boolean backward, boolean left, boolean right) {
-        input = new PlayerInput(forward, backward, left, right, input.jump(), input.sneak(), input.sprint());
+        input = new Input(forward, backward, left, right, input.jump(), input.shift(), input.sprint());
     }
 }

@@ -5,17 +5,17 @@ import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "SP Joiner",
@@ -26,29 +26,29 @@ public class SPJoiner extends Module {
 
     @EventHandler
     public void onEvent(EventUpdate event) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        Screen screen = mc.currentScreen;
+        Screen screen = mc.gui.screen();
 
-        if (mc.player.getInventory().getSelectedSlot() == 0 && mc.player.getMainHandStack().getItem() == Items.COMPASS) {
+        if (mc.player.getInventory().getSelectedSlot() == 0 && mc.player.getMainHandItem().getItem() == Items.COMPASS) {
             this.toggle();
             return;
         }
 
-        if (screen instanceof HandledScreen<?> handledScreen) {
-            ScreenHandler handler = handledScreen.getScreenHandler();
+        if (screen instanceof AbstractContainerScreen<?> handledScreen) {
+            AbstractContainerMenu handler = handledScreen.getMenu();
 
             for (int i = 0; i < handler.slots.size(); i++) {
                 Slot slot = handler.slots.get(i);
-                ItemStack stack = slot.getStack();
+                ItemStack stack = slot.getItem();
 
-                if (stack.isOf(Items.NETHERITE_SWORD)) {
-                    mc.interactionManager.clickSlot(
-                            handler.syncId,
+                if (stack.is(Items.NETHERITE_SWORD)) {
+                    mc.gameMode.handleContainerInput(
+                            handler.containerId,
                             i,
                             0,
-                            SlotActionType.PICKUP,
+                            ContainerInput.PICKUP,
                             mc.player
                     );
                     return;
@@ -60,14 +60,14 @@ public class SPJoiner extends Module {
     }
 
     public static void selectCompass() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        PlayerInventory inv = mc.player.getInventory();
+        Inventory inv = mc.player.getInventory();
         int slot = -1;
 
         for (int i = 0; i < 9; i++) {
-            if (inv.getStack(i).isOf(Items.COMPASS)) {
+            if (inv.getItem(i).is(Items.COMPASS)) {
                 slot = i;
                 break;
             }
@@ -77,13 +77,13 @@ public class SPJoiner extends Module {
 
         inv.setSelectedSlot(slot);
 
-        mc.getNetworkHandler().sendPacket(
-                new UpdateSelectedSlotC2SPacket(slot)
+        mc.getConnection().send(
+                new ServerboundSetCarriedItemPacket(slot)
         );
 
-        mc.interactionManager.interactItem(
+        mc.gameMode.useItem(
                 mc.player,
-                Hand.MAIN_HAND
+                InteractionHand.MAIN_HAND
         );
     }
 }

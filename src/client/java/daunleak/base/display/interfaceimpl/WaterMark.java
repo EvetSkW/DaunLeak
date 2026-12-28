@@ -15,17 +15,16 @@ import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.RollingText;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.util.Identifier;
-
 import java.text.SimpleDateFormat;
 import java.util.*;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.resources.Identifier;
 
 public class WaterMark implements element {
 
     // Текстура лого
-    private static final Identifier LOGO_TEXTURE = Identifier.of("client", "textures/hud/logo.png");
+    private static final Identifier LOGO_TEXTURE = Identifier.fromNamespaceAndPath("client", "textures/hud/logo.png");
 
     /** Цифры прокручиваются при смене значения */
     private final RollingText fpsText = new RollingText(3F);
@@ -115,7 +114,7 @@ public class WaterMark implements element {
 
     public boolean onMouseClick(MousePressEvent event) {
         if (event.getAction() != 1) return false;
-        if (!(mc.currentScreen instanceof ChatScreen)) return false;
+        if (!(mc.gui.screen() instanceof ChatScreen)) return false;
 
         float mouseX = (float) event.getMouseX();
         float mouseY = (float) event.getMouseY();
@@ -168,7 +167,7 @@ public class WaterMark implements element {
     @Override
     public void onRender(DragSetting dragSetting, InterFace interFace) {
         // Закрываем настройки при выходе из чата
-        if (!(mc.currentScreen instanceof ChatScreen) && settingsOpen) {
+        if (!(mc.gui.screen() instanceof ChatScreen) && settingsOpen) {
             settingsOpen = false;
         }
 
@@ -268,14 +267,14 @@ public class WaterMark implements element {
         float pingIconW = Fonts.icon.getWidth("k", PING_ICON_SIZE);
         float pingW = pingAnimVal > 0.01f ? (pingIconW + ICON_GAP + pingValW + pingSufW) * pingAnimVal : 0F;
 
-        fpsText.set(String.valueOf(mc.getCurrentFps()));
+        fpsText.set(String.valueOf(mc.getFps()));
         float fpsValW = fpsText.width(font, TEXT_SIZE);
         float fpsSufW = font.getWidth(" FPS", TEXT_SIZE);
         float fpsIconW = iconFont.getWidth("C", ICON_SIZE);
         float fpsW = fpsAnimVal > 0.01f ? (fpsIconW + ICON_GAP + fpsValW + fpsSufW) * fpsAnimVal : 0F;
 
-        double dx = mc.player != null ? mc.player.getX() - mc.player.lastX : 0;
-        double dz = mc.player != null ? mc.player.getZ() - mc.player.lastZ : 0;
+        double dx = mc.player != null ? mc.player.getX() - mc.player.xo : 0;
+        double dz = mc.player != null ? mc.player.getZ() - mc.player.zo : 0;
         float bps = (float) (Math.sqrt(dx * dx + dz * dz) * 20.0F);
         bpsText.set(String.format(java.util.Locale.US, "%.1f", bps));
         float bpsValW = bpsText.width(font, TEXT_SIZE);
@@ -285,7 +284,7 @@ public class WaterMark implements element {
 
         String serverName = ServerUtil.server;
         if (serverName == null || serverName.isEmpty() || serverName.equalsIgnoreCase("null")) {
-            serverName = (mc.isInSingleplayer() ? "Одиночная" : "Сервер");
+            serverName = (mc.isLocalServer() ? "Одиночная" : "Сервер");
         }
         float serverIconW = iconFont.getWidth("S", ICON_SIZE);
         float serverNameW = font.getWidth(serverName, TEXT_SIZE);
@@ -321,12 +320,12 @@ public class WaterMark implements element {
         if (dateTimeW > 0.01f) totalWidth += dateTimeW + GAP;
         totalWidth += PAD_X - GAP;
 
-        float screenWidth = (float) mc.getWindow().getScaledWidth();
+        float screenWidth = (float) mc.getWindow().getGuiScaledWidth();
         float x = (screenWidth - totalWidth) / 2F;
 
         int bossBars = 0;
-        if (mc.inGameHud != null && mc.inGameHud.getBossBarHud() != null && mc.inGameHud.getBossBarHud().bossBars != null) {
-            bossBars = mc.inGameHud.getBossBarHud().bossBars.size();
+        if (mc.gui != null && mc.gui.hud.getBossOverlay() != null && mc.gui.hud.getBossOverlay().events != null) {
+            bossBars = mc.gui.hud.getBossOverlay().events.size();
         }
 
         float defaultTop = 6F * S;
@@ -444,8 +443,8 @@ public class WaterMark implements element {
         }
 
         // === ОТРИСОВКА ПАНЕЛЬКИ НАСТРОЕК (ПРИ ПКМ) ===
-        float mouseX = (float) (mc.mouse.getX() * mc.getWindow().getScaledWidth() / mc.getWindow().getWidth());
-        float mouseY = (float) (mc.mouse.getY() * mc.getWindow().getScaledHeight() / mc.getWindow().getHeight());
+        float mouseX = (float) (mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth());
+        float mouseY = (float) (mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight());
         renderSettingsPanel(mouseX, mouseY, S, interFace);
     }
 
@@ -556,8 +555,8 @@ public class WaterMark implements element {
 
     private int getPing() {
         try {
-            if (mc.player != null && mc.getNetworkHandler() != null) {
-                PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
+            if (mc.player != null && mc.getConnection() != null) {
+                PlayerInfo entry = mc.getConnection().getPlayerInfo(mc.player.getUUID());
                 if (entry != null) return Math.max(0, entry.getLatency());
             }
         } catch (Throwable ignored) {

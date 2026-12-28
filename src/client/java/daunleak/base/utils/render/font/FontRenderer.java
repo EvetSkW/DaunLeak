@@ -1,11 +1,11 @@
 package daunleak.base.utils.render.font;
 
-import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.resources.Identifier;
 
 public class FontRenderer {
 
@@ -22,8 +22,8 @@ public class FontRenderer {
 
     public void loadFont(String name, String path) {
         String normalizedPath = path.toLowerCase(java.util.Locale.ROOT);
-        Identifier jsonId = Identifier.of("client", "fonts/" + normalizedPath + ".json");
-        Identifier textureId = Identifier.of("client", "fonts/" + normalizedPath + ".png");
+        Identifier jsonId = Identifier.fromNamespaceAndPath("client", "fonts/" + normalizedPath + ".json");
+        Identifier textureId = Identifier.fromNamespaceAndPath("client", "fonts/" + normalizedPath + ".png");
         FontAtlas atlas = new FontAtlas(jsonId, textureId);
         fonts.put(name, atlas);
         LOGGER.info("Registered font: {} -> {}", name, normalizedPath);

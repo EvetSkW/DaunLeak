@@ -12,22 +12,21 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.math.StopGPT;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.ItemEnchantmentsComponent;
-import net.minecraft.component.type.LoreComponent;
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.screen.GenericContainerScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 @ModuleInfo(
         name = "Auction Helper",
@@ -56,7 +55,7 @@ public class AuctionHelper extends Module {
     private int    waitTicks      = 0;
     private List<String> handEnchants = new ArrayList<>();
 
-    private ItemEnchantmentsComponent handEnchantComp = null;
+    private ItemEnchantments handEnchantComp = null;
 
     private float handDurabilityPercent = -1f;
     private static final float DURABILITY_TOLERANCE = 0.15f;
@@ -74,26 +73,26 @@ public class AuctionHelper extends Module {
     }
 
     private void performSearch() {
-        ItemStack hand = mc.player.getMainHandStack();
+        ItemStack hand = mc.player.getMainHandItem();
         if (hand.isEmpty()) { actionbar("§cНет предмета!"); return; }
 
-        String name = cleanItemName(hand.getName().getString());
+        String name = cleanItemName(hand.getHoverName().getString());
         if (name.isEmpty()) return;
 
-        mc.player.networkHandler.sendChatCommand("ah search " + name);
+        mc.player.connection.sendCommand("ah search " + name);
         actionbar("§aПоиск: " + name);
     }
 
     private void startSell() {
-        ItemStack hand = mc.player.getMainHandStack();
+        ItemStack hand = mc.player.getMainHandItem();
         if (hand.isEmpty()) { actionbar("§cНет предмета!"); return; }
 
-        savedItemName  = cleanItemName(hand.getName().getString());
+        savedItemName  = cleanItemName(hand.getHoverName().getString());
         savedItemCount = hand.getCount();
         savedItem      = hand.getItem();
         handEnchants   = getEnchantNames(hand);
 
-        ItemEnchantmentsComponent comp = hand.get(DataComponentTypes.ENCHANTMENTS);
+        ItemEnchantments comp = hand.get(DataComponents.ENCHANTMENTS);
         handEnchantComp = (comp != null && !comp.isEmpty()) ? comp : null;
 
         if (savedItemName.isEmpty()) return;
@@ -105,7 +104,7 @@ public class AuctionHelper extends Module {
             handDurabilityPercent = (dur < 0.999f) ? dur : -1f;
         }
 
-        mc.player.networkHandler.sendChatCommand("ah search " + savedItemName);
+        mc.player.connection.sendCommand("ah search " + savedItemName);
 
         if (handEnchantComp != null || !handEnchants.isEmpty()) {
             String enchList = handEnchants.isEmpty()
@@ -132,7 +131,7 @@ public class AuctionHelper extends Module {
             case WAITING_AH_OPEN -> {
 
                 if (++waitTicks > 10) { chat("§c[AH] Аукцион не открылся."); resetState(); return; }
-                if (mc.currentScreen instanceof GenericContainerScreen) {
+                if (mc.gui.screen() instanceof ContainerScreen) {
                     if (waitTicks < 4) return;
                     sellState = SellState.READING_PRICES;
                     waitTicks = 0;
@@ -140,10 +139,10 @@ public class AuctionHelper extends Module {
             }
 
             case READING_PRICES -> {
-                if (!(mc.currentScreen instanceof GenericContainerScreen screen)) { resetState(); return; }
+                if (!(mc.gui.screen() instanceof ContainerScreen screen)) { resetState(); return; }
 
-                GenericContainerScreenHandler handler = screen.getScreenHandler();
-                int containerSlots = handler.getRows() * 9;
+                ChestMenu handler = screen.getMenu();
+                int containerSlots = handler.getRowCount() * 9;
                 long cheapestPerOne = Long.MAX_VALUE;
                 int found = 0;
 
@@ -155,21 +154,21 @@ public class AuctionHelper extends Module {
                     int price = getPrice(slot);
                     if (price <= 0) continue;
 
-                    if (savedItem != null && slot.getStack().getItem() != savedItem) continue;
+                    if (savedItem != null && slot.getItem().getItem() != savedItem) continue;
 
                     if (handEnchantComp != null) {
-                        ItemEnchantmentsComponent slotComp = slot.getStack().get(DataComponentTypes.ENCHANTMENTS);
+                        ItemEnchantments slotComp = slot.getItem().get(DataComponents.ENCHANTMENTS);
                         if (!enchantCompMatch(handEnchantComp, slotComp)) continue;
                     } else if (!handEnchants.isEmpty()) {
                         try {
-                            if (!enchantsMatch(handEnchants, getEnchantNames(slot.getStack()))) continue;
+                            if (!enchantsMatch(handEnchants, getEnchantNames(slot.getItem()))) continue;
                         } catch (Exception ignored) { continue; }
                     }
 
-                    long perOne = (long) price / Math.max(slot.getStack().getCount(), 1);
+                    long perOne = (long) price / Math.max(slot.getItem().getCount(), 1);
 
                     if (handDurabilityPercent >= 0) {
-                        float slotDur = getDurabilityPercent(slot.getStack());
+                        float slotDur = getDurabilityPercent(slot.getItem());
                         float diff = Math.abs(slotDur - handDurabilityPercent);
 
                         if (diff < closestDurDiff || (diff == closestDurDiff && perOne < closestCheapest)) {
@@ -200,7 +199,7 @@ public class AuctionHelper extends Module {
                         return;
                     }
                     chat("§c[AH] Нет подходящих лотов (просмотрено страниц: " + pagesScanned + ").");
-                    mc.player.closeHandledScreen();
+                    mc.player.closeContainer();
                     resetState();
                     return;
                 }
@@ -210,16 +209,16 @@ public class AuctionHelper extends Module {
 
                 chat("§a[AH] Нашёл " + found + " лотов. Продаю за §l$" + formatNumber(totalPrice));
 
-                mc.player.closeHandledScreen();
+                mc.player.closeContainer();
                 sellState = SellState.SEND;
                 waitTicks = 0;
             }
 
             case NEXT_PAGE -> {
-                if (!(mc.currentScreen instanceof GenericContainerScreen screen)) { resetState(); return; }
+                if (!(mc.gui.screen() instanceof ContainerScreen screen)) { resetState(); return; }
                 if (waitTicks == 0) {
-                    GenericContainerScreenHandler handler = screen.getScreenHandler();
-                    mc.interactionManager.clickSlot(handler.syncId, nextPageSlot, 0, SlotActionType.PICKUP, mc.player);
+                    ChestMenu handler = screen.getMenu();
+                    mc.gameMode.handleContainerInput(handler.containerId, nextPageSlot, 0, ContainerInput.PICKUP, mc.player);
                 }
                 if (++waitTicks >= 6) {
                     sellState = SellState.READING_PRICES;
@@ -231,14 +230,14 @@ public class AuctionHelper extends Module {
 
                 if (++waitTicks < 4) return;
                 if (savedSellPrice > 0) {
-                    mc.player.networkHandler.sendChatCommand("ah sell " + savedSellPrice);
+                    mc.player.connection.sendCommand("ah sell " + savedSellPrice);
                 }
                 resetState();
             }
         }
     }
 
-    public void renderSlot(DrawContext context, Slot slot, int rank) {
+    public void renderSlot(GuiGraphicsExtractor context, Slot slot, int rank) {
         int fill = switch (rank) {
             case 1 -> 0x6055FF55;
             case 2 -> 0x60FFFF55;
@@ -258,10 +257,10 @@ public class AuctionHelper extends Module {
     }
 
     public static int getPrice(Slot slot) {
-        if (!slot.hasStack()) return 0;
-        LoreComponent lore = slot.getStack().getComponents().get(DataComponentTypes.LORE);
+        if (!slot.hasItem()) return 0;
+        ItemLore lore = slot.getItem().getComponents().get(DataComponents.LORE);
         if (lore == null) return 0;
-        for (Text line : lore.lines()) {
+        for (Component line : lore.lines()) {
             String text = line.getString();
             if (text.contains("$") || text.toLowerCase().contains("цена")) {
                 String digits = text.replaceAll("[^0-9]", "");
@@ -293,9 +292,9 @@ public class AuctionHelper extends Module {
     public static List<String> getEnchantNames(ItemStack stack) {
         List<String> result = new ArrayList<>();
         if (stack == null || stack.isEmpty()) return result;
-        LoreComponent lore = stack.getComponents().get(DataComponentTypes.LORE);
+        ItemLore lore = stack.getComponents().get(DataComponents.LORE);
         if (lore == null) return result;
-        for (Text line : lore.lines()) {
+        for (Component line : lore.lines()) {
             String raw = line.getString().trim();
             if (raw.isEmpty() || raw.contains("$") || raw.toLowerCase().contains("цена")
                     || raw.contains("Продавец") || raw.contains("Истекает")
@@ -318,9 +317,9 @@ public class AuctionHelper extends Module {
                 || s.contains("Книга");
     }
 
-    private boolean enchantCompMatch(ItemEnchantmentsComponent hand, ItemEnchantmentsComponent slot) {
+    private boolean enchantCompMatch(ItemEnchantments hand, ItemEnchantments slot) {
         if (slot == null || slot.isEmpty()) return false;
-        for (RegistryEntry<Enchantment> entry : hand.getEnchantments()) {
+        for (Holder<Enchantment> entry : hand.keySet()) {
             if (hand.getLevel(entry) != slot.getLevel(entry)) return false;
         }
         return true;
@@ -387,35 +386,35 @@ public class AuctionHelper extends Module {
     }
 
     private float getDurabilityPercent(ItemStack stack) {
-        Integer damage    = stack.get(DataComponentTypes.DAMAGE);
-        Integer maxDamage = stack.get(DataComponentTypes.MAX_DAMAGE);
+        Integer damage    = stack.get(DataComponents.DAMAGE);
+        Integer maxDamage = stack.get(DataComponents.MAX_DAMAGE);
         if (damage == null || maxDamage == null || maxDamage == 0) return 1.0f;
         return (float)(maxDamage - damage) / maxDamage;
     }
 
     private boolean hasMending(ItemStack stack) {
-        ItemEnchantmentsComponent comp = stack.get(DataComponentTypes.ENCHANTMENTS);
+        ItemEnchantments comp = stack.get(DataComponents.ENCHANTMENTS);
         if (comp != null && !comp.isEmpty()) {
-            for (RegistryEntry<Enchantment> entry : comp.getEnchantments()) {
-                if (entry.getIdAsString().contains("mending")) return true;
+            for (Holder<Enchantment> entry : comp.keySet()) {
+                if (entry.getRegisteredName().contains("mending")) return true;
             }
         }
-        LoreComponent lore = stack.getComponents().get(DataComponentTypes.LORE);
+        ItemLore lore = stack.getComponents().get(DataComponents.LORE);
         if (lore != null) {
-            for (Text line : lore.lines()) {
+            for (Component line : lore.lines()) {
                 if (line.getString().contains("Починка")) return true;
             }
         }
         return false;
     }
 
-    private int findNextPageSlot(GenericContainerScreenHandler handler, int containerSlots) {
+    private int findNextPageSlot(ChestMenu handler, int containerSlots) {
 
         int lastRowStart = containerSlots - 9;
         for (int i = lastRowStart; i < containerSlots; i++) {
             Slot slot = handler.getSlot(i);
-            if (!slot.hasStack()) continue;
-            String name = slot.getStack().getName().getString().replaceAll("§.", "");
+            if (!slot.hasItem()) continue;
+            String name = slot.getItem().getHoverName().getString().replaceAll("§.", "");
             if (name.contains("Следующая страница")) return i;
         }
         return -1;

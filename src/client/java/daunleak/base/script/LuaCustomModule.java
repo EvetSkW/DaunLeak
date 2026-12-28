@@ -206,7 +206,7 @@ public class LuaCustomModule extends Module {
     private void printLuaError(String handler, Throwable t) {
         String msg = "§c[Lua Error в " + getName() + ":" + handler + "] " + t.getMessage();
         if (mc.player != null) {
-            mc.player.sendMessage(net.minecraft.text.Text.literal(msg), false);
+            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(msg));
         }
         System.err.println("[LuaCustomModule] " + msg);
     }

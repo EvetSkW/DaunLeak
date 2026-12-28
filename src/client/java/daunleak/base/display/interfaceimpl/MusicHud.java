@@ -3,8 +3,6 @@ package daunleak.base.display.interfaceimpl;
 import dev.redstones.mediaplayerinfo.IMediaSession;
 import dev.redstones.mediaplayerinfo.MediaInfo;
 import dev.redstones.mediaplayerinfo.MediaPlayerInfo;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.util.math.MathHelper;
 import daunleak.base.manager.event_impl.MousePressEvent;
 import daunleak.base.module.api.settings.impl.DragSetting;
 import daunleak.base.display.InterFace;
@@ -25,6 +23,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.util.Mth;
 
 public class MusicHud implements element {
 
@@ -58,10 +58,10 @@ public class MusicHud implements element {
     private float nextX, nextY, nextW, nextH;
 
     public void onTick() {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
-        if (mc.player.age % 5 != 0) {
+        if (mc.player.tickCount % 5 != 0) {
             return;
         }
 
@@ -127,7 +127,7 @@ public class MusicHud implements element {
     @Override
     public void onRender(DragSetting dragSetting, InterFace interFace) {
         boolean hasMedia = !lastMedia.finished(2000);
-        boolean chatOpen = mc.currentScreen instanceof ChatScreen;
+        boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
         boolean visible = hasMedia || chatOpen;
 
         openAnimation.update();
@@ -233,12 +233,12 @@ public class MusicHud implements element {
 
         // 4. Прогресс-бар в точном стиле хитбара TargetHud
         long duration = Math.max(1, info.getDuration());
-        long position = MathHelper.clamp(info.getPosition(), 0, duration);
+        long position = Mth.clamp(info.getPosition(), 0, duration);
         String posText = formatDuration(position);
         String durText = formatDuration(duration);
 
         float targetProgress = barW * (position / (float) duration);
-        progressWidth = MathHelper.lerp(0.18f, progressWidth, MathHelper.clamp(targetProgress, 0, barW));
+        progressWidth = Mth.lerp(0.18f, progressWidth, Mth.clamp(targetProgress, 0, barW));
 
         // Подложка бара
         RenderUtil.Render2D.rect(barX, barY, barW, barH, ColorUtil.getColor(255, 255, 255, (int) (22 * alpha)), barRadius);

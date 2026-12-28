@@ -1,11 +1,10 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
 import javax.imageio.ImageIO;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -28,7 +27,7 @@ public class UrlImageTexture {
 
     private UrlImageTexture(String url) {
         this.url = url;
-        this.id = Identifier.of("white", "url_images/" + Integer.toHexString(url.hashCode()));
+        this.id = Identifier.fromNamespaceAndPath("white", "url_images/" + Integer.toHexString(url.hashCode()));
     }
 
     public static UrlImageTexture get(String url) {
@@ -69,7 +68,7 @@ public class UrlImageTexture {
                     int uploadHeight = image.getHeight();
                     int[] pixels = image.getRGB(0, 0, uploadWidth, uploadHeight, null, 0, uploadWidth);
 
-                    MinecraftClient.getInstance().execute(() -> upload(uploadWidth, uploadHeight, pixels));
+                    Minecraft.getInstance().execute(() -> upload(uploadWidth, uploadHeight, pixels));
                 } finally {
                     connection.disconnect();
                 }
@@ -89,13 +88,13 @@ public class UrlImageTexture {
         NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, uploadWidth, uploadHeight, false);
         for (int y = 0; y < uploadHeight; y++) {
             for (int x = 0; x < uploadWidth; x++) {
-                nativeImage.setColorArgb(x, y, pixels[y * uploadWidth + x]);
+                nativeImage.setPixel(x, y, pixels[y * uploadWidth + x]);
             }
         }
 
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> id.toString(), nativeImage);
+        DynamicTexture texture = new DynamicTexture(() -> id.toString(), nativeImage);
         texture.upload();
-        MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+        Minecraft.getInstance().getTextureManager().register(id, texture);
 
         width = uploadWidth;
         height = uploadHeight;
@@ -132,7 +131,7 @@ public class UrlImageTexture {
     }
 
     public void destroy() {
-        MinecraftClient.getInstance().execute(() -> MinecraftClient.getInstance().getTextureManager().destroyTexture(id));
+        Minecraft.getInstance().execute(() -> Minecraft.getInstance().getTextureManager().release(id));
         loaded = false;
         failed = false;
     }

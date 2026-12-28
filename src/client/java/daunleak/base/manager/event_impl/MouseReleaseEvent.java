@@ -2,7 +2,7 @@ package daunleak.base.manager.event_impl;
 
 import daunleak.base.manager.events.Event;
 import lombok.Getter;
-import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screens.Screen;
 
 @Getter
 public class MouseReleaseEvent extends Event {

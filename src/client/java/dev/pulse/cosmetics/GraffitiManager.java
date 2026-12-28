@@ -9,19 +9,19 @@
  *  net.minecraft.client.gui.DrawContext
  *  net.minecraft.client.gui.screen.GameMenuScreen
  *  net.minecraft.client.gui.screen.Screen
- *  net.minecraft.client.render.OverlayTexture
- *  net.minecraft.client.render.VertexConsumer
- *  net.minecraft.client.render.VertexConsumerProvider
- *  net.minecraft.client.render.WorldRenderer
+ *  net.minecraft.client.renderer.OverlayTexture
+ *  net.minecraft.client.renderer.VertexConsumer
+ *  net.minecraft.client.renderer.VertexConsumerProvider
+ *  net.minecraft.client.renderer.WorldRenderer
  *  net.minecraft.client.util.math.MatrixStack
  *  net.minecraft.text.Text
  *  net.minecraft.util.Identifier
  *  net.minecraft.util.hit.BlockHitResult
  *  net.minecraft.util.hit.HitResult
  *  net.minecraft.util.hit.HitResult$Type
- *  net.minecraft.util.math.BlockPos
- *  net.minecraft.util.math.Direction
- *  net.minecraft.util.math.Vec3d
+ *  net.minecraft.util.BlockPos
+ *  net.minecraft.util.Direction
+ *  net.minecraft.util.Vec3d
  *  net.minecraft.world.BlockRenderView
  *  org.joml.Matrix4f
  *  org.joml.Matrix4fc
@@ -31,6 +31,8 @@ package dev.pulse.cosmetics;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.pulse.cosmetics.CosmeticCatalog;
 import dev.pulse.cosmetics.CosmeticCategory;
 import dev.pulse.cosmetics.CosmeticDisplaySettings;
@@ -43,23 +45,17 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.GameMenuScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.PauseScreen;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
@@ -94,21 +90,21 @@ public final class GraffitiManager {
         removalMode = false;
     }
 
-    public static boolean handleUse(MinecraftClient client) {
+    public static boolean handleUse(Minecraft client) {
         BlockHitResult hit;
-        if (!GraffitiManager.isActive() || client.world == null) {
+        if (!GraffitiManager.isActive() || client.level == null) {
             return false;
         }
-        HitResult hitResult = client.crosshairTarget;
+        HitResult hitResult = client.hitResult;
         if (!(hitResult instanceof BlockHitResult) || (hit = (BlockHitResult)hitResult).getType() != HitResult.Type.BLOCK) {
             return true;
         }
-        String dimension = client.world.getRegistryKey().getValue().toString();
+        String dimension = client.level.dimension().identifier().toString();
         String serverKey = SharedWorldKey.get(client);
         if (serverKey == null) {
             return true;
         }
-        String surfaceKey = GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getSide());
+        String surfaceKey = GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getDirection());
         String interaction = surfaceKey + "|" + String.valueOf(removalMode ? "remove" : Integer.valueOf(activeId));
         long now = System.nanoTime();
         if (interaction.equals(lastInteraction) && now - lastInteractionNanos < 300000000L) {
@@ -116,20 +112,20 @@ public final class GraffitiManager {
         }
         lastInteraction = interaction;
         lastInteractionNanos = now;
-        PlacedGraffiti existing = GraffitiManager.find(serverKey, dimension, hit.getBlockPos(), hit.getSide());
+        PlacedGraffiti existing = GraffitiManager.find(serverKey, dimension, hit.getBlockPos(), hit.getDirection());
         if (removalMode) {
             if (existing != null) {
                 if (!GraffitiManager.isLocalOwner(client, existing)) {
                     GraffitiManager.notify(client, "\u00a7c\u042d\u0442\u043e \u0447\u0443\u0436\u043e\u0435 \u0433\u0440\u0430\u0444\u0444\u0438\u0442\u0438 \u2014 \u0443\u0434\u0430\u043b\u0438\u0442\u044c \u043d\u0435\u043b\u044c\u0437\u044f");
                     return true;
                 }
-                ONLINE.remove(GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getSide()));
-                PulseOnlineCosmetics.getInstance().publishGraffiti("delete", serverKey, dimension, hit.getBlockPos(), hit.getSide(), -1);
+                ONLINE.remove(GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getDirection()));
+                PulseOnlineCosmetics.getInstance().publishGraffiti("delete", serverKey, dimension, hit.getBlockPos(), hit.getDirection(), -1);
             }
         } else if (existing == null) {
-            PlacedGraffiti placed = new PlacedGraffiti(serverKey, dimension, hit.getBlockPos(), hit.getSide(), activeId, client.player == null ? null : client.player.getUuid().toString());
-            ONLINE.put(GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getSide()), placed);
-            PulseOnlineCosmetics.getInstance().publishGraffiti("upsert", serverKey, dimension, hit.getBlockPos(), hit.getSide(), activeId);
+            PlacedGraffiti placed = new PlacedGraffiti(serverKey, dimension, hit.getBlockPos(), hit.getDirection(), activeId, client.player == null ? null : client.player.getUUID().toString());
+            ONLINE.put(GraffitiManager.key(serverKey, dimension, hit.getBlockPos(), hit.getDirection()), placed);
+            PulseOnlineCosmetics.getInstance().publishGraffiti("upsert", serverKey, dimension, hit.getBlockPos(), hit.getDirection(), activeId);
         } else {
             GraffitiManager.notify(client, "\u00a7c\u041d\u0430 \u044d\u0442\u043e\u0439 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438 \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0433\u0440\u0430\u0444\u0444\u0438\u0442\u0438");
         }
@@ -140,28 +136,28 @@ public final class GraffitiManager {
         GraffitiRenderBridge.register();
     }
 
-    public static void renderHud(DrawContext drawContext) {
+    public static void renderHud(GuiGraphicsExtractor drawContext) {
         CosmeticEntry selected;
         if (!GraffitiManager.isActive()) {
             return;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.currentScreen != null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.gui.screen() != null) {
             return;
         }
         CosmeticEntry cosmeticEntry = selected = activeId < 0 ? null : CosmeticCatalog.byId(activeId);
         String message = removalMode ? "\u00a7c\u041e\u0447\u0438\u0441\u0442\u0438\u0442\u0435\u043b\u044c \u0433\u0440\u0430\u0444\u0444\u0438\u0442\u0438: \u041f\u041a\u041c \u2014 \u0443\u0434\u0430\u043b\u0438\u0442\u044c \u0433\u0440\u0430\u0444\u0444\u0438\u0442\u0438" : "\u00a7e" + (selected == null ? "\u0413\u0440\u0430\u0444\u0444\u0438\u0442\u0438" : selected.name()) + ": \u041f\u041a\u041c \u2014 \u043f\u043e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043d\u0430 \u0431\u043b\u043e\u043a";
-        int x = (client.getWindow().getScaledWidth() - client.textRenderer.getWidth(message)) / 2;
-        int y = client.getWindow().getScaledHeight() - 45;
-        drawContext.drawTextWithShadow(client.textRenderer, message, x, y, 0xFFFFFF);
+        int x = (client.getWindow().getGuiScaledWidth() - client.font.width(message)) / 2;
+        int y = client.getWindow().getGuiScaledHeight() - 45;
+        drawContext.text(client.font, message, x, y, 0xFFFFFF);
     }
 
-    public static void renderWorld(MatrixStack matrices, VertexConsumerProvider providers) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) {
+    public static void renderWorld(PoseStack matrices, MultiBufferSource providers) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) {
             return;
         }
-        Vec3d cameraPos = VersionCompat.cameraPos(client);
+        net.minecraft.world.phys.Vec3 cameraPos = VersionCompat.cameraPos(client);
         Vec3 camera = new Vec3(cameraPos.x, cameraPos.y, cameraPos.z);
         String dimension = PulseOnlineCosmetics.getInstance().renderDimension();
         String serverKey = PulseOnlineCosmetics.getInstance().renderServerKey();
@@ -175,25 +171,25 @@ public final class GraffitiManager {
             double dy;
             double dx;
             if (!Objects.equals(placed.serverKey, serverKey) || !placed.dimension.equals(dimension) || (dx = (double)placed.pos.getX() + 0.5 - client.player.getX()) * dx + (dy = (double)placed.pos.getY() + 0.5 - client.player.getY()) * dy + (dz = (double)placed.pos.getZ() + 0.5 - client.player.getZ()) * dz > 9216.0 || !CosmeticDisplaySettings.showOther(CosmeticCategory.GRAFFITI) && !GraffitiManager.isLocalOwner(client, placed) || (entry = CosmeticCatalog.byId(placed.id)) == null) continue;
-            GraffitiManager.render(entry, placed.pos, placed.face, matrices, providers, camera, 255, WorldRenderer.getLightmapCoordinates((BlockRenderView)client.world, (BlockPos)placed.pos.offset(placed.face)));
+            GraffitiManager.render(entry, placed.pos, placed.face, matrices, providers, camera, 255, VersionCompat.lightAt(client, placed.pos.relative(placed.face)));
             if (++rendered < 256) continue;
             break;
         }
-        if (GraffitiManager.isActive() && client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+        if (GraffitiManager.isActive() && client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
             CosmeticEntry entry = activeId < 0 ? null : CosmeticCatalog.byId(activeId);
             if (entry != null) {
-                GraffitiManager.render(entry, hit.getBlockPos(), hit.getSide(), matrices, providers, camera, 128, WorldRenderer.getLightmapCoordinates((BlockRenderView)client.world, (BlockPos)hit.getBlockPos().offset(hit.getSide())));
+                GraffitiManager.render(entry, hit.getBlockPos(), hit.getDirection(), matrices, providers, camera, 128, VersionCompat.lightAt(client, hit.getBlockPos().relative(hit.getDirection())));
             }
         }
     }
 
-    public static void handleEscape(MinecraftClient client) {
-        if (GraffitiManager.isActive() && client.currentScreen instanceof GameMenuScreen) {
+    public static void handleEscape(Minecraft client) {
+        if (GraffitiManager.isActive() && client.gui.screen() instanceof PauseScreen) {
             GraffitiManager.cancelMode();
         }
     }
 
-    private static void render(CosmeticEntry entry, BlockPos pos, Direction face, MatrixStack matrices, VertexConsumerProvider providers, Vec3 camera, int alpha, int light) {
+    private static void render(CosmeticEntry entry, BlockPos pos, Direction face, PoseStack matrices, MultiBufferSource providers, Vec3 camera, int alpha, int light) {
         Identifier texture = entry.textureId();
         if (texture == null) {
             return;
@@ -242,19 +238,19 @@ public final class GraffitiManager {
         }
         float hu = width / 2.0f;
         float hv = height / 2.0f;
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(-camera.x, -camera.y, -camera.z);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        Matrix4f matrix = matrices.last().pose();
         VertexConsumer vc = providers.getBuffer(VersionCompat.entityTranslucent(texture));
         GraffitiManager.vertex(vc, matrix, cx - u[0] * hu - v[0] * hv, cy - u[1] * hu - v[1] * hv, cz - u[2] * hu - v[2] * hv, 0.0f, 1.0f, alpha, light);
         GraffitiManager.vertex(vc, matrix, cx + u[0] * hu - v[0] * hv, cy + u[1] * hu - v[1] * hv, cz + u[2] * hu - v[2] * hv, 1.0f, 1.0f, alpha, light);
         GraffitiManager.vertex(vc, matrix, cx + u[0] * hu + v[0] * hv, cy + u[1] * hu + v[1] * hv, cz + u[2] * hu + v[2] * hv, 1.0f, 0.0f, alpha, light);
         GraffitiManager.vertex(vc, matrix, cx - u[0] * hu + v[0] * hv, cy - u[1] * hu + v[1] * hv, cz - u[2] * hu + v[2] * hv, 0.0f, 0.0f, alpha, light);
-        matrices.pop();
+        matrices.popPose();
     }
 
     private static void vertex(VertexConsumer vc, Matrix4f m, float x, float y, float z, float u, float v, int alpha, int light) {
-        vc.vertex((Matrix4fc)m, x, y, z).color(255, 255, 255, alpha).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(0.0f, 1.0f, 0.0f);
+        vc.addVertex((Matrix4fc)m, x, y, z).setColor(255, 255, 255, alpha).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(0.0f, 1.0f, 0.0f);
     }
 
     public static void replaceOnline(String serverKey, String dimension, JsonArray array) {
@@ -309,7 +305,7 @@ public final class GraffitiManager {
     }
 
     private static String key(String serverKey, String dimension, BlockPos pos, Direction face) {
-        return String.valueOf(serverKey) + "|" + dimension + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ() + "|" + face.asString();
+        return String.valueOf(serverKey) + "|" + dimension + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ() + "|" + face.getSerializedName();
     }
 
     private static Direction parseDirection(String value) {
@@ -321,17 +317,17 @@ public final class GraffitiManager {
         }
     }
 
-    private static boolean isLocalOwner(MinecraftClient client, PlacedGraffiti placed) {
-        return placed.playerUuid != null && client.player != null && placed.playerUuid.equalsIgnoreCase(client.player.getUuid().toString());
+    private static boolean isLocalOwner(Minecraft client, PlacedGraffiti placed) {
+        return placed.playerUuid != null && client.player != null && placed.playerUuid.equalsIgnoreCase(client.player.getUUID().toString());
     }
 
     private static String optionalPlayerUuid(JsonObject object) {
         return object.has("playerUuid") && !object.get("playerUuid").isJsonNull() ? object.get("playerUuid").getAsString() : null;
     }
 
-    private static void notify(MinecraftClient client, String message) {
+    private static void notify(Minecraft client, String message) {
         if (client.player != null) {
-            client.player.sendMessage((Text)Text.literal((String)message), true);
+            client.player.sendSystemMessage((Component)Component.literal((String)message));
         }
     }
 

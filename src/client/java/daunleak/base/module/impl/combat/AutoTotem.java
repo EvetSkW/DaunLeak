@@ -13,22 +13,22 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.impl.movement.InventoryMove;
 import daunleak.base.module.impl.movement.Sprint;
 import daunleak.base.utils.math.ServerUtil;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.decoration.EndCrystalEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.MaceItem;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
 
 @ModuleInfo(
         name = "Auto Totem",
@@ -96,7 +96,7 @@ public class AutoTotem extends Module {
             mc.player.setSprinting(false);
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         }
     }
 
@@ -111,7 +111,7 @@ public class AutoTotem extends Module {
 
     @EventHandler
     public void onUpdate(final EventUpdate e) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (swapCooldown > 0) {
             swapCooldown--;
@@ -119,8 +119,8 @@ public class AutoTotem extends Module {
 
         if (isBypass("Grim+") && grimStage > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
 
             switch (grimStage) {
@@ -151,8 +151,8 @@ public class AutoTotem extends Module {
 
         if (!isBypass("Обычный") && !isBypass("Grim+") && bypassTicks > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
             bypassTicks--;
 
@@ -179,35 +179,35 @@ public class AutoTotem extends Module {
         if (hp <= health.getValue()) return true;
 
         if (hp <= healthOnElytra.getValue()
-                && mc.player.getEquippedStack(EquipmentSlot.CHEST).getItem() == Items.ELYTRA)
+                && mc.player.getItemBySlot(EquipmentSlot.CHEST).getItem() == Items.ELYTRA)
             return true;
 
         if (crystalsCheck.getValue()) {
-            for (var entity : mc.world.getEntities()) {
-                if (!(entity instanceof EndCrystalEntity)) continue;
-                double dist = mc.player.getEyePos().distanceTo(entity.getBoundingBox().getCenter());
+            for (var entity : mc.level.entitiesForRendering()) {
+                if (!(entity instanceof EndCrystal)) continue;
+                double dist = mc.player.getEyePosition().distanceTo(entity.getBoundingBox().getCenter());
                 if (dist <= crystalDistance.getValue()) return true;
             }
         }
 
         if (reactCrystalHand.getValue()) {
-            for (var entity : mc.world.getEntities()) {
-                if (!(entity instanceof PlayerEntity player)) continue;
+            for (var entity : mc.level.entitiesForRendering()) {
+                if (!(entity instanceof Player player)) continue;
                 if (player == mc.player) continue;
                 if (mc.player.distanceTo(player) > 10) continue;
-                if (player.getMainHandStack().getItem() == Items.END_CRYSTAL
-                        || player.getOffHandStack().getItem() == Items.END_CRYSTAL)
+                if (player.getMainHandItem().getItem() == Items.END_CRYSTAL
+                        || player.getOffhandItem().getItem() == Items.END_CRYSTAL)
                     return true;
             }
         }
 
         if (reactMace.getValue()) {
-            for (var entity : mc.world.getEntities()) {
-                if (!(entity instanceof PlayerEntity player)) continue;
+            for (var entity : mc.level.entitiesForRendering()) {
+                if (!(entity instanceof Player player)) continue;
                 if (player == mc.player) continue;
                 if (player.getY() <= mc.player.getY()) continue;
                 if (mc.player.distanceTo(player) > maceDistance.getValue()) continue;
-                if (isMace(player.getMainHandStack()) || isMace(player.getOffHandStack())) {
+                if (isMace(player.getMainHandItem()) || isMace(player.getOffhandItem())) {
                     return true;
                 }
             }
@@ -230,33 +230,33 @@ public class AutoTotem extends Module {
 
     private boolean isMace(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
     private boolean hasTotemInOffhand() {
-        return mc.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING);
+        return mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
     }
 
     private boolean hasEnchantedInOffhand() {
-        var stack = mc.player.getOffHandStack();
-        return (stack.isOf(Items.TOTEM_OF_UNDYING) || stack.isOf(Items.FIREWORK_STAR))
-                && stack.hasEnchantments();
+        var stack = mc.player.getOffhandItem();
+        return (stack.is(Items.TOTEM_OF_UNDYING) || stack.is(Items.FIREWORK_STAR))
+                && stack.isEnchanted();
     }
 
     private int findTotemSlot() {
         for (int i = 9; i <= 44; i++) {
-            var stack = mc.player.playerScreenHandler.getSlot(i).getStack();
-            if (stack.isOf(Items.TOTEM_OF_UNDYING)) return i;
+            var stack = mc.player.inventoryMenu.getSlot(i).getItem();
+            if (stack.is(Items.TOTEM_OF_UNDYING)) return i;
         }
         return -1;
     }
 
     private int findRegularTotemSlot() {
         for (int i = 9; i <= 44; i++) {
-            var stack = mc.player.playerScreenHandler.getSlot(i).getStack();
-            if (stack.isOf(Items.TOTEM_OF_UNDYING) && !stack.hasEnchantments()) {
+            var stack = mc.player.inventoryMenu.getSlot(i).getItem();
+            if (stack.is(Items.TOTEM_OF_UNDYING) && !stack.isEnchanted()) {
                 return i;
             }
         }
@@ -268,7 +268,7 @@ public class AutoTotem extends Module {
         if (totemSlot != -1) return totemSlot;
 
         for (int i = 9; i <= 44; i++) {
-            var stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+            var stack = mc.player.inventoryMenu.getSlot(i).getItem();
             if (stack.isEmpty()) return i;
         }
         return -1;
@@ -283,22 +283,22 @@ public class AutoTotem extends Module {
 
         doSwap(targetSlot);
 
-        if (mc.player != null && mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
 
         targetSlot = -1;
     }
 
     private void doSwap(int slot) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (slot >= 36 && slot <= 44) {
             int hotbarSlot = slot - 36;
-            mc.interactionManager.clickSlot(0, 45, hotbarSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 45, hotbarSlot, ContainerInput.SWAP, mc.player);
         } else {
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, 45, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 45, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
         }
     }
 
@@ -328,16 +328,16 @@ public class AutoTotem extends Module {
     }
 
     private void executeGrimStep1() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimTargetSlot >= 9 && grimTargetSlot <= 35) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
             grimSwappedInventory = true;
         } else if (grimTargetSlot >= 36 && grimTargetSlot <= 44) {
             int hotbarIndex = grimTargetSlot - 36;
             if (hotbarIndex != originalSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(hotbarIndex);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(hotbarIndex));
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(hotbarIndex));
                 }
                 grimChangedSelectedSlot = true;
             }
@@ -345,28 +345,28 @@ public class AutoTotem extends Module {
     }
 
     private void executeGrimStep2() {
-        if (mc.player == null || mc.player.networkHandler == null) return;
-        mc.player.networkHandler.sendPacket(new PlayerActionC2SPacket(
-                PlayerActionC2SPacket.Action.SWAP_ITEM_WITH_OFFHAND,
-                BlockPos.ORIGIN,
+        if (mc.player == null || mc.player.connection == null) return;
+        mc.player.connection.send(new ServerboundPlayerActionPacket(
+                ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND,
+                BlockPos.ZERO,
                 Direction.DOWN
         ));
     }
 
     private void executeGrimStep3() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimSwappedInventory) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
         }
     }
 
     private void executeGrimStep4() {
-        if (mc.player != null && mc.player.networkHandler != null) {
+        if (mc.player != null && mc.player.connection != null) {
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(originalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(originalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         targetSlot = -1;
         grimTargetSlot = -1;
@@ -375,15 +375,15 @@ public class AutoTotem extends Module {
     }
 
     private void resetGrim() {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            if (grimSwappedInventory && grimStage == 2 && mc.interactionManager != null) {
-                mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+        if (mc.player != null && mc.player.connection != null) {
+            if (grimSwappedInventory && grimStage == 2 && mc.gameMode != null) {
+                mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
             }
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(originalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(originalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         grimStage = 0;
         grimTargetSlot = -1;
@@ -404,9 +404,9 @@ public class AutoTotem extends Module {
             int regularTotemSlot = findRegularTotemSlot();
             if (regularTotemSlot != -1) {
                 if (swapBackSlot == -1) {
-                    ItemStack offhand = mc.player.getOffHandStack();
+                    ItemStack offhand = mc.player.getOffhandItem();
                     if (!offhand.isEmpty()) {
-                        savedItemName = offhand.getName().getString();
+                        savedItemName = offhand.getHoverName().getString();
                         savedItem = offhand.getItem();
                     } else {
                         savedItemName = null;
@@ -430,9 +430,9 @@ public class AutoTotem extends Module {
             }
 
             if (swapBackSlot == -1) {
-                ItemStack offhand = mc.player.getOffHandStack();
+                ItemStack offhand = mc.player.getOffhandItem();
                 if (!offhand.isEmpty()) {
-                    savedItemName = offhand.getName().getString();
+                    savedItemName = offhand.getHoverName().getString();
                     savedItem = offhand.getItem();
                 } else {
                     savedItemName = null;
@@ -473,23 +473,23 @@ public class AutoTotem extends Module {
             if (savedItem != null) {
 
                 if (swapBackSlot >= 9 && swapBackSlot <= 44) {
-                    ItemStack stackInSlot = mc.player.playerScreenHandler.getSlot(swapBackSlot).getStack();
-                    if (stackInSlot.getItem() == savedItem && (savedItemName == null || stackInSlot.getName().getString().equals(savedItemName))) {
+                    ItemStack stackInSlot = mc.player.inventoryMenu.getSlot(swapBackSlot).getItem();
+                    if (stackInSlot.getItem() == savedItem && (savedItemName == null || stackInSlot.getHoverName().getString().equals(savedItemName))) {
                         return swapBackSlot;
                     }
                 }
 
                 if (savedItemName != null) {
                     for (int i = 9; i <= 44; i++) {
-                        ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
-                        if (stack.getItem() == savedItem && stack.getName().getString().equals(savedItemName)) {
+                        ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
+                        if (stack.getItem() == savedItem && stack.getHoverName().getString().equals(savedItemName)) {
                             return i;
                         }
                     }
                 }
 
                 for (int i = 9; i <= 44; i++) {
-                    ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                    ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                     if (stack.getItem() == savedItem) {
                         return i;
                     }
@@ -526,12 +526,12 @@ public class AutoTotem extends Module {
 
         if (mc.player != null) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
+                mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
             }
         }
     }
@@ -543,8 +543,8 @@ public class AutoTotem extends Module {
 
         sprintPaused = false;
         Sprint.popPause();
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 

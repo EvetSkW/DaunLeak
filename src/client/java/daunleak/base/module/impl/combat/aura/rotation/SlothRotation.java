@@ -10,10 +10,10 @@ import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.aura.RayTraceUtils;
 import daunleak.base.utils.aura.UpdateAttack;
 import daunleak.base.utils.math.MathUtil;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public class SlothRotation implements RotationAura {
 
@@ -37,39 +37,39 @@ public class SlothRotation implements RotationAura {
 
     @Override
     public void onRotation(AttackAura aura, LivingEntity target, float[] ranges, boolean canAttack) {
-        if (mc.player == null || target == null || mc.world == null) {
+        if (mc.player == null || target == null || mc.level == null) {
             reset();
             return;
         }
 
         FreeLookUtil.active = true;
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d aimPoint = AuraUtility.getSmartPoint(target);
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 aimPoint = AuraUtility.getSmartPoint(target);
         if (aimPoint == null) {
-            Box box = target.getBoundingBox();
-            double heightPct = (mc.player.isTouchingWater() || target.isTouchingWater()) ? 0.52 : 0.68;
-            aimPoint = new Vec3d(
+            AABB box = target.getBoundingBox();
+            double heightPct = (mc.player.isInWater() || target.isInWater()) ? 0.52 : 0.68;
+            aimPoint = new Vec3(
                     (box.minX + box.maxX) / 2.0,
                     box.minY + (box.maxY - box.minY) * heightPct,
                     (box.minZ + box.maxZ) / 2.0
             );
         }
 
-        Vec3d diff = aimPoint.subtract(eyePos);
+        Vec3 diff = aimPoint.subtract(eyePos);
         double distHoriz = Math.max(Math.hypot(diff.x, diff.z), 0.001);
 
-        float targetYaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
-        float targetPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(diff.y, distHoriz)), -89.5F, 89.5F);
+        float targetYaw = (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0);
+        float targetPitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(diff.y, distHoriz)), -89.5F, 89.5F);
 
         // Water pitch correction
-        boolean inWater = mc.player.isTouchingWater() || mc.player.isSubmergedInWater() || target.isTouchingWater() || target.isSubmergedInWater();
+        boolean inWater = mc.player.isInWater() || mc.player.isUnderWater() || target.isInWater() || target.isUnderWater();
         if (inWater) {
-            double torsoMiddleY = (target.getY() + target.getHeight() * 0.52) - mc.player.getEyeY();
+            double torsoMiddleY = (target.getY() + target.getBbHeight() * 0.52) - mc.player.getEyeY();
             float maxDownPitch = (float) -Math.toDegrees(Math.atan2(torsoMiddleY, distHoriz));
             targetPitch = Math.min(targetPitch, maxDownPitch);
         }
-        targetPitch = MathHelper.clamp(targetPitch, -89.5F, 89.5F);
+        targetPitch = Mth.clamp(targetPitch, -89.5F, 89.5F);
 
         float cameraYaw = FreeLookUtil.freeYaw;
         float cameraPitch = FreeLookUtil.freePitch;
@@ -82,7 +82,7 @@ public class SlothRotation implements RotationAura {
 
         // Sloth 60-degree FOV check from camera angle
         float maxFov = 60.0f;
-        float yawOffset = Math.abs(MathHelper.wrapDegrees(targetYaw - cameraYaw));
+        float yawOffset = Math.abs(Mth.wrapDegrees(targetYaw - cameraYaw));
         float pitchOffset = Math.abs(targetPitch - cameraPitch);
         float totalOffset = (float) Math.hypot(yawOffset, pitchOffset);
 
@@ -130,7 +130,7 @@ public class SlothRotation implements RotationAura {
             smoothedPitch = goalPitch;
         } else {
             if (aura != null && aura.typeOtvodka != null && aura.typeOtvodka.is("Плавная")) {
-                float yawDiff = MathHelper.wrapDegrees(goalYaw - smoothedYaw);
+                float yawDiff = Mth.wrapDegrees(goalYaw - smoothedYaw);
                 float pitchDiff = goalPitch - smoothedPitch;
                 smoothedYaw += yawDiff * MathUtil.randomLerp(0.22f, 0.35f);
                 smoothedPitch += pitchDiff * MathUtil.randomLerp(0.22f, 0.35f);
@@ -149,11 +149,11 @@ public class SlothRotation implements RotationAura {
             finalPitch += recoilPitch;
         }
 
-        finalPitch = MathHelper.clamp(finalPitch, -89.5F, 89.5F);
+        finalPitch = Mth.clamp(finalPitch, -89.5F, 89.5F);
 
         // Apply mouse GCD quantization for seamless anticheat bypass
-        finalYaw = GCD.applyGCDYaw(finalYaw, mc.player.getYaw());
-        finalPitch = GCD.applyGCDPitch(finalPitch, mc.player.getPitch());
+        finalYaw = GCD.applyGCDYaw(finalYaw, mc.player.getYRot());
+        finalPitch = GCD.applyGCDPitch(finalPitch, mc.player.getXRot());
 
         AttackAura.lastYaw = finalYaw;
         AttackAura.lastPitch = finalPitch;
@@ -171,8 +171,8 @@ public class SlothRotation implements RotationAura {
                 false
         );
 
-        mc.player.bodyYaw = finalYaw;
-        mc.player.headYaw = finalYaw;
+        mc.player.yBodyRot = finalYaw;
+        mc.player.yHeadRot = finalYaw;
     }
 
     public void reset() {

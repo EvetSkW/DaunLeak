@@ -9,7 +9,7 @@ import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 
 @ModuleInfo(
         name = "Interpolate F5",
@@ -44,9 +44,9 @@ public class InterpolateF5 extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        boolean isThirdPerson = !mc.options.getPerspective().isFirstPerson();
+        boolean isThirdPerson = !mc.options.getCameraType().isFirstPerson();
 
         if (isThirdPerson && !wasThirdPerson) initCamera(true);
         if (!isThirdPerson && wasThirdPerson) {
@@ -60,8 +60,8 @@ public class InterpolateF5 extends Module {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onRotation(EventRotation event) {
-        if (mc.player == null || mc.world == null) return;
-        if (mc.options.getPerspective().isFirstPerson()) return;
+        if (mc.player == null || mc.level == null) return;
+        if (mc.options.getCameraType().isFirstPerson()) return;
 
         event.setYaw(getInterpolatedYaw(event.getPartialTicks()));
         event.setPitch(getInterpolatedPitch(event.getPartialTicks()));
@@ -92,8 +92,8 @@ public class InterpolateF5 extends Module {
 
         float rotationSpeed = ROTATION_SMOOTH;
 
-        currentYaw += MathHelper.wrapDegrees(getReferenceYaw() - currentYaw) * rotationSpeed;
-        currentPitch = MathHelper.clamp(currentPitch + (getReferencePitch() - currentPitch) * rotationSpeed, -90.0F, 90.0F);
+        currentYaw += Mth.wrapDegrees(getReferenceYaw() - currentYaw) * rotationSpeed;
+        currentPitch = Mth.clamp(currentPitch + (getReferencePitch() - currentPitch) * rotationSpeed, -90.0F, 90.0F);
 
         float distanceSpeed = switchAnimating ? SWITCH_ANIM_SPEED : DISTANCE_SPEED;
         currentDistance += (CAMERA_DISTANCE - currentDistance) * distanceSpeed;
@@ -103,11 +103,11 @@ public class InterpolateF5 extends Module {
         }
 
         float targetOffset = 0.0F;
-        if (mc.player.isSneaking()) {
+        if (mc.player.isShiftKeyDown()) {
             targetOffset = -SNEAK_OFFSET;
         }
-        if (!mc.player.isOnGround()) {
-            targetOffset += (float) (-mc.player.getVelocity().y * JUMP_MULTIPLIER);
+        if (!mc.player.onGround()) {
+            targetOffset += (float) (-mc.player.getDeltaMovement().y * JUMP_MULTIPLIER);
         }
 
         heightOffset += (targetOffset - heightOffset) * ANIM_SPEED;
@@ -120,7 +120,7 @@ public class InterpolateF5 extends Module {
 
     public float getInterpolatedPitch(float partialTicks) {
         if (mc.player == null) return 0.0F;
-        return MathHelper.clamp(prevPitch + (currentPitch - prevPitch) * partialTicks, -90.0F, 90.0F);
+        return Mth.clamp(prevPitch + (currentPitch - prevPitch) * partialTicks, -90.0F, 90.0F);
     }
 
     public float getInterpolatedDistance(float partialTicks) {
@@ -135,14 +135,14 @@ public class InterpolateF5 extends Module {
         if (FreeLookUtil.active || FreeLookUtil.forced) {
             return FreeLookUtil.freeYaw;
         }
-        return mc.player != null ? mc.player.getYaw() : 0.0F;
+        return mc.player != null ? mc.player.getYRot() : 0.0F;
     }
 
     private float getReferencePitch() {
         if (FreeLookUtil.active || FreeLookUtil.forced) {
             return FreeLookUtil.freePitch;
         }
-        return mc.player != null ? mc.player.getPitch() : 0.0F;
+        return mc.player != null ? mc.player.getXRot() : 0.0F;
     }
 
     @Override
@@ -151,7 +151,7 @@ public class InterpolateF5 extends Module {
         needsInit = true;
         wasThirdPerson = false;
 
-        if (mc.player != null && !mc.options.getPerspective().isFirstPerson()) {
+        if (mc.player != null && !mc.options.getCameraType().isFirstPerson()) {
             initCamera(true);
             wasThirdPerson = true;
         }

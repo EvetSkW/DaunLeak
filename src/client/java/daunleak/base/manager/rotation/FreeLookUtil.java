@@ -6,7 +6,7 @@ import daunleak.base.manager.event_impl.EventRotation;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.utils.math.ServerUtil;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 
 public class FreeLookUtil extends Component {
 
@@ -49,7 +49,7 @@ public class FreeLookUtil extends Component {
     }
 
     private void rotateTowards(double targetYaw, double targetPitch) {
-        freePitch = MathHelper.clamp((float) (freePitch + targetPitch * 0.15D), -90.0F, 90.0F);
+        freePitch = Mth.clamp((float) (freePitch + targetPitch * 0.15D), -90.0F, 90.0F);
         freeYaw = (float) (freeYaw + targetYaw * 0.15D);
     }
 

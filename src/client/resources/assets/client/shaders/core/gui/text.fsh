@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -9,12 +10,12 @@ layout(std140) uniform DynamicTransforms {
 
 uniform sampler2D Sampler0;
 
-in vec2 texCoord0;
-in vec4 vertexColor;
-flat in vec2 atlasSize;
-flat in float distanceRange;
+layout(location = 0) in vec2 texCoord0;
+layout(location = 1) in vec4 vertexColor;
+layout(location = 2) flat in vec2 atlasSize;
+layout(location = 3) flat in float distanceRange;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 float median(float red, float green, float blue) {
     return max(min(red, green), min(max(red, green), blue));

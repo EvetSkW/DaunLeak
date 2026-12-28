@@ -7,8 +7,8 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "No Delay",
@@ -30,16 +30,16 @@ public class NoDelay extends Module {
         if (mc.player == null)
             return;
 
-        if (expBottle.getValue() && mc.player.getMainHandStack().getItem() == Items.EXPERIENCE_BOTTLE) {
-            mc.player.getItemCooldownManager().remove(Registries.ITEM.getId(Items.EXPERIENCE_BOTTLE));
+        if (expBottle.getValue() && mc.player.getMainHandItem().getItem() == Items.EXPERIENCE_BOTTLE) {
+            mc.player.getCooldowns().removeCooldown(BuiltInRegistries.ITEM.getKey(Items.EXPERIENCE_BOTTLE));
             resetCooldown();
         }
 
         if (fastPlace.getValue()) {
-            boolean holdingPlaceable = mc.player.getMainHandStack().getItem() instanceof net.minecraft.item.BlockItem
-                    || mc.player.getOffHandStack().getItem() instanceof net.minecraft.item.BlockItem
-                    || mc.player.getMainHandStack().getItem() == Items.END_CRYSTAL
-                    || mc.player.getOffHandStack().getItem() == Items.END_CRYSTAL;
+            boolean holdingPlaceable = mc.player.getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem
+                    || mc.player.getOffhandItem().getItem() instanceof net.minecraft.world.item.BlockItem
+                    || mc.player.getMainHandItem().getItem() == Items.END_CRYSTAL
+                    || mc.player.getOffhandItem().getItem() == Items.END_CRYSTAL;
             if (holdingPlaceable) {
                 resetCooldown();
             }

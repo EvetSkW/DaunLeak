@@ -5,75 +5,74 @@ import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.module.impl.render.NoRender;
 import daunleak.base.utils.render.Render2D;
 import daunleak.base.utils.render.ScreenBlur;
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Hud;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import net.minecraft.client.gui.DrawContext;
-
 import daunleak.base.Client;
-import net.minecraft.client.MinecraftClient;
 
-@Mixin(InGameHud.class)
+@Mixin(Hud.class)
 public abstract class InGameHudMixin  {
 
     @Shadow
-    private void renderPlayerList(DrawContext context, RenderTickCounter tickCounter) {}
+    private void extractTabList(GuiGraphicsExtractor context, DeltaTracker tickCounter) {}
 
     @Unique
     private boolean daunleak$renderingTab = false;
 
-    @Inject(method = "renderPlayerList", at = @At("HEAD"), cancellable = true)
-    private void onRenderPlayerList(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractTabList", at = @At("HEAD"), cancellable = true)
+    private void onRenderPlayerList(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         if (!daunleak$renderingTab) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "render", at = @At("TAIL"))
-    public void onRender(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null) return;
+    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    public void onRender(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
 
         ScreenBlur.frame();
 
-        Screen screen = mc.currentScreen;
+        Screen screen = mc.gui.screen();
 
         if (isLoadingScreen(screen)) return;
 
-        context.createNewRootLayer();
+        context.nextStratum();
         Render2D.beginOverlay();
 
-        context.getMatrices().pushMatrix();
+        context.pose().pushMatrix();
 
-        EventDisplay event = new EventDisplay(context, tickCounter.getTickProgress(false));
+        EventDisplay event = new EventDisplay(context, tickCounter.getGameTimeDeltaPartialTick(false));
 
-        Client.get().componentManager().get(DragComponent.class).post(context.getMatrices());
+        Client.get().componentManager().get(DragComponent.class).post(context.pose());
         Client.get().render2D().flushAll();
 
         event.hook();
 
         Client.get().render2D().flushAll();
 
-        context.getMatrices().popMatrix();
+        context.pose().popMatrix();
         Render2D.endOverlay();
 
         daunleak$renderingTab = true;
-        this.renderPlayerList(context, tickCounter);
+        this.extractTabList(context, tickCounter);
         daunleak$renderingTab = false;
     }
 
     @Inject(
-            method = "renderStatusEffectOverlay(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V",
+            method = "extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void onRenderStatusEffectOverlay(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    private void onRenderStatusEffectOverlay(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
 
         ci.cancel();
     }
@@ -97,32 +96,32 @@ public abstract class InGameHudMixin  {
         return false;
     }
 
-    @Inject(method = "renderNauseaOverlay", at = @At("HEAD"), cancellable = true)
-    private void onRenderNauseaOverlay(DrawContext context, float nauseaStrength, CallbackInfo ci) {
+    @Inject(method = "extractConfusionOverlay", at = @At("HEAD"), cancellable = true)
+    private void onRenderNauseaOverlay(GuiGraphicsExtractor context, float nauseaStrength, CallbackInfo ci) {
         NoRender noRender = NoRender.getInstance();
         if (noRender != null && noRender.isEnabled() && noRender.ignoreZalupa.getValue()) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "renderScoreboardSidebar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V", at = @At("HEAD"), cancellable = true)
-    private void onRenderScoreboard(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractScoreboardSidebar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("HEAD"), cancellable = true)
+    private void onRenderScoreboard(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         NoRender noRender = NoRender.getInstance();
         if (noRender != null && noRender.isEnabled() && noRender.ignoreScoreboard.getValue()) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "renderBossBarHud", at = @At("HEAD"), cancellable = true)
-    private void onRenderBossBar(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractBossOverlay", at = @At("HEAD"), cancellable = true)
+    private void onRenderBossBar(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         NoRender noRender = NoRender.getInstance();
         if (noRender != null && noRender.isEnabled() && noRender.ignoreBossBar.getValue()) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "renderHotbar(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/render/RenderTickCounter;)V", at = @At("HEAD"), cancellable = true)
-    private void onRenderHotbar(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractItemHotbar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("HEAD"), cancellable = true)
+    private void onRenderHotbar(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         daunleak.base.display.InterFace interFace = daunleak.base.display.InterFace.getInstance();
         if (interFace != null && interFace.isEnabled() && interFace.element.getValue("Hotbar")) {
             ci.cancel();
@@ -132,22 +131,22 @@ public abstract class InGameHudMixin  {
     @Unique
     private boolean daunleak$mainHudShifted = false;
 
-    @Inject(method = "renderMainHud", at = @At("HEAD"))
-    private void onRenderMainHudHead(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"))
+    private void onRenderMainHudHead(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         daunleak.base.display.InterFace interFace = daunleak.base.display.InterFace.getInstance();
         if (interFace != null && interFace.isEnabled() && interFace.element.getValue("Hotbar")) {
             float s = 1.0F;
-            context.getMatrices().pushMatrix();
-            context.getMatrices().translate(0.0F, -9.0F * s);
+            context.pose().pushMatrix();
+            context.pose().translate(0.0F, -9.0F * s);
             daunleak$mainHudShifted = true;
         }
     }
 
-    @Inject(method = "renderMainHud", at = @At("TAIL"))
-    private void onRenderMainHudTail(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "extractHotbarAndDecorations", at = @At("TAIL"))
+    private void onRenderMainHudTail(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
         if (daunleak$mainHudShifted) {
             daunleak$mainHudShifted = false;
-            context.getMatrices().popMatrix();
+            context.pose().popMatrix();
         }
     }
 }

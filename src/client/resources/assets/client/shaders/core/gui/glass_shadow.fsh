@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -9,12 +10,12 @@ layout(std140) uniform DynamicTransforms {
 
 uniform sampler2D Sampler0; // LUT кривой затухания тени (Nx1), сэмплим по X в [0,1]
 
-in vec4 vertexColor;
-in vec2 quadCoord;
-in vec4 radiusData;
-in float valueData; // spread тени в пикселях (полуширина ореола за кромкой панели)
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec2 quadCoord;
+layout(location = 2) in vec4 radiusData;
+layout(location = 4) in float valueData; // spread тени в пикселях (полуширина ореола за кромкой панели)
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Скругление углов — та же SDF, что и в rounded_gui/shape_texture_gui (знак радиуса = режим:
 // >=0 дуга окружности, <0 squircle/непрерывная кривизна суперэллипса).

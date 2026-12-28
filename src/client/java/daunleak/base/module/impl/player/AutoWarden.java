@@ -16,32 +16,42 @@ import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.math.StopGPT;
-import net.minecraft.block.*;
-import net.minecraft.block.entity.BarrelBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.ChestBlockEntity;
-import net.minecraft.block.enums.ChestType;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.entity.mob.WardenEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.s2c.play.ChatMessageS2CPacket;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
-import net.minecraft.network.packet.s2c.play.ProfilelessChatMessageS2CPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.*;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.chunk.WorldChunk;
-
+import net.minecraft.world.level.block.*;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.util.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.warden.Warden;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CandleCakeBlock;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
@@ -253,15 +263,15 @@ public class AutoWarden extends Module {
         if (state == null) return false;
         Block b = state.getBlock();
         return b instanceof CandleBlock || b instanceof CandleCakeBlock
-                || b.getTranslationKey().contains("candle") || b.getTranslationKey().contains("свеч");
+                || b.getDescriptionId().contains("candle") || b.getDescriptionId().contains("свеч");
     }
 
     private boolean isStandingOnCandle() {
-        if (mc.player == null || mc.world == null) return false;
-        BlockPos pos = mc.player.getBlockPos();
-        return isCandleBlock(mc.world.getBlockState(pos))
-                || isCandleBlock(mc.world.getBlockState(pos.down()))
-                || isCandleBlock(mc.world.getBlockState(pos.up()));
+        if (mc.player == null || mc.level == null) return false;
+        BlockPos pos = mc.player.blockPosition();
+        return isCandleBlock(mc.level.getBlockState(pos))
+                || isCandleBlock(mc.level.getBlockState(pos.below()))
+                || isCandleBlock(mc.level.getBlockState(pos.above()));
     }
 
     @EventHandler
@@ -297,11 +307,11 @@ public class AutoWarden extends Module {
         if (!isEnabled() || mc.player == null) return;
 
         String text = null;
-        if (event.getPacket() instanceof GameMessageS2CPacket packet) {
+        if (event.getPacket() instanceof ClientboundSystemChatPacket packet) {
             text = packet.content().getString();
-        } else if (event.getPacket() instanceof ProfilelessChatMessageS2CPacket packet) {
+        } else if (event.getPacket() instanceof ClientboundDisguisedChatPacket packet) {
             text = packet.message().getString();
-        } else if (event.getPacket() instanceof ChatMessageS2CPacket packet) {
+        } else if (event.getPacket() instanceof ClientboundPlayerChatPacket packet) {
             text = packet.body().content();
         }
 
@@ -371,11 +381,11 @@ public class AutoWarden extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
             return;
         }
 
-        if (mc.player.isDead() || mc.player.getHealth() <= 0.0f) {
+        if (mc.player.isDeadOrDying() || mc.player.getHealth() <= 0.0f) {
             handleDeath();
             return;
         }
@@ -459,12 +469,12 @@ public class AutoWarden extends Module {
                     double dx = targetPos.getX() + 0.5 - mc.player.getX();
                     double dz = targetPos.getZ() + 0.5 - mc.player.getZ();
                     float targetYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0f;
-                    mc.player.setYaw(targetYaw);
+                    mc.player.setYRot(targetYaw);
 
-                    Vec3d look = Vec3d.fromPolar(0, targetYaw);
-                    mc.player.setVelocity(look.x * 0.28, 0.42, look.z * 0.28);
+                    Vec3 look = Vec3.directionFromRotation(0, targetYaw);
+                    mc.player.setDeltaMovement(look.x * 0.28, 0.42, look.z * 0.28);
                 } else {
-                    mc.player.jump();
+                    mc.player.jumpFromGround();
                 }
 
                 if (stuckCount >= 2) {
@@ -477,10 +487,10 @@ public class AutoWarden extends Module {
             return;
         }
 
-        double speedSq = mc.player.getVelocity().horizontalLengthSquared();
-        if (speedSq < 0.0008 && mc.player.isOnGround()) {
+        double speedSq = mc.player.getDeltaMovement().horizontalDistanceSqr();
+        if (speedSq < 0.0008 && mc.player.onGround()) {
             if (stuckDetectTimer.hasTimePassed(450)) {
-                mc.player.jump();
+                mc.player.jumpFromGround();
                 stuckDetectTimer.reset();
                 stuckCount++;
 
@@ -521,7 +531,7 @@ public class AutoWarden extends Module {
             timedChests.remove(readyTimed);
             targetChest = readyTimed;
             openAttempts = 0;
-            lastApproachDistSq = mc.player.squaredDistanceTo(targetChest.toCenterPos());
+            lastApproachDistSq = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(targetChest.getX() + 0.5, targetChest.getY() + 0.5, targetChest.getZ() + 0.5));
             approachStuckTimer.reset();
 
             if (notifyChat.getValue()) {
@@ -593,8 +603,8 @@ public class AutoWarden extends Module {
     }
 
     private boolean isTeleportBossBarActive() {
-        if (mc.inGameHud == null || mc.inGameHud.getBossBarHud() == null) return false;
-        return mc.inGameHud.getBossBarHud().bossBars.values().stream()
+        if (mc.gui == null || mc.gui.hud.getBossOverlay() == null) return false;
+        return mc.gui.hud.getBossOverlay().events.values().stream()
                 .map(c -> ColorUtil.removeFormatting(c.getName().getString()).toLowerCase())
                 .anyMatch(s -> s.contains("телепортация") || s.contains("teleport"));
     }
@@ -613,7 +623,7 @@ public class AutoWarden extends Module {
             openAttempts = 0;
             isMakingDeviation = false;
             deviationCooldownTimer.reset();
-            lastApproachDistSq = mc.player.squaredDistanceTo(targetChest.toCenterPos());
+            lastApproachDistSq = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(targetChest.getX() + 0.5, targetChest.getY() + 0.5, targetChest.getZ() + 0.5));
             approachStuckTimer.reset();
 
             if (notifyChat.getValue()) {
@@ -639,7 +649,7 @@ public class AutoWarden extends Module {
             return;
         }
 
-        double distSq = mc.player.squaredDistanceTo(targetChest.toCenterPos());
+        double distSq = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(targetChest.getX() + 0.5, targetChest.getY() + 0.5, targetChest.getZ() + 0.5));
 
         if (distSq <= 6.25) {
             isMakingDeviation = false;
@@ -653,7 +663,7 @@ public class AutoWarden extends Module {
         if (randomDeviations.getValue()) {
             if (isMakingDeviation) {
                 if (deviationTimer.hasTimePassed(2200)
-                        || (deviationPos != null && mc.player.squaredDistanceTo(deviationPos.toCenterPos()) <= 4.0)) {
+                        || (deviationPos != null && mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(deviationPos.getX() + 0.5, deviationPos.getY() + 0.5, deviationPos.getZ() + 0.5)) <= 4.0)) {
                     isMakingDeviation = false;
                     deviationCooldownTimer.reset();
                     approachStuckTimer.reset();
@@ -695,7 +705,7 @@ public class AutoWarden extends Module {
         Random random = new Random();
         int dx = (random.nextBoolean() ? 1 : -1) * (3 + random.nextInt(4));
         int dz = (random.nextBoolean() ? 1 : -1) * (3 + random.nextInt(4));
-        return mc.player.getBlockPos().add(dx, 0, dz);
+        return mc.player.blockPosition().offset(dx, 0, dz);
     }
 
     private void handleCheckHologramClose() {
@@ -820,23 +830,23 @@ public class AutoWarden extends Module {
     }
 
     private BlockHitResult getVisibleHitResult(BlockPos chestPos) {
-        if (mc.world == null || mc.player == null || chestPos == null) return null;
-        Vec3d eye = mc.player.getEyePos();
+        if (mc.level == null || mc.player == null || chestPos == null) return null;
+        Vec3 eye = mc.player.getEyePosition();
 
-        Vec3d[] testPoints = new Vec3d[] {
-                chestPos.toCenterPos(),
-                new Vec3d(chestPos.getX() + 0.5, chestPos.getY() + 0.95, chestPos.getZ() + 0.5),
-                new Vec3d(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.05),
-                new Vec3d(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.95),
-                new Vec3d(chestPos.getX() + 0.05, chestPos.getY() + 0.5, chestPos.getZ() + 0.5),
-                new Vec3d(chestPos.getX() + 0.95, chestPos.getY() + 0.5, chestPos.getZ() + 0.5)
+        Vec3[] testPoints = new Vec3[] {
+                new net.minecraft.world.phys.Vec3(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5),
+                new Vec3(chestPos.getX() + 0.5, chestPos.getY() + 0.95, chestPos.getZ() + 0.5),
+                new Vec3(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.05),
+                new Vec3(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.95),
+                new Vec3(chestPos.getX() + 0.05, chestPos.getY() + 0.5, chestPos.getZ() + 0.5),
+                new Vec3(chestPos.getX() + 0.95, chestPos.getY() + 0.5, chestPos.getZ() + 0.5)
         };
 
-        for (Vec3d target : testPoints) {
-            BlockHitResult hit = mc.world.raycast(new RaycastContext(
+        for (Vec3 target : testPoints) {
+            BlockHitResult hit = mc.level.clip(new ClipContext(
                     eye, target,
-                    RaycastContext.ShapeType.OUTLINE,
-                    RaycastContext.FluidHandling.NONE,
+                    ClipContext.Block.OUTLINE,
+                    ClipContext.Fluid.NONE,
                     mc.player
             ));
             if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(chestPos)) {
@@ -854,13 +864,13 @@ public class AutoWarden extends Module {
             return;
         }
 
-        if (mc.currentScreen instanceof GenericContainerScreen) {
+        if (mc.gui.screen() instanceof ContainerScreen) {
             stealTimer.reset();
             state = State.LOOT_CHEST;
             return;
         }
 
-        double distSq = mc.player.squaredDistanceTo(targetChest.toCenterPos());
+        double distSq = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(targetChest.getX() + 0.5, targetChest.getY() + 0.5, targetChest.getZ() + 0.5));
         if (distSq > 20.0) {
             navigateBaritone(targetChest);
             state = State.APPROACH_CHEST;
@@ -878,8 +888,8 @@ public class AutoWarden extends Module {
             openTimer.reset();
             openAttempts++;
 
-            mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
             if (openAttempts > 4) {
                 if (notifyChat.getValue()) {
@@ -894,7 +904,7 @@ public class AutoWarden extends Module {
     }
 
     private void handleLootChest() {
-        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
             if (targetChest != null) {
                 markChestAsLooted(targetChest);
                 targetChest = null;
@@ -908,22 +918,22 @@ public class AutoWarden extends Module {
             return;
         }
 
-        int rows = screen.getScreenHandler().getRows();
+        int rows = screen.getMenu().getRowCount();
         int containerSize = rows * 9;
 
         boolean foundItem = false;
         for (int i = 0; i < containerSize; i++) {
-            Slot slot = screen.getScreenHandler().getSlot(i);
-            if (slot.hasStack() && !slot.getStack().isEmpty()) {
+            Slot slot = screen.getMenu().getSlot(i);
+            if (slot.hasItem() && !slot.getItem().isEmpty()) {
                 foundItem = true;
-                mc.interactionManager.clickSlot(screen.getScreenHandler().syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+                mc.gameMode.handleContainerInput(screen.getMenu().containerId, i, 0, ContainerInput.QUICK_MOVE, mc.player);
                 stealTimer.reset();
                 return;
             }
         }
 
         if (!foundItem) {
-            mc.player.closeHandledScreen();
+            mc.player.closeContainer();
 
             if (targetChest != null) {
                 markChestAsLooted(targetChest);
@@ -958,8 +968,8 @@ public class AutoWarden extends Module {
         if (mc.player == null) return new BlockPos(-2060, -55, -2067);
         BlockPos p1 = new BlockPos(-2060, -55, -2067);
         BlockPos p2 = new BlockPos(-2060, -55, -1940);
-        double d1 = mc.player.squaredDistanceTo(p1.toCenterPos());
-        double d2 = mc.player.squaredDistanceTo(p2.toCenterPos());
+        double d1 = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(p1.getX() + 0.5, p1.getY() + 0.5, p1.getZ() + 0.5));
+        double d2 = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(p2.getX() + 0.5, p2.getY() + 0.5, p2.getZ() + 0.5));
         return d1 <= d2 ? p1 : p2;
     }
 
@@ -970,7 +980,7 @@ public class AutoWarden extends Module {
             return;
         }
 
-        double distSq = mc.player.squaredDistanceTo(safeSpotPos.toCenterPos());
+        double distSq = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(safeSpotPos.getX() + 0.5, safeSpotPos.getY() + 0.5, safeSpotPos.getZ() + 0.5));
         if (distSq <= 4.0 || stateTimer.hasTimePassed(15000)) {
             stopBaritone();
             sendChatMessage("#set allowBreak true");
@@ -1040,7 +1050,7 @@ public class AutoWarden extends Module {
             return;
         }
 
-        if (mc.currentScreen instanceof GenericContainerScreen) {
+        if (mc.gui.screen() instanceof ContainerScreen) {
             depositTimer.reset();
             state = State.DEPOSIT_ITEMS;
             return;
@@ -1050,9 +1060,9 @@ public class AutoWarden extends Module {
             openTimer.reset();
             openAttempts++;
 
-            BlockHitResult hit = new BlockHitResult(currentHomeChest.toCenterPos(), Direction.UP, currentHomeChest, false);
-            mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            BlockHitResult hit = new BlockHitResult(new net.minecraft.world.phys.Vec3(currentHomeChest.getX() + 0.5, currentHomeChest.getY() + 0.5, currentHomeChest.getZ() + 0.5), Direction.UP, currentHomeChest, false);
+            mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
             if (openAttempts > 4) {
                 fullHomeChests.add(currentHomeChest);
@@ -1063,7 +1073,7 @@ public class AutoWarden extends Module {
     }
 
     private void handleDepositItems() {
-        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
             state = State.DEPOSIT_FIND_CHEST;
             return;
         }
@@ -1072,13 +1082,13 @@ public class AutoWarden extends Module {
             return;
         }
 
-        int rows = screen.getScreenHandler().getRows();
+        int rows = screen.getMenu().getRowCount();
         int containerSize = rows * 9;
-        int totalSlots = screen.getScreenHandler().slots.size();
+        int totalSlots = screen.getMenu().slots.size();
 
         boolean containerHasEmptySlot = false;
         for (int i = 0; i < containerSize; i++) {
-            if (!screen.getScreenHandler().getSlot(i).hasStack() || screen.getScreenHandler().getSlot(i).getStack().isEmpty()) {
+            if (!screen.getMenu().getSlot(i).hasItem() || screen.getMenu().getSlot(i).getItem().isEmpty()) {
                 containerHasEmptySlot = true;
                 break;
             }
@@ -1086,9 +1096,9 @@ public class AutoWarden extends Module {
 
         boolean movedAny = false;
         for (int i = containerSize; i < totalSlots; i++) {
-            Slot slot = screen.getScreenHandler().getSlot(i);
-            if (slot.hasStack() && !slot.getStack().isEmpty()) {
-                ItemStack stack = slot.getStack();
+            Slot slot = screen.getMenu().getSlot(i);
+            if (slot.hasItem() && !slot.getItem().isEmpty()) {
+                ItemStack stack = slot.getItem();
                 int invSlotIndex = i - containerSize;
 
                 if (shouldDepositStack(stack, invSlotIndex)) {
@@ -1097,12 +1107,12 @@ public class AutoWarden extends Module {
 
                         }
                         fullHomeChests.add(currentHomeChest);
-                        mc.player.closeHandledScreen();
+                        mc.player.closeContainer();
                         state = State.DEPOSIT_FIND_CHEST;
                         return;
                     }
 
-                    mc.interactionManager.clickSlot(screen.getScreenHandler().syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+                    mc.gameMode.handleContainerInput(screen.getMenu().containerId, i, 0, ContainerInput.QUICK_MOVE, mc.player);
                     depositTimer.reset();
                     movedAny = true;
                     return;
@@ -1111,7 +1121,7 @@ public class AutoWarden extends Module {
         }
 
         if (!movedAny) {
-            mc.player.closeHandledScreen();
+            mc.player.closeContainer();
             if (notifyChat.getValue()) {
 
             }
@@ -1177,30 +1187,30 @@ public class AutoWarden extends Module {
     }
 
     private boolean isWardenTooCloseToPlayer() {
-        if (mc.world == null || mc.player == null) return false;
+        if (mc.level == null || mc.player == null) return false;
         double avoidDist = wardenDistance.getValue().floatValue();
-        Box box = mc.player.getBoundingBox().expand(avoidDist);
-        List<WardenEntity> wardens = mc.world.getEntitiesByClass(WardenEntity.class, box, Entity::isAlive);
+        AABB box = mc.player.getBoundingBox().inflate(avoidDist);
+        List<Warden> wardens = mc.level.getEntitiesOfClass(Warden.class, box, Entity::isAlive);
         return !wardens.isEmpty();
     }
 
     private boolean isWardenNearPos(BlockPos pos, double radius) {
-        if (mc.world == null || pos == null) return false;
-        Box box = new Box(pos).expand(radius);
-        List<WardenEntity> wardens = mc.world.getEntitiesByClass(WardenEntity.class, box, Entity::isAlive);
+        if (mc.level == null || pos == null) return false;
+        AABB box = new AABB(pos).inflate(radius);
+        List<Warden> wardens = mc.level.getEntitiesOfClass(Warden.class, box, Entity::isAlive);
         return !wardens.isEmpty();
     }
 
     private BlockPos findRetreatPosFromWardens(double distance) {
-        if (mc.world == null || mc.player == null) return null;
+        if (mc.level == null || mc.player == null) return null;
         double avoidDist = wardenDistance.getValue().floatValue();
-        Box box = mc.player.getBoundingBox().expand(avoidDist + 5.0);
-        List<WardenEntity> wardens = mc.world.getEntitiesByClass(WardenEntity.class, box, Entity::isAlive);
+        AABB box = mc.player.getBoundingBox().inflate(avoidDist + 5.0);
+        List<Warden> wardens = mc.level.getEntitiesOfClass(Warden.class, box, Entity::isAlive);
 
         if (wardens.isEmpty()) return null;
 
         double avgX = 0, avgZ = 0;
-        for (WardenEntity w : wardens) {
+        for (Warden w : wardens) {
             avgX += w.getX();
             avgZ += w.getZ();
         }
@@ -1224,7 +1234,7 @@ public class AutoWarden extends Module {
     }
 
     private BlockPos findBestChest() {
-        if (mc.player == null || mc.world == null) return null;
+        if (mc.player == null || mc.level == null) return null;
 
         Set<BlockPos> candidateChests = new HashSet<>();
 
@@ -1236,15 +1246,15 @@ public class AutoWarden extends Module {
             }
         }
 
-        ChunkPos playerChunkPos = mc.player.getChunkPos();
-        int viewDist = Math.min(5, mc.options.getViewDistance().getValue());
-        for (int cx = playerChunkPos.x - viewDist; cx <= playerChunkPos.x + viewDist; cx++) {
-            for (int cz = playerChunkPos.z - viewDist; cz <= playerChunkPos.z + viewDist; cz++) {
-                WorldChunk chunk = mc.world.getChunk(cx, cz);
+        ChunkPos playerChunkPos = mc.player.chunkPosition();
+        int viewDist = Math.min(5, mc.options.renderDistance().get());
+        for (int cx = playerChunkPos.x() - viewDist; cx <= playerChunkPos.x() + viewDist; cx++) {
+            for (int cz = playerChunkPos.z() - viewDist; cz <= playerChunkPos.z() + viewDist; cz++) {
+                LevelChunk chunk = mc.level.getChunk(cx, cz);
                 if (chunk == null) continue;
                 for (BlockEntity be : chunk.getBlockEntities().values()) {
                     if (be instanceof ChestBlockEntity || be instanceof BarrelBlockEntity) {
-                        BlockPos pos = be.getPos();
+                        BlockPos pos = be.getBlockPos();
                         if (isChestBlock(pos)) {
                             candidateChests.add(pos);
                         }
@@ -1253,13 +1263,13 @@ public class AutoWarden extends Module {
             }
         }
 
-        BlockPos playerPos = mc.player.getBlockPos();
+        BlockPos playerPos = mc.player.blockPosition();
         int radius = 48;
         int vertical = 20;
         for (int x = -radius; x <= radius; x += 2) {
             for (int z = -radius; z <= radius; z += 2) {
                 for (int y = -vertical; y <= vertical; y += 2) {
-                    BlockPos pos = playerPos.add(x, y, z);
+                    BlockPos pos = playerPos.offset(x, y, z);
                     if (isChestBlock(pos)) {
                         candidateChests.add(pos);
                     }
@@ -1280,7 +1290,7 @@ public class AutoWarden extends Module {
                 continue;
             }
 
-            double dist = mc.player.squaredDistanceTo(pos.toCenterPos());
+            double dist = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
             if (dist < bestDist) {
                 bestDist = dist;
                 best = pos;
@@ -1291,16 +1301,16 @@ public class AutoWarden extends Module {
     }
 
     private long getChestHologramSeconds(BlockPos pos) {
-        if (mc.world == null || pos == null) return -1;
+        if (mc.level == null || pos == null) return -1;
 
-        Box searchBox = new Box(pos).expand(1.2, 3.5, 1.2);
-        List<Entity> entities = mc.world.getOtherEntities(null, searchBox);
+        AABB searchBox = new AABB(pos).inflate(1.2, 3.5, 1.2);
+        List<Entity> entities = mc.level.getEntities(null, searchBox);
 
         for (Entity entity : entities) {
             String rawName = null;
-            if (entity instanceof ArmorStandEntity stand && stand.hasCustomName() && stand.getCustomName() != null) {
+            if (entity instanceof ArmorStand stand && stand.hasCustomName() && stand.getCustomName() != null) {
                 rawName = stand.getCustomName().getString();
-            } else if (entity instanceof DisplayEntity.TextDisplayEntity textDisplay && textDisplay.getText() != null) {
+            } else if (entity instanceof Display.TextDisplay textDisplay && textDisplay.getText() != null) {
                 rawName = textDisplay.getText().getString();
             } else if (entity.hasCustomName() && entity.getCustomName() != null) {
                 rawName = entity.getCustomName().getString();
@@ -1346,20 +1356,20 @@ public class AutoWarden extends Module {
     }
 
     private BlockPos findHomeChestWithin3Blocks() {
-        if (mc.player == null || mc.world == null) return null;
+        if (mc.player == null || mc.level == null) return null;
 
-        BlockPos playerPos = mc.player.getBlockPos();
+        BlockPos playerPos = mc.player.blockPosition();
         BlockPos bestChest = null;
         double bestDist = Double.MAX_VALUE;
 
         for (int x = -3; x <= 3; x++) {
             for (int y = -3; y <= 3; y++) {
                 for (int z = -3; z <= 3; z++) {
-                    BlockPos pos = playerPos.add(x, y, z);
+                    BlockPos pos = playerPos.offset(x, y, z);
                     if (!isChestBlock(pos)) continue;
                     if (fullHomeChests.contains(pos)) continue;
 
-                    double dist = mc.player.squaredDistanceTo(pos.toCenterPos());
+                    double dist = mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
                     if (dist < bestDist) {
                         bestDist = dist;
                         bestChest = pos;
@@ -1374,13 +1384,13 @@ public class AutoWarden extends Module {
     private boolean hasItemsToDeposit() {
         if (mc.player == null) return false;
         for (int i = 9; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (!stack.isEmpty()) {
                 return true;
             }
         }
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (!stack.isEmpty() && isValuableLootItem(stack)) {
                 return true;
             }
@@ -1396,7 +1406,7 @@ public class AutoWarden extends Module {
         }
 
         Item item = stack.getItem();
-        String path = Registries.ITEM.getId(item).getPath().toLowerCase();
+        String path = BuiltInRegistries.ITEM.getKey(item).getPath().toLowerCase();
         if (path.contains("sword") || path.contains("pickaxe") || path.contains("axe")
                 || path.contains("shovel") || path.contains("bow") || path.contains("crossbow")
                 || path.contains("mace") || path.contains("trident") || path.contains("helmet")
@@ -1411,7 +1421,7 @@ public class AutoWarden extends Module {
 
     private boolean isValuableLootItem(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        String name = stack.getName().getString();
+        String name = stack.getHoverName().getString();
         if (name.contains("★")) return true;
 
         Item item = stack.getItem();
@@ -1423,13 +1433,13 @@ public class AutoWarden extends Module {
                 || item == Items.SPLASH_POTION || item == Items.VILLAGER_SPAWN_EGG || item == Items.ZOMBIE_VILLAGER_SPAWN_EGG;
     }
 
-    private boolean canMergeStackInContainer(GenericContainerScreen screen, ItemStack stack, int containerSize) {
+    private boolean canMergeStackInContainer(ContainerScreen screen, ItemStack stack, int containerSize) {
         for (int i = 0; i < containerSize; i++) {
-            Slot slot = screen.getScreenHandler().getSlot(i);
-            if (slot.hasStack()) {
-                ItemStack containerStack = slot.getStack();
-                if (ItemStack.areItemsAndComponentsEqual(containerStack, stack)
-                        && containerStack.getCount() < containerStack.getMaxCount()) {
+            Slot slot = screen.getMenu().getSlot(i);
+            if (slot.hasItem()) {
+                ItemStack containerStack = slot.getItem();
+                if (ItemStack.isSameItemSameComponents(containerStack, stack)
+                        && containerStack.getCount() < containerStack.getMaxStackSize()) {
                     return true;
                 }
             }
@@ -1441,8 +1451,8 @@ public class AutoWarden extends Module {
         if (ServerUtil.isPvp()) {
             return true;
         }
-        if (mc.inGameHud != null && mc.inGameHud.getBossBarHud() != null) {
-            return mc.inGameHud.getBossBarHud().bossBars.values().stream()
+        if (mc.gui != null && mc.gui.hud.getBossOverlay() != null) {
+            return mc.gui.hud.getBossOverlay().events.values().stream()
                     .map(c -> c.getName().getString().toLowerCase())
                     .anyMatch(s -> s.contains("pvp") || s.contains("пвп") || s.contains("бой") || s.contains("combat"));
         }
@@ -1450,22 +1460,22 @@ public class AutoWarden extends Module {
     }
 
     private boolean isChestBlock(BlockPos pos) {
-        if (mc.world == null || pos == null) return false;
-        BlockState state = mc.world.getBlockState(pos);
-        return state.isOf(Blocks.CHEST) || state.isOf(Blocks.TRAPPED_CHEST) || state.isOf(Blocks.BARREL);
+        if (mc.level == null || pos == null) return false;
+        BlockState state = mc.level.getBlockState(pos);
+        return state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST) || state.is(Blocks.BARREL);
     }
 
     private void markChestAsLooted(BlockPos pos) {
         lootedChests.add(pos);
-        if (mc.world == null) return;
+        if (mc.level == null) return;
 
-        BlockState state = mc.world.getBlockState(pos);
+        BlockState state = mc.level.getBlockState(pos);
         if (state.getBlock() instanceof ChestBlock) {
-            ChestType type = state.get(ChestBlock.CHEST_TYPE);
+            ChestType type = state.getValue(ChestBlock.TYPE);
             if (type != ChestType.SINGLE) {
-                Direction facing = state.get(ChestBlock.FACING);
-                Direction otherDir = type == ChestType.LEFT ? facing.rotateYClockwise() : facing.rotateYCounterclockwise();
-                lootedChests.add(pos.offset(otherDir));
+                Direction facing = state.getValue(ChestBlock.FACING);
+                Direction otherDir = type == ChestType.LEFT ? facing.getClockWise() : facing.getCounterClockWise();
+                lootedChests.add(pos.relative(otherDir));
             }
         }
     }
@@ -1485,18 +1495,18 @@ public class AutoWarden extends Module {
     }
 
     private void sendCommand(String cmd) {
-        if (mc.player != null && mc.player.networkHandler != null) {
+        if (mc.player != null && mc.player.connection != null) {
             String clean = cmd.trim();
             if (clean.startsWith("/")) {
                 clean = clean.substring(1);
             }
-            mc.player.networkHandler.sendChatCommand(clean);
+            mc.player.connection.sendCommand(clean);
         }
     }
 
     private void sendChatMessage(String msg) {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendChatMessage(msg);
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.sendChat(msg);
         }
     }
 }

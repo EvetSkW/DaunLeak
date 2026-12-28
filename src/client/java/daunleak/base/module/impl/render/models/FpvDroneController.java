@@ -1,9 +1,14 @@
 package daunleak.base.module.impl.render.models;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.AttackEvent;
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.manager.event_impl.EventRender3D;
@@ -12,24 +17,28 @@ import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.module.impl.render.Cosmetics;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.SoundUtil;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.particle.BlockStateParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.LightType;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.Lightmap;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import javax.sound.sampled.Clip;
@@ -39,7 +48,7 @@ import java.util.Random;
 
 public class FpvDroneController {
 
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
     private static final Random random = new Random();
 
     public enum DroneState {
@@ -52,8 +61,8 @@ public class FpvDroneController {
 
     private DroneState state = DroneState.SHOULDER;
 
-    private Vec3d currentPos = null;
-    private Vec3d prevPos = null;
+    private Vec3 currentPos = null;
+    private Vec3 prevPos = null;
     private float droneYaw = 0.0f;
     private float dronePitch = 0.0f;
     private float droneRoll = 0.0f;
@@ -68,20 +77,20 @@ public class FpvDroneController {
     private final List<DroneDebris> debrisList = new ArrayList<>();
     private final FpvDroneModel model = new FpvDroneModel();
 
-    private static final RenderPipeline DEBRIS_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "drone_debris"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline DEBRIS_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "drone_debris"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer DEBRIS_LAYER = RenderLayer.of(
+    private static final RenderType DEBRIS_LAYER = RenderType.create(
             "drone_debris",
-            RenderSetup.builder(DEBRIS_PIPELINE).translucent().expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(DEBRIS_PIPELINE).sortOnUpload().createRenderSetup()
     );
 
     private void playFlightSound() {
@@ -122,9 +131,9 @@ public class FpvDroneController {
     }
 
     public void onPacket(EventPacket event) {
-        if (event.getPacket() instanceof EntityStatusS2CPacket packet && packet.getStatus() == 3) {
-            if (mc.world != null) {
-                Entity entity = packet.getEntity(mc.world);
+        if (event.getPacket() instanceof ClientboundEntityEventPacket packet && packet.getEventId() == 3) {
+            if (mc.level != null) {
+                Entity entity = packet.getEntity(mc.level);
                 if (entity != null && entity == targetEntity) {
                     if (state == DroneState.ATTACKING || state == DroneState.ON_HEAD) {
                         triggerExplosion();
@@ -135,7 +144,7 @@ public class FpvDroneController {
     }
 
     public void onUpdate(EventUpdate event, Cosmetics cosmetics) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             reset();
             return;
         }
@@ -149,7 +158,7 @@ public class FpvDroneController {
             this.targetEntity = auraTarget;
             this.lastTargetSeenTime = now;
             this.lastHitTime = now;
-        } else if (mc.options.attackKey.isPressed() && mc.targetedEntity instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && living != mc.player) {
+        } else if (mc.options.keyAttack.isDown() && mc.crosshairPickEntity instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && living != mc.player) {
             activeTarget = living;
             this.targetEntity = living;
             this.lastTargetSeenTime = now;
@@ -181,7 +190,7 @@ public class FpvDroneController {
 
         if (state == DroneState.RETURNING) {
             stopFlightSound();
-            Vec3d shoulderPos = getShoulderWorldPos(mc.player, cosmetics);
+            Vec3 shoulderPos = getShoulderWorldPos(mc.player, cosmetics);
             if (currentPos == null) {
                 state = DroneState.SHOULDER;
                 prevPos = null;
@@ -199,24 +208,24 @@ public class FpvDroneController {
                 return;
             }
 
-            Vec3d diff = shoulderPos.subtract(currentPos);
+            Vec3 diff = shoulderPos.subtract(currentPos);
             float targetYawGoal = (float) Math.toDegrees(Math.atan2(-diff.x, diff.z));
-            float targetPitchGoal = MathHelper.clamp((float) (-diff.y * 25.0), -25.0f, 25.0f);
-            float targetRollGoal = (float) Math.sin(mc.player.age * 0.3f) * 6.0f;
+            float targetPitchGoal = Mth.clamp((float) (-diff.y * 25.0), -25.0f, 25.0f);
+            float targetRollGoal = (float) Math.sin(mc.player.tickCount * 0.3f) * 6.0f;
             float moveSpeed = 0.32f;
 
             prevPos = currentPos;
             currentPos = currentPos.lerp(shoulderPos, moveSpeed);
 
-            droneYaw = MathHelper.lerpAngleDegrees(moveSpeed, droneYaw, targetYawGoal);
-            dronePitch = MathHelper.lerp(moveSpeed, dronePitch, targetPitchGoal);
-            droneRoll = MathHelper.lerp(moveSpeed, droneRoll, targetRollGoal);
+            droneYaw = Mth.rotLerp(moveSpeed, droneYaw, targetYawGoal);
+            dronePitch = Mth.lerp(moveSpeed, dronePitch, targetPitchGoal);
+            droneRoll = Mth.lerp(moveSpeed, droneRoll, targetRollGoal);
             return;
         }
 
         if (state == DroneState.ATTACKING || state == DroneState.ON_HEAD) {
 
-            if (targetEntity != null && (targetEntity.isDead() || targetEntity.getHealth() <= 0.0f)) {
+            if (targetEntity != null && (targetEntity.isDeadOrDying() || targetEntity.getHealth() <= 0.0f)) {
                 triggerExplosion();
                 return;
             }
@@ -236,7 +245,7 @@ public class FpvDroneController {
 
         if (kamikazeEnabled && activeTarget != null && (activeTarget.getHealth() + activeTarget.getAbsorptionAmount()) <= triggerHp) {
 
-            Vec3d targetHead = new Vec3d(activeTarget.getX(), activeTarget.getY() + activeTarget.getHeight() + 0.20, activeTarget.getZ());
+            Vec3 targetHead = new Vec3(activeTarget.getX(), activeTarget.getY() + activeTarget.getBbHeight() + 0.20, activeTarget.getZ());
 
             boolean justStarted = (currentPos == null || state == DroneState.SHOULDER);
             if (justStarted) {
@@ -259,25 +268,25 @@ public class FpvDroneController {
 
             if (distToHead < 0.65) {
                 state = DroneState.ON_HEAD;
-                targetYawGoal = activeTarget.getBodyYaw();
-                targetPitchGoal = (float) Math.sin(mc.player.age * 0.15f) * 3.0f;
-                targetRollGoal = (float) Math.cos(mc.player.age * 0.15f) * 3.0f;
+                targetYawGoal = activeTarget.getVisualRotationYInDegrees();
+                targetPitchGoal = (float) Math.sin(mc.player.tickCount * 0.15f) * 3.0f;
+                targetRollGoal = (float) Math.cos(mc.player.tickCount * 0.15f) * 3.0f;
                 moveSpeed = 0.45f;
             } else {
                 state = DroneState.ATTACKING;
-                Vec3d diff = targetHead.subtract(currentPos);
+                Vec3 diff = targetHead.subtract(currentPos);
                 targetYawGoal = (float) Math.toDegrees(Math.atan2(-diff.x, diff.z));
-                targetPitchGoal = MathHelper.clamp((float) (-diff.y * 30.0), -25.0f, 25.0f);
-                targetRollGoal = (float) Math.sin(mc.player.age * 0.4f) * 10.0f;
+                targetPitchGoal = Mth.clamp((float) (-diff.y * 30.0), -25.0f, 25.0f);
+                targetRollGoal = (float) Math.sin(mc.player.tickCount * 0.4f) * 10.0f;
                 moveSpeed = 0.28f;
             }
 
             prevPos = currentPos;
             currentPos = currentPos.lerp(targetHead, moveSpeed);
 
-            droneYaw = MathHelper.lerpAngleDegrees(moveSpeed, droneYaw, targetYawGoal);
-            dronePitch = MathHelper.lerp(moveSpeed, dronePitch, targetPitchGoal);
-            droneRoll = MathHelper.lerp(moveSpeed, droneRoll, targetRollGoal);
+            droneYaw = Mth.rotLerp(moveSpeed, droneYaw, targetYawGoal);
+            dronePitch = Mth.lerp(moveSpeed, dronePitch, targetPitchGoal);
+            droneRoll = Mth.lerp(moveSpeed, droneRoll, targetRollGoal);
         } else {
 
             stopFlightSound();
@@ -289,13 +298,13 @@ public class FpvDroneController {
         }
     }
 
-    private Vec3d getShoulderWorldPos(LivingEntity player, Cosmetics cosmetics) {
-        float bodyYawRad = (float) Math.toRadians(player.getBodyYaw());
-        Vec3d right = new Vec3d(-Math.cos(bodyYawRad) * 0.55, 0.0, -Math.sin(bodyYawRad) * 0.55);
-        Vec3d behind = new Vec3d(-Math.sin(bodyYawRad) * 0.25, 0.0, Math.cos(bodyYawRad) * 0.25);
-        Vec3d playerPos = new Vec3d(player.getX(), player.getY(), player.getZ());
+    private Vec3 getShoulderWorldPos(LivingEntity player, Cosmetics cosmetics) {
+        float bodyYawRad = (float) Math.toRadians(player.getVisualRotationYInDegrees());
+        Vec3 right = new Vec3(-Math.cos(bodyYawRad) * 0.55, 0.0, -Math.sin(bodyYawRad) * 0.55);
+        Vec3 behind = new Vec3(-Math.sin(bodyYawRad) * 0.25, 0.0, Math.cos(bodyYawRad) * 0.25);
+        Vec3 playerPos = new Vec3(player.getX(), player.getY(), player.getZ());
         float heightOffset = cosmetics != null ? cosmetics.fpvDroneHeight.getValue() : 0.0f;
-        return playerPos.add(0, player.getHeight() * 0.85 + 0.15 + heightOffset, 0).add(right).add(behind);
+        return playerPos.add(0, player.getBbHeight() * 0.85 + 0.15 + heightOffset, 0).add(right).add(behind);
     }
 
     private void triggerExplosion() {
@@ -307,17 +316,17 @@ public class FpvDroneController {
 
         stopFlightSound();
 
-        Vec3d blastPos = currentPos != null ? currentPos : (targetEntity != null ? targetEntity.getEyePos() : mc.player.getEyePos());
+        Vec3 blastPos = currentPos != null ? currentPos : (targetEntity != null ? targetEntity.getEyePosition() : mc.player.getEyePosition());
 
-        BlockPos basePos = BlockPos.ofFloored(blastPos);
+        BlockPos basePos = BlockPos.containing(blastPos);
         BlockPos groundPos = basePos;
-        BlockState groundState = Blocks.DIRT.getDefaultState();
+        BlockState groundState = Blocks.DIRT.defaultBlockState();
         int groundColor = 0xFF5C4033;
 
-        if (mc.world != null) {
+        if (mc.level != null) {
             for (int dy = 0; dy <= 5; dy++) {
-                BlockPos check = basePos.down(dy);
-                BlockState stateAt = mc.world.getBlockState(check);
+                BlockPos check = basePos.below(dy);
+                BlockState stateAt = mc.level.getBlockState(check);
                 if (!stateAt.isAir()) {
                     groundPos = check;
                     groundState = stateAt;
@@ -326,26 +335,26 @@ public class FpvDroneController {
             }
 
             try {
-                net.minecraft.block.MapColor mapColor = groundState.getMapColor(mc.world, groundPos);
-                if (mapColor != null && mapColor.color != 0) {
-                    groundColor = 0xFF000000 | mapColor.color;
+                net.minecraft.world.level.material.MapColor mapColor = groundState.getMapColor(mc.level, groundPos);
+                if (mapColor != null && mapColor.col != 0) {
+                    groundColor = 0xFF000000 | mapColor.col;
                 }
             } catch (Exception ignored) {}
         }
 
-        if (mc.world != null) {
+        if (mc.level != null) {
             for (int i = 0; i < 15; i++) {
                 double ox = (random.nextDouble() - 0.5) * 1.2;
                 double oy = (random.nextDouble() - 0.5) * 1.2;
                 double oz = (random.nextDouble() - 0.5) * 1.2;
-                mc.particleManager.addParticle(ParticleTypes.EXPLOSION, blastPos.x + ox, blastPos.y + oy, blastPos.z + oz, 0, 0, 0);
+                mc.particleEngine.createParticle(ParticleTypes.EXPLOSION, blastPos.x + ox, blastPos.y + oy, blastPos.z + oz, 0, 0, 0);
             }
             for (int i = 0; i < 25; i++) {
                 double vx = (random.nextDouble() - 0.5) * 0.45;
                 double vy = random.nextDouble() * 0.35 + 0.1;
                 double vz = (random.nextDouble() - 0.5) * 0.45;
-                mc.particleManager.addParticle(ParticleTypes.FLAME, blastPos.x, blastPos.y, blastPos.z, vx, vy, vz);
-                mc.particleManager.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, blastPos.x, blastPos.y, blastPos.z, vx * 0.5, vy * 0.5, vz * 0.5);
+                mc.particleEngine.createParticle(ParticleTypes.FLAME, blastPos.x, blastPos.y, blastPos.z, vx, vy, vz);
+                mc.particleEngine.createParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, blastPos.x, blastPos.y, blastPos.z, vx * 0.5, vy * 0.5, vz * 0.5);
             }
 
             for (int i = 0; i < 60; i++) {
@@ -354,8 +363,8 @@ public class FpvDroneController {
                 double vx = ox * 0.35 + (random.nextDouble() - 0.5) * 0.25;
                 double vy = random.nextDouble() * 0.45 + 0.20;
                 double vz = oz * 0.35 + (random.nextDouble() - 0.5) * 0.25;
-                mc.particleManager.addParticle(
-                        new BlockStateParticleEffect(ParticleTypes.BLOCK, groundState),
+                mc.particleEngine.createParticle(
+                        new BlockParticleOption(ParticleTypes.BLOCK, groundState),
                         groundPos.getX() + 0.5 + ox * 0.5,
                         groundPos.getY() + 1.0,
                         groundPos.getZ() + 0.5 + oz * 0.5,
@@ -366,7 +375,7 @@ public class FpvDroneController {
 
         SoundUtil.playSound_wav("bax-fpu", 1.0f);
         if (mc.player != null) {
-            mc.player.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE.value(), 1.0f, 1.0f);
+            mc.player.playSound(SoundEvents.GENERIC_EXPLODE.value(), 1.0f, 1.0f);
         }
 
         debrisList.clear();
@@ -381,10 +390,10 @@ public class FpvDroneController {
             double vz = (random.nextDouble() - 0.5) * 0.55;
             float size = 0.08f + random.nextFloat() * 0.10f;
             int color = droneDebrisColors[random.nextInt(droneDebrisColors.length)];
-            debrisList.add(new DroneDebris(blastPos, new Vec3d(vx, vy, vz), size, color));
+            debrisList.add(new DroneDebris(blastPos, new Vec3(vx, vy, vz), size, color));
         }
 
-        Vec3d groundCenter = new Vec3d(groundPos.getX() + 0.5, groundPos.getY() + 1.05, groundPos.getZ() + 0.5);
+        Vec3 groundCenter = new Vec3(groundPos.getX() + 0.5, groundPos.getY() + 1.05, groundPos.getZ() + 0.5);
         for (int i = 0; i < 30; i++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
             double speed = 0.20 + random.nextDouble() * 0.40;
@@ -401,7 +410,7 @@ public class FpvDroneController {
             float blockSize = 0.10f + random.nextFloat() * 0.16f;
             debrisList.add(new DroneDebris(
                     groundCenter.add((random.nextDouble() - 0.5) * 0.6, 0, (random.nextDouble() - 0.5) * 0.6),
-                    new Vec3d(vx, vy, vz),
+                    new Vec3(vx, vy, vz),
                     blockSize,
                     varColor
             ));
@@ -411,7 +420,7 @@ public class FpvDroneController {
     private void updateDebris() {
         for (DroneDebris debris : debrisList) {
             debris.pos = debris.pos.add(debris.velocity);
-            debris.velocity = new Vec3d(
+            debris.velocity = new Vec3(
                     debris.velocity.x * 0.94,
                     debris.velocity.y - 0.020,
                     debris.velocity.z * 0.94
@@ -423,7 +432,7 @@ public class FpvDroneController {
     }
 
     public void onRender3D(EventRender3D event, Cosmetics cosmetics) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (!cosmetics.isEnabled() || !cosmetics.isCosmeticActive("fpv-drun")) return;
 
         if (state == DroneState.SHOULDER) {
@@ -431,9 +440,9 @@ public class FpvDroneController {
         }
 
         float tickDelta = event.getTickDelta();
-        Camera camera = event.getCamera() != null ? event.getCamera() : mc.gameRenderer.getCamera();
-        Vec3d camPos = camera.getCameraPos();
-        MatrixStack ms = event.getMatrixStack();
+        Camera camera = event.getCamera() != null ? event.getCamera() : mc.gameRenderer.mainCamera();
+        Vec3 camPos = camera.position();
+        PoseStack ms = event.getMatrixStack();
 
         if (state == DroneState.EXPLODING) {
             renderDebris(ms, camPos);
@@ -442,64 +451,64 @@ public class FpvDroneController {
 
         if (currentPos == null) return;
 
-        Vec3d interpPos = prevPos != null ? prevPos.lerp(currentPos, tickDelta) : currentPos;
+        Vec3 interpPos = prevPos != null ? prevPos.lerp(currentPos, tickDelta) : currentPos;
 
-        ms.push();
+        ms.pushPose();
         ms.translate(interpPos.x - camPos.x, interpPos.y - camPos.y, interpPos.z - camPos.z);
 
-        ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - droneYaw));
-        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-dronePitch));
-        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-droneRoll));
+        ms.rotate(Axis.YP.rotationDegrees(180.0f - droneYaw));
+        ms.rotate(Axis.XP.rotationDegrees(-dronePitch));
+        ms.rotate(Axis.ZP.rotationDegrees(-droneRoll));
 
         float scale = 0.45f * cosmetics.fpvDroneSize.getValue();
         ms.scale(-scale, -scale, scale);
 
-        float age = mc.player.age + tickDelta;
+        float age = mc.player.tickCount + tickDelta;
         float propSpin = age * 3.5f;
         model.setAngles(propSpin);
 
-        BlockPos lightPos = BlockPos.ofFloored(interpPos);
-        int light = LightmapTextureManager.pack(
-                mc.world.getLightLevel(LightType.BLOCK, lightPos),
-                mc.world.getLightLevel(LightType.SKY, lightPos)
+        BlockPos lightPos = BlockPos.containing(interpPos);
+        int light = net.minecraft.util.LightCoordsUtil.pack(
+                mc.level.getBrightness(LightLayer.BLOCK, lightPos),
+                mc.level.getBrightness(LightLayer.SKY, lightPos)
         );
 
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
-        model.render(ms, immediate.getBuffer(Cosmetics.getLayer(FpvDroneModel.TEXTURE)), light, OverlayTexture.DEFAULT_UV);
-        immediate.draw();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.current();
+        model.render(ms, immediate.getBuffer(Cosmetics.getLayer(FpvDroneModel.TEXTURE)), light, OverlayTexture.NO_OVERLAY);
+        immediate.endBatch();
 
-        ms.pop();
+        ms.popPose();
     }
 
-    private void renderDebris(MatrixStack ms, Vec3d camPos) {
+    private void renderDebris(PoseStack ms, Vec3 camPos) {
         long elapsed = System.currentTimeMillis() - explosionStartTime;
-        float progress = MathHelper.clamp(elapsed / 1200.0f, 0.0f, 1.0f);
+        float progress = Mth.clamp(elapsed / 1200.0f, 0.0f, 1.0f);
         float alpha = 1.0f - progress;
         int alphaInt = (int) (alpha * 255);
         if (alphaInt <= 0) return;
 
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.current();
         VertexConsumer buffer = immediate.getBuffer(DEBRIS_LAYER);
 
         for (DroneDebris debris : debrisList) {
-            ms.push();
+            ms.pushPose();
             ms.translate(debris.pos.x - camPos.x, debris.pos.y - camPos.y, debris.pos.z - camPos.z);
-            ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(debris.yaw));
-            ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(debris.pitch));
-            ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(debris.roll));
+            ms.rotate(Axis.YP.rotationDegrees(debris.yaw));
+            ms.rotate(Axis.XP.rotationDegrees(debris.pitch));
+            ms.rotate(Axis.ZP.rotationDegrees(debris.roll));
 
             float s = debris.size * (1.0f - progress * 0.4f);
             int color = ColorUtil.replAlpha(debris.color, alphaInt);
 
             drawDebrisCube(buffer, ms, s, color);
-            ms.pop();
+            ms.popPose();
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
-    private void drawDebrisCube(VertexConsumer buffer, MatrixStack ms, float s, int color) {
-        Matrix4f matrix = ms.peek().getPositionMatrix();
+    private void drawDebrisCube(VertexConsumer buffer, PoseStack ms, float s, int color) {
+        Matrix4f matrix = ms.last().pose();
         float h = s * 0.5f;
 
         int r = (color >> 16) & 0xFF;
@@ -507,35 +516,35 @@ public class FpvDroneController {
         int b = color & 0xFF;
         int a = (color >> 24) & 0xFF;
 
-        buffer.vertex(matrix, -h, -h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, -h, h).color(r, g, b, a);
-        buffer.vertex(matrix, h, -h, h).color(r, g, b, a);
-        buffer.vertex(matrix, h, -h, -h).color(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, -h).setColor(r, g, b, a);
 
-        buffer.vertex(matrix, -h, h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, h, h).color(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, h).setColor(r, g, b, a);
 
-        buffer.vertex(matrix, -h, -h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, -h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, h, -h).color(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, -h).setColor(r, g, b, a);
 
-        buffer.vertex(matrix, -h, -h, h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, h, h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, h).color(r, g, b, a);
-        buffer.vertex(matrix, h, -h, h).color(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, h).setColor(r, g, b, a);
 
-        buffer.vertex(matrix, -h, -h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, -h, h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, h, h).color(r, g, b, a);
-        buffer.vertex(matrix, -h, h, -h).color(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, -h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, -h, h, -h).setColor(r, g, b, a);
 
-        buffer.vertex(matrix, h, -h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, -h).color(r, g, b, a);
-        buffer.vertex(matrix, h, h, h).color(r, g, b, a);
-        buffer.vertex(matrix, h, -h, h).color(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, -h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, h, h).setColor(r, g, b, a);
+        buffer.addVertex(matrix, h, -h, h).setColor(r, g, b, a);
     }
 
     public DroneState getState() {
@@ -543,14 +552,14 @@ public class FpvDroneController {
     }
 
     private static class DroneDebris {
-        public Vec3d pos;
-        public Vec3d velocity;
+        public Vec3 pos;
+        public Vec3 velocity;
         public float size;
         public int color;
         public float yaw, pitch, roll;
         public float rotSpeedYaw, rotSpeedPitch, rotSpeedRoll;
 
-        public DroneDebris(Vec3d pos, Vec3d velocity, float size, int color) {
+        public DroneDebris(Vec3 pos, Vec3 velocity, float size, int color) {
             this.pos = pos;
             this.velocity = velocity;
             this.size = size;

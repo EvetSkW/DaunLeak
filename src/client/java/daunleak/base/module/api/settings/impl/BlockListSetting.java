@@ -1,8 +1,5 @@
 package daunleak.base.module.api.settings.impl;
 
-import net.minecraft.block.Block;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.settings.Setting;
 
@@ -11,6 +8,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
 
 public class BlockListSetting extends Setting<List<String>> {
 
@@ -55,7 +55,7 @@ public class BlockListSetting extends Setting<List<String>> {
         for (String id : getValue()) {
             Identifier ident = Identifier.tryParse(id);
             if (ident != null) {
-                Registries.BLOCK.getOptionalValue(ident).ifPresent(blocks::add);
+                BuiltInRegistries.BLOCK.getOptional(ident).ifPresent(blocks::add);
             }
         }
         return blocks;
@@ -67,7 +67,7 @@ public class BlockListSetting extends Setting<List<String>> {
         if (s.isEmpty()) return null;
         if (!s.contains(":")) s = "minecraft:" + s;
         Identifier id = Identifier.tryParse(s);
-        if (id == null || !Registries.BLOCK.containsId(id)) return null;
+        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) return null;
         return s;
     }
 
@@ -84,7 +84,7 @@ public class BlockListSetting extends Setting<List<String>> {
     private static void buildCache() {
         List<String> ids = new ArrayList<>();
         try {
-            for (Identifier id : Registries.BLOCK.getIds()) ids.add(id.toString());
+            for (Identifier id : BuiltInRegistries.BLOCK.keySet()) ids.add(id.toString());
         } catch (Exception ignored) {}
         ids.sort(String::compareTo);
 
@@ -131,7 +131,7 @@ public class BlockListSetting extends Setting<List<String>> {
     private static String computeDisplayName(String id) {
         Identifier ident = Identifier.tryParse(id);
         if (ident != null) {
-            var block = Registries.BLOCK.getOptionalValue(ident);
+            var block = BuiltInRegistries.BLOCK.getOptional(ident);
             if (block.isPresent()) return block.get().getName().getString();
         }
         return shortName(id);
@@ -140,9 +140,9 @@ public class BlockListSetting extends Setting<List<String>> {
     private static int computeSwatch(String id) {
         Identifier ident = Identifier.tryParse(id);
         if (ident != null) {
-            var block = Registries.BLOCK.getOptionalValue(ident);
+            var block = BuiltInRegistries.BLOCK.getOptional(ident);
             if (block.isPresent()) {
-                int c = block.get().getDefaultMapColor().color;
+                int c = block.get().defaultMapColor().col;
                 if (c != 0) return 0xFF000000 | (c & 0xFFFFFF);
             }
         }

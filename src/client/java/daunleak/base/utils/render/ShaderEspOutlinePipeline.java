@@ -1,79 +1,80 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class ShaderEspOutlinePipeline {
 
     private static final int MAX_MIPS = 5;
     private static final int UBO_SIZE = 112;
 
-    private static final Identifier VSH = Identifier.of("client", "core/shader_esp_glow");
+    private static final Identifier VSH = Identifier.fromNamespaceAndPath("client", "core/shader_esp_glow");
 
-    private static final RenderPipeline DOWN_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/shader_esp_down"))
+    private static final RenderPipeline DOWN_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/shader_esp_down"))
                     .withVertexShader(VSH)
-                    .withFragmentShader(Identifier.of("client", "core/shader_esp_down"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/shader_esp_down"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("EspKawaseData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.LIGHTNING)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
     );
 
-    private static final RenderPipeline UP_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/shader_esp_up"))
+    private static final RenderPipeline UP_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/shader_esp_up"))
                     .withVertexShader(VSH)
-                    .withFragmentShader(Identifier.of("client", "core/shader_esp_up"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/shader_esp_up"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("EspKawaseData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.LIGHTNING)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
     );
 
-    private static final RenderPipeline COMBINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/shader_esp_combine"))
+    private static final RenderPipeline COMBINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/shader_esp_combine"))
                     .withVertexShader(VSH)
-                    .withFragmentShader(Identifier.of("client", "core/shader_esp_combine"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/shader_esp_combine"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("EspData", UniformType.UNIFORM_BUFFER)
                     .withSampler("maskTexture")
                     .withSampler("glowTexture")
                     .withBlend(BlendFunction.LIGHTNING)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -176,7 +177,7 @@ public class ShaderEspOutlinePipeline {
             mipTextures[i] = RenderSystem.getDevice().createTexture(
                     () -> "minecraft:shader_esp_mip_" + idx,
                     GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                    TextureFormat.RGBA8,
+                    GpuFormat.RGBA8_UNORM,
                     fw, fh, 1, 1
             );
             mipViews[i] = RenderSystem.getDevice().createTextureView(mipTextures[i]);
@@ -265,7 +266,7 @@ public class ShaderEspOutlinePipeline {
         float upOffset = 0.5f + radius * 3.5f;
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        GpuSampler linearSampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler linearSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
         GpuTextureView currentInput = maskView;
         int inputW = width, inputH = height;
@@ -274,20 +275,20 @@ public class ShaderEspOutlinePipeline {
             writeKawaseUbo(encoder, 0.5f / inputW, 0.5f / inputH, 1.0f);
 
             GpuBufferSlice dt = RenderSystem.getDynamicUniforms()
-                    .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                    .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
             final GpuTextureView src = currentInput;
             final int fi = i;
             try (RenderPass rp = encoder.createRenderPass(
                     () -> "minecraft:shader_esp_down_" + fi,
-                    mipViews[fi], OptionalInt.of(0))) {
-                rp.setPipeline(DOWN_PIPELINE);
-                rp.setVertexBuffer(0, dummyVertexBuffer);
-                rp.bindTexture("Sampler0", src, linearSampler);
+                    mipViews[fi], Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
+                rp.setPipeline(RenderSystem.getCompiledPipeline(DOWN_PIPELINE));
+                rp.setVertexBuffer(0, dummyVertexBuffer.slice());
+                rp.setUniform("Sampler0", src, linearSampler);
                 RenderSystem.bindDefaultUniforms(rp);
                 rp.setUniform("DynamicTransforms", dt);
                 rp.setUniform("EspKawaseData", kawaseBuffer);
-                rp.draw(0, 6);
+                rp.draw(0, 6, 0, 1);
             }
 
             currentInput = mipViews[i];
@@ -299,38 +300,38 @@ public class ShaderEspOutlinePipeline {
             writeKawaseUbo(encoder, 0.5f / mipWidths[i], 0.5f / mipHeights[i], upOffset);
 
             GpuBufferSlice dt = RenderSystem.getDynamicUniforms()
-                    .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                    .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
             final int fi = i;
             try (RenderPass rp = encoder.createRenderPass(
                     () -> "minecraft:shader_esp_up_" + (fi - 1),
-                    mipViews[fi - 1], OptionalInt.of(0))) {
-                rp.setPipeline(UP_PIPELINE);
-                rp.setVertexBuffer(0, dummyVertexBuffer);
-                rp.bindTexture("Sampler0", mipViews[fi], linearSampler);
+                    mipViews[fi - 1], Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
+                rp.setPipeline(RenderSystem.getCompiledPipeline(UP_PIPELINE));
+                rp.setVertexBuffer(0, dummyVertexBuffer.slice());
+                rp.setUniform("Sampler0", mipViews[fi], linearSampler);
                 RenderSystem.bindDefaultUniforms(rp);
                 rp.setUniform("DynamicTransforms", dt);
                 rp.setUniform("EspKawaseData", kawaseBuffer);
-                rp.draw(0, 6);
+                rp.draw(0, 6, 0, 1);
             }
         }
 
         writeEspUbo(encoder, width, height, p);
 
         GpuBufferSlice dt = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass rp = encoder.createRenderPass(
                 () -> "minecraft:shader_esp_combine",
-                targetView, OptionalInt.empty())) {
-            rp.setPipeline(COMBINE_PIPELINE);
-            rp.setVertexBuffer(0, dummyVertexBuffer);
-            rp.bindTexture("maskTexture", maskView, linearSampler);
-            rp.bindTexture("glowTexture", mipViews[0], linearSampler);
+                targetView, Optional.empty())) {
+            rp.setPipeline(RenderSystem.getCompiledPipeline(COMBINE_PIPELINE));
+            rp.setVertexBuffer(0, dummyVertexBuffer.slice());
+            rp.setUniform("maskTexture", maskView, linearSampler);
+            rp.setUniform("glowTexture", mipViews[0], linearSampler);
             RenderSystem.bindDefaultUniforms(rp);
             rp.setUniform("DynamicTransforms", dt);
             rp.setUniform("EspData", espBuffer);
-            rp.draw(0, 6);
+            rp.draw(0, 6, 0, 1);
         }
     }
 

@@ -5,8 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.util.math.MathHelper;
-
+import net.minecraft.util.Mth;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Getter
@@ -44,7 +43,7 @@ public final class NeuroAimSolver {
         this.deltaPitch = 0.0f;
         this.prevDeltaYaw = 0.0f;
         this.prevDeltaPitch = 0.0f;
-        this.errorYaw = this.prevErrorYaw = MathHelper.wrapDegrees(targetYaw - curYaw);
+        this.errorYaw = this.prevErrorYaw = Mth.wrapDegrees(targetYaw - curYaw);
         this.errorPitch = this.prevErrorPitch = targetPitch - curPitch;
     }
 
@@ -93,12 +92,12 @@ public final class NeuroAimSolver {
         this.distance = dist;
 
         float gcd = GCD.getGCDValue();
-        float targetDeltaYaw = MathHelper.wrapDegrees(targetYaw - this.prevTargetYaw);
+        float targetDeltaYaw = Mth.wrapDegrees(targetYaw - this.prevTargetYaw);
         float targetDeltaPitch = targetPitch - this.prevTargetPitch;
         this.prevTargetYaw = targetYaw;
         this.prevTargetPitch = targetPitch;
 
-        float fullYawDiff = MathHelper.wrapDegrees(targetYaw - curYaw);
+        float fullYawDiff = Mth.wrapDegrees(targetYaw - curYaw);
         float fullPitchDiff = targetPitch - curPitch;
 
         float[] feats = this.buildFeatures(model, targetDeltaYaw, targetDeltaPitch);
@@ -121,7 +120,7 @@ public final class NeuroAimSolver {
                 float qPitch = quantize(pitchSpeed * model.computeStep(out[mixIdx + 2], out[mixIdx + 4], false, zp, fovLimit), gcd);
 
                 float cost = Math.abs((float) Math.hypot(
-                        MathHelper.wrapDegrees(fullYawDiff - qYaw) / this.yawHalfWidth,
+                        Mth.wrapDegrees(fullYawDiff - qYaw) / this.yawHalfWidth,
                         (fullPitchDiff - qPitch) / this.pitchHalfHeight
                 ) - reachDist);
 
@@ -142,7 +141,7 @@ public final class NeuroAimSolver {
         }
 
         this.idleTicks = (bestDeltaYaw == 0.0f && bestDeltaPitch == 0.0f) ? (this.idleTicks + 1.0f) : 0.0f;
-        float clampedPitch = MathHelper.clamp(curPitch + bestDeltaPitch, -90.0f, 90.0f);
+        float clampedPitch = Mth.clamp(curPitch + bestDeltaPitch, -90.0f, 90.0f);
         bestDeltaPitch = clampedPitch - curPitch;
 
         this.prevDeltaYaw = this.deltaYaw;
@@ -152,7 +151,7 @@ public final class NeuroAimSolver {
 
         this.prevErrorYaw = this.errorYaw;
         this.prevErrorPitch = this.errorPitch;
-        this.errorYaw = MathHelper.wrapDegrees(targetYaw - (curYaw + bestDeltaYaw));
+        this.errorYaw = Mth.wrapDegrees(targetYaw - (curYaw + bestDeltaYaw));
         this.errorPitch = targetPitch - clampedPitch;
         this.onTarget = Math.abs(this.errorYaw) <= this.yawHalfWidth && Math.abs(this.errorPitch) <= this.pitchHalfHeight;
 
@@ -165,7 +164,7 @@ public final class NeuroAimSolver {
         return new float[]{
                 asinhNorm(this.errorYaw),
                 asinhNorm(this.errorPitch),
-                asinhNorm(MathHelper.wrapDegrees(this.errorYaw - this.prevErrorYaw)),
+                asinhNorm(Mth.wrapDegrees(this.errorYaw - this.prevErrorYaw)),
                 asinhNorm(this.errorPitch - this.prevErrorPitch),
                 asinhNorm(targetDeltaYaw),
                 asinhNorm(targetDeltaPitch),

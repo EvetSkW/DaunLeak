@@ -1,21 +1,5 @@
 package daunleak.base.display.interfaceimpl;
 
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.scoreboard.ReadableScoreboardScore;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.number.StyledNumberFormat;
-import net.minecraft.text.MutableText;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.manager.event_impl.MousePressEvent;
@@ -41,10 +25,26 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.numbers.StyledFormat;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ReadOnlyScoreInfo;
 
 public class TargetHud implements element {
 
-    private static final Identifier HEART_ICON = Identifier.of("client", "textures/hud/heart.png");
+    private static final Identifier HEART_ICON = Identifier.fromNamespaceAndPath("client", "textures/hud/heart.png");
 
     private final daunleak.base.utils.animation.satoshi.Animation openAnimation = new EaseInOutQuad(220, 1);
     private final Animation animBaseHP = new Animation();
@@ -70,7 +70,7 @@ public class TargetHud implements element {
 
     public boolean onMouseClick(MousePressEvent event) {
         if (event.getAction() != 1) return false;
-        if (!(mc.currentScreen instanceof ChatScreen)) return false;
+        if (!(mc.gui.screen() instanceof ChatScreen)) return false;
 
         float mouseX = (float) event.getMouseX();
         float mouseY = (float) event.getMouseY();
@@ -154,9 +154,9 @@ public class TargetHud implements element {
     }
 
     public void onRender(DragSetting drag, InterFace interFace, EventDisplay eventDisplay) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
         if (!isChat && settingsOpen) {
             settingsOpen = false;
         }
@@ -169,8 +169,8 @@ public class TargetHud implements element {
             time.reset();
         }
 
-        if (auraTarget == null && mc.targetedEntity != null) {
-            target = mc.targetedEntity.getEntity();
+        if (auraTarget == null && mc.crosshairPickEntity != null) {
+            target = mc.crosshairPickEntity.asLivingEntity();
             time.reset();
         }
 
@@ -179,7 +179,7 @@ public class TargetHud implements element {
             time.reset();
         }
 
-        boolean inWorld = target != null && mc.world != null && !target.isRemoved();
+        boolean inWorld = target != null && mc.level != null && !target.isRemoved();
         boolean out = !inWorld || time.finished(400);
         openAnimation.setDirection(out ? Direction.BACKWARDS : Direction.FORWARDS);
 
@@ -374,8 +374,8 @@ public class TargetHud implements element {
         }
 
         // --- Отрисовка панели настроек по ПКМ в чате ---
-        float mouseX = (float) (mc.mouse.getX() * mc.getWindow().getScaledWidth() / mc.getWindow().getWidth());
-        float mouseY = (float) (mc.mouse.getY() * mc.getWindow().getScaledHeight() / mc.getWindow().getHeight());
+        float mouseX = (float) (mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth());
+        float mouseY = (float) (mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight());
         renderSettingsPanel(mouseX, mouseY, interFace, S);
     }
 
@@ -384,7 +384,7 @@ public class TargetHud implements element {
                                String hpText, List<ItemStack> armorList, List<ItemStack> heldList,
                                float totalHp, float baseHp, float maxBaseHp, float absorption,
                                boolean armorAbove, float alpha, float S) {
-        float hpRatio = MathHelper.clamp(totalHp / maxBaseHp, 0F, 1F);
+        float hpRatio = Mth.clamp(totalHp / maxBaseHp, 0F, 1F);
         int hpColor;
         int heartColor;
         if (hpRatio > 0.5F) {
@@ -449,16 +449,16 @@ public class TargetHud implements element {
         RenderUtil.Render2D.outline(barX, barY, barW, barH, 0.5F, ColorUtil.getColor(255, 0.05F * alpha), barRadius);
 
         float totalMax = maxBaseHp + (absorption > 0 ? absorption : 0F);
-        float baseRatio = MathHelper.clamp(baseHp / totalMax, 0F, 1F);
-        float absRatio = MathHelper.clamp(absorption / totalMax, 0F, 1F);
+        float baseRatio = Mth.clamp(baseHp / totalMax, 0F, 1F);
+        float absRatio = Mth.clamp(absorption / totalMax, 0F, 1F);
 
         animBaseHP.update();
         animBaseHP.run(baseRatio * barW, 0.25F, Easings.QUAD_OUT, true);
-        float baseFilledW = MathHelper.clamp(animBaseHP.get(), 0F, barW);
+        float baseFilledW = Mth.clamp(animBaseHP.get(), 0F, barW);
 
         animAbsHP.update();
         animAbsHP.run(absRatio * barW, 0.25F, Easings.QUAD_OUT, true);
-        float absFilledW = MathHelper.clamp(animAbsHP.get(), 0F, barW - baseFilledW);
+        float absFilledW = Mth.clamp(animAbsHP.get(), 0F, barW - baseFilledW);
 
         // Основная полоска здоровья в цвет темы
         if (baseFilledW > 0.5F) {
@@ -526,7 +526,7 @@ public class TargetHud implements element {
         }
 
         // Круговой индикатор здоровья справа (с цифрой 15/20 по центру)
-        float hpRatio = MathHelper.clamp(totalHp / maxBaseHp, 0F, 1F);
+        float hpRatio = Mth.clamp(totalHp / maxBaseHp, 0F, 1F);
         animCircleHp.update();
         animCircleHp.run(hpRatio, 0.25F, Easings.QUAD_OUT, true);
         float circProgress = animCircleHp.get();
@@ -560,8 +560,8 @@ public class TargetHud implements element {
         drawItem(eventDisplay, stack, x, y, size, alpha);
 
         // 2. Линия прочности под предметом (ТОЛЬКО если предмет сломан / поврежден!)
-        if (stack.isDamageable() && stack.isDamaged() && stack.getDamage() > 0) {
-            float durPct = MathHelper.clamp(1.0F - (float) stack.getDamage() / (float) stack.getMaxDamage(), 0F, 1F);
+        if (stack.isDamageableItem() && stack.isDamaged() && stack.getDamageValue() > 0) {
+            float durPct = Mth.clamp(1.0F - (float) stack.getDamageValue() / (float) stack.getMaxDamage(), 0F, 1F);
             float barW = size;
             float barH = 1.0F * S;
             float barX = x;
@@ -603,9 +603,9 @@ public class TargetHud implements element {
 
         panelW = 84.0F * S;
         panelH = 47.0F * S;
-        panelX = MathHelper.clamp(lastX + (lastW - panelW) / 2F, 4F * S, mc.getWindow().getScaledWidth() - panelW - 4F * S);
+        panelX = Mth.clamp(lastX + (lastW - panelW) / 2F, 4F * S, mc.getWindow().getGuiScaledWidth() - panelW - 4F * S);
 
-        if (lastY + lastH + panelH + 4F * S <= mc.getWindow().getScaledHeight()) {
+        if (lastY + lastH + panelH + 4F * S <= mc.getWindow().getGuiScaledHeight()) {
             panelY = lastY + lastH + 3.0F * S;
         } else {
             panelY = Math.max(4F * S, lastY - panelH - 3.0F * S);
@@ -725,7 +725,7 @@ public class TargetHud implements element {
 
         boolean allEmpty = true;
         for (EquipmentSlot slot : slots) {
-            ItemStack stack = entity.getEquippedStack(slot);
+            ItemStack stack = entity.getItemBySlot(slot);
             if (stack != null && !stack.isEmpty()) {
                 allEmpty = false;
                 break;
@@ -741,7 +741,7 @@ public class TargetHud implements element {
         }
 
         for (EquipmentSlot slot : slots) {
-            ItemStack stack = entity.getEquippedStack(slot);
+            ItemStack stack = entity.getItemBySlot(slot);
             if (stack != null && !stack.isEmpty()) {
                 list.add(stack);
             }
@@ -754,7 +754,7 @@ public class TargetHud implements element {
 
         boolean allArmorEmpty = true;
         for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            ItemStack stack = entity.getEquippedStack(slot);
+            ItemStack stack = entity.getItemBySlot(slot);
             if (stack != null && !stack.isEmpty()) {
                 allArmorEmpty = false;
                 break;
@@ -769,8 +769,8 @@ public class TargetHud implements element {
             return list;
         }
 
-        ItemStack main = entity.getMainHandStack();
-        ItemStack off = entity.getOffHandStack();
+        ItemStack main = entity.getMainHandItem();
+        ItemStack off = entity.getOffhandItem();
         if (main != null && !main.isEmpty()) list.add(main);
         if (off != null && !off.isEmpty()) list.add(off);
 
@@ -808,8 +808,8 @@ public class TargetHud implements element {
             LivingEntityRenderer<LivingEntity, LivingEntityRenderState, ?> renderer =
                     (LivingEntityRenderer<LivingEntity, LivingEntityRenderState, ?>) baseRenderer;
 
-            LivingEntityRenderState state = renderer.getAndUpdateRenderState(lastTarget, lastTickDelta);
-            Identifier textureLocation = renderer.getTexture(state);
+            LivingEntityRenderState state = renderer.createRenderState(lastTarget, lastTickDelta);
+            Identifier textureLocation = renderer.getTextureLocation(state);
 
             float hurtPercent = lastTarget.hurtTime > 0 ? lastTarget.hurtTime / 10.0f : 0.0f;
             int r = 255;
@@ -832,12 +832,11 @@ public class TargetHud implements element {
 
     private float getHealth(LivingEntity entity) {
         float hp = entity.getHealth() + entity.getAbsorptionAmount();
-        if (entity instanceof PlayerEntity player && mc.world != null) {
-            ScoreboardObjective scoreBoard = mc.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.BELOW_NAME);
+        if (entity instanceof Player player && mc.level != null) {
+            Objective scoreBoard = mc.level.getScoreboard().getDisplayObjective(DisplaySlot.BELOW_NAME);
             if (scoreBoard != null) {
-                MutableText text = ReadableScoreboardScore.getFormattedScore(
-                        mc.world.getScoreboard().getScore(player, scoreBoard),
-                        scoreBoard.getNumberFormatOr(StyledNumberFormat.EMPTY)
+                MutableComponent text = mc.level.getScoreboard().getPlayerScoreInfo(player, scoreBoard).formatValue(
+                        scoreBoard.numberFormatOrDefault(StyledFormat.NO_STYLE)
                 );
                 try {
                     hp = Float.parseFloat(ColorUtil.removeFormatting(text.getString()));
@@ -845,7 +844,7 @@ public class TargetHud implements element {
                 }
             }
         }
-        return MathHelper.clamp(hp, 0, Math.max(entity.getMaxHealth() + entity.getAbsorptionAmount(), hp));
+        return Mth.clamp(hp, 0, Math.max(entity.getMaxHealth() + entity.getAbsorptionAmount(), hp));
     }
 
     private void updateAndRenderParticles(float x, float y, float w, float h, float alpha, float S) {

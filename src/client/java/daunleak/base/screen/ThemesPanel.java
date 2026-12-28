@@ -13,11 +13,11 @@ import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
 import org.joml.Vector4f;
 
 import java.awt.Color;
 import java.util.HashMap;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public class ThemesPanel {
 
@@ -45,7 +45,7 @@ public class ThemesPanel {
         return anims.computeIfAbsent(key, k -> new EaseInOutQuad(220, 1, Direction.BACKWARDS));
     }
 
-    public void render(DrawContext context, double mouseX, double mouseY, float delta, float globalAlpha) {
+    public void render(GuiGraphicsExtractor context, double mouseX, double mouseY, float delta, float globalAlpha) {
         float scale = MenuScreen.S;
         float x = bounds.x;
         float y = bounds.y;

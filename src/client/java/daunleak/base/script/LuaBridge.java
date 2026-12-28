@@ -6,28 +6,28 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.settings.impl.*;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
 import org.luaj.vm2.*;
 import org.luaj.vm2.lib.VarArgFunction;
 import org.luaj.vm2.lib.ZeroArgFunction;
 import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
 
 public class LuaBridge {
 
     public static void setupEnvironment(Globals globals, ScriptContext scriptContext) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
 
         LuaTable clientTable = new LuaTable();
 
@@ -61,7 +61,7 @@ public class LuaBridge {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
                 String text = args.checkjstring(off + 1);
                 if (mc.player != null) {
-                    mc.player.sendMessage(Text.literal("§8[§bLua§8] §f" + text.replace("&", "§")), false);
+                    mc.player.sendSystemMessage(Component.literal("§8[§bLua§8] §f" + text.replace("&", "§")));
                 } else {
                     System.out.println("[Lua] " + text);
                 }
@@ -87,7 +87,7 @@ public class LuaBridge {
         clientTable.set("getFps", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(MinecraftClient.getInstance().getCurrentFps());
+                return LuaValue.valueOf(Minecraft.getInstance().getFps());
             }
         });
 
@@ -101,7 +101,7 @@ public class LuaBridge {
         clientTable.set("isIngame", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.world != null);
+                return LuaValue.valueOf(mc.player != null && mc.level != null);
             }
         });
 
@@ -186,14 +186,14 @@ public class LuaBridge {
         playerTable.set("getYaw", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getYaw() : 0);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getYRot() : 0);
             }
         });
 
         playerTable.set("getPitch", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getPitch() : 0);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getXRot() : 0);
             }
         });
 
@@ -201,7 +201,7 @@ public class LuaBridge {
             @Override
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
-                if (mc.player != null) mc.player.setYaw((float) args.checkdouble(off + 1));
+                if (mc.player != null) mc.player.setYRot((float) args.checkdouble(off + 1));
                 return LuaValue.NIL;
             }
         });
@@ -210,7 +210,7 @@ public class LuaBridge {
             @Override
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
-                if (mc.player != null) mc.player.setPitch((float) args.checkdouble(off + 1));
+                if (mc.player != null) mc.player.setXRot((float) args.checkdouble(off + 1));
                 return LuaValue.NIL;
             }
         });
@@ -220,8 +220,8 @@ public class LuaBridge {
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
                 if (mc.player != null) {
-                    mc.player.setYaw((float) args.checkdouble(off + 1));
-                    mc.player.setPitch((float) args.checkdouble(off + 2));
+                    mc.player.setYRot((float) args.checkdouble(off + 1));
+                    mc.player.setXRot((float) args.checkdouble(off + 2));
                 }
                 return LuaValue.NIL;
             }
@@ -244,28 +244,28 @@ public class LuaBridge {
         playerTable.set("getFood", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getHungerManager().getFoodLevel() : 20);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getFoodData().getFoodLevel() : 20);
             }
         });
 
         playerTable.set("getMotionX", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getVelocity().x : 0);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getDeltaMovement().x : 0);
             }
         });
 
         playerTable.set("getMotionY", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getVelocity().y : 0);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getDeltaMovement().y : 0);
             }
         });
 
         playerTable.set("getMotionZ", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null ? mc.player.getVelocity().z : 0);
+                return LuaValue.valueOf(mc.player != null ? mc.player.getDeltaMovement().z : 0);
             }
         });
 
@@ -277,7 +277,7 @@ public class LuaBridge {
                     double x = args.checkdouble(off + 1);
                     double y = args.checkdouble(off + 2);
                     double z = args.checkdouble(off + 3);
-                    mc.player.setVelocity(x, y, z);
+                    mc.player.setDeltaMovement(x, y, z);
                 }
                 return LuaValue.NIL;
             }
@@ -291,7 +291,7 @@ public class LuaBridge {
                     double x = args.checkdouble(off + 1);
                     double y = args.checkdouble(off + 2);
                     double z = args.checkdouble(off + 3);
-                    mc.player.addVelocity(x, y, z);
+                    mc.player.push(x, y, z);
                 }
                 return LuaValue.NIL;
             }
@@ -300,7 +300,7 @@ public class LuaBridge {
         playerTable.set("jump", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                if (mc.player != null) mc.player.jump();
+                if (mc.player != null) mc.player.jumpFromGround();
                 return LuaValue.NIL;
             }
         });
@@ -308,7 +308,7 @@ public class LuaBridge {
         playerTable.set("swing", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                if (mc.player != null) mc.player.swingHand(Hand.MAIN_HAND);
+                if (mc.player != null) mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 return LuaValue.NIL;
             }
         });
@@ -318,10 +318,10 @@ public class LuaBridge {
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
                 LuaValue arg = args.arg(off + 1);
-                if (mc.player != null && mc.interactionManager != null && arg.isuserdata(Entity.class)) {
+                if (mc.player != null && mc.gameMode != null && arg.isuserdata(Entity.class)) {
                     Entity entity = (Entity) arg.touserdata(Entity.class);
-                    mc.interactionManager.attackEntity(mc.player, entity);
-                    mc.player.swingHand(Hand.MAIN_HAND);
+                    mc.gameMode.attack(mc.player, entity);
+                    mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 }
                 return LuaValue.NIL;
             }
@@ -350,7 +350,7 @@ public class LuaBridge {
         playerTable.set("isSneaking", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.player.isSneaking());
+                return LuaValue.valueOf(mc.player != null && mc.player.isShiftKeyDown());
             }
         });
 
@@ -358,7 +358,7 @@ public class LuaBridge {
             @Override
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
-                if (mc.player != null) mc.player.setSneaking(args.checkboolean(off + 1));
+                if (mc.player != null) mc.player.setShiftKeyDown(args.checkboolean(off + 1));
                 return LuaValue.NIL;
             }
         });
@@ -382,14 +382,14 @@ public class LuaBridge {
         playerTable.set("isOnGround", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.player.isOnGround());
+                return LuaValue.valueOf(mc.player != null && mc.player.onGround());
             }
         });
 
         playerTable.set("isInWater", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.player.isTouchingWater());
+                return LuaValue.valueOf(mc.player != null && mc.player.isInWater());
             }
         });
 
@@ -404,7 +404,7 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 if (mc.player == null) return LuaValue.FALSE;
-                return LuaValue.valueOf(mc.player.input != null && (mc.player.input.getMovementInput().x != 0 || mc.player.input.getMovementInput().y != 0));
+                return LuaValue.valueOf(mc.player.input != null && (mc.player.input.getMoveVector().x != 0 || mc.player.input.getMoveVector().y != 0));
             }
         });
 
@@ -412,8 +412,8 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 if (mc.player == null) return LuaValue.ZERO;
-                double vx = mc.player.getVelocity().x;
-                double vz = mc.player.getVelocity().z;
+                double vx = mc.player.getDeltaMovement().x;
+                double vz = mc.player.getDeltaMovement().z;
                 return LuaValue.valueOf(Math.sqrt(vx * vx + vz * vz));
             }
         });
@@ -424,10 +424,10 @@ public class LuaBridge {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
                 if (mc.player == null) return LuaValue.NIL;
                 double speed = args.checkdouble(off + 1);
-                float yaw = (float) Math.toRadians(mc.player.getYaw());
+                float yaw = (float) Math.toRadians(mc.player.getYRot());
                 double vx = -Math.sin(yaw) * speed;
                 double vz = Math.cos(yaw) * speed;
-                mc.player.setVelocity(vx, mc.player.getVelocity().y, vz);
+                mc.player.setDeltaMovement(vx, mc.player.getDeltaMovement().y, vz);
                 return LuaValue.NIL;
             }
         });
@@ -440,7 +440,7 @@ public class LuaBridge {
                 double x = args.checkdouble(off + 1);
                 double y = args.checkdouble(off + 2);
                 double z = args.checkdouble(off + 3);
-                return LuaValue.valueOf(mc.player.squaredDistanceTo(x, y, z));
+                return LuaValue.valueOf(mc.player.distanceToSqr(x, y, z));
             }
         });
 
@@ -448,8 +448,8 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 if (mc.player == null) return LuaValue.valueOf("air");
-                ItemStack stack = mc.player.getMainHandStack();
-                return LuaValue.valueOf(stack.getItem().getName().getString());
+                ItemStack stack = mc.player.getMainHandItem();
+                return LuaValue.valueOf(stack.getHoverName().getString());
             }
         });
 
@@ -457,7 +457,7 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 if (mc.player == null) return LuaValue.ZERO;
-                return LuaValue.valueOf(mc.player.getMainHandStack().getCount());
+                return LuaValue.valueOf(mc.player.getMainHandItem().getCount());
             }
         });
 
@@ -465,22 +465,22 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 if (mc.player == null) return LuaValue.valueOf("air");
-                ItemStack stack = mc.player.getOffHandStack();
-                return LuaValue.valueOf(stack.getItem().getName().getString());
+                ItemStack stack = mc.player.getOffhandItem();
+                return LuaValue.valueOf(stack.getHoverName().getString());
             }
         });
 
         playerTable.set("isFallFlying", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.player.isGliding());
+                return LuaValue.valueOf(mc.player != null && mc.player.isFallFlying());
             }
         });
 
         playerTable.set("isGliding", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.player != null && mc.player.isGliding());
+                return LuaValue.valueOf(mc.player != null && mc.player.isFallFlying());
             }
         });
 
@@ -492,9 +492,9 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 LuaTable table = new LuaTable();
-                if (mc.world != null) {
+                if (mc.level != null) {
                     int i = 1;
-                    for (AbstractClientPlayerEntity p : mc.world.getPlayers()) {
+                    for (AbstractClientPlayer p : mc.level.players()) {
                         if (p != mc.player) {
                             table.set(i++, wrapEntity(p));
                         }
@@ -508,9 +508,9 @@ public class LuaBridge {
             @Override
             public LuaValue call() {
                 LuaTable table = new LuaTable();
-                if (mc.world != null) {
+                if (mc.level != null) {
                     int i = 1;
-                    for (Entity e : mc.world.getEntities()) {
+                    for (Entity e : mc.level.entitiesForRendering()) {
                         if (e != mc.player) {
                             table.set(i++, wrapEntity(e));
                         }
@@ -525,14 +525,14 @@ public class LuaBridge {
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
                 double maxRange = args.optdouble(off + 1, 50.0);
-                if (mc.world == null || mc.player == null) return LuaValue.NIL;
+                if (mc.level == null || mc.player == null) return LuaValue.NIL;
 
-                PlayerEntity closest = null;
+                Player closest = null;
                 double closestDist = maxRange * maxRange;
 
-                for (AbstractClientPlayerEntity p : mc.world.getPlayers()) {
+                for (AbstractClientPlayer p : mc.level.players()) {
                     if (p != mc.player && p.isAlive()) {
-                        double dist = mc.player.squaredDistanceTo(p);
+                        double dist = mc.player.distanceToSqr(p);
                         if (dist < closestDist) {
                             closestDist = dist;
                             closest = p;
@@ -548,13 +548,13 @@ public class LuaBridge {
             @Override
             public Varargs invoke(Varargs args) {
                 int off = (args.istable(1) || args.isuserdata(1)) ? 1 : 0;
-                if (mc.world == null) return LuaValue.valueOf("air");
+                if (mc.level == null) return LuaValue.valueOf("air");
                 int x = args.checkint(off + 1);
                 int y = args.checkint(off + 2);
                 int z = args.checkint(off + 3);
                 BlockPos pos = new BlockPos(x, y, z);
-                BlockState state = mc.world.getBlockState(pos);
-                return LuaValue.valueOf(Registries.BLOCK.getId(state.getBlock()).getPath());
+                BlockState state = mc.level.getBlockState(pos);
+                return LuaValue.valueOf(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
             }
         });
 
@@ -576,7 +576,7 @@ public class LuaBridge {
         worldTable.set("getTime", new ZeroArgFunction() {
             @Override
             public LuaValue call() {
-                return LuaValue.valueOf(mc.world != null ? mc.world.getTime() : 0);
+                return LuaValue.valueOf(mc.level != null ? mc.level.getGameTime() : 0);
             }
         });
 

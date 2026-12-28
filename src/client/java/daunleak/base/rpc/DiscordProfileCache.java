@@ -1,7 +1,7 @@
 package daunleak.base.rpc;
 
 import daunleak.base.utils.render.UrlImageTexture;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 public class DiscordProfileCache {
 

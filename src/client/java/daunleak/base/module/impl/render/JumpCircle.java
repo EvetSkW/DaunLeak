@@ -1,9 +1,15 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.EventJump;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -18,14 +24,15 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.animation.Animation;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -47,14 +54,14 @@ public class JumpCircle extends Module implements ModulePreview {
 
     private final PreviewSettings previewSettings = PreviewSettings.of(this, 3.5F, 0F, 2F);
 
-    BufferAllocator allocator = new BufferAllocator(1 << 18);
+    ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 18);
 
-    private static final RenderPipeline TEXTURED_QUADS_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/textured_quads"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline TEXTURED_QUADS_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/textured_quads"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
@@ -63,7 +70,7 @@ public class JumpCircle extends Module implements ModulePreview {
     @EventHandler
     public void onJump(EventJump e) {
         if (mc.player != null) {
-            circles.add(new Circle(mc.player.getEntityPos().add(0, 0.05, 0)));
+            circles.add(new Circle(mc.player.position().add(0, 0.05, 0)));
         }
     }
 
@@ -93,8 +100,8 @@ public class JumpCircle extends Module implements ModulePreview {
         if (circles.isEmpty()) {
             return;
         }
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
-        MatrixStack pose = e.getMatrixStack();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
+        PoseStack pose = e.getMatrixStack();
 
         for (Circle c : circles) {
             c.animation.update();
@@ -103,21 +110,21 @@ public class JumpCircle extends Module implements ModulePreview {
             float alphaProgress = (float) c.animation.get();
             float scaleProgress = (float) c.scaleAnim.get();
 
-            double posX = c.vector3d.x - mc.gameRenderer.getCamera().getCameraPos().x;
-            double posY = c.vector3d.y - mc.gameRenderer.getCamera().getCameraPos().y;
-            double posZ = c.vector3d.z - mc.gameRenderer.getCamera().getCameraPos().z;
+            double posX = c.vector3d.x - mc.gameRenderer.mainCamera().position().x;
+            double posY = c.vector3d.y - mc.gameRenderer.mainCamera().position().y;
+            double posZ = c.vector3d.z - mc.gameRenderer.mainCamera().position().z;
 
             float size = size_c.getValue() * scaleProgress;
             int alpha = (int) (255 * alphaProgress);
 
-            pose.push();
+            pose.pushPose();
             pose.translate(posX, posY, posZ);
-            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90));
+            pose.rotate(Axis.XP.rotationDegrees(90));
 
-            MatrixStack.Entry entry = pose.peek();
-            Matrix4f matrix4f = entry.getPositionMatrix();
-            Matrix3f normalMatrix = entry.getNormalMatrix();
-            VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client",
+            PoseStack.Pose entry = pose.last();
+            Matrix4f matrix4f = entry.pose();
+            Matrix3f normalMatrix = entry.normal();
+            VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client",
                     "textures/circle.png")));
 
             drawTexturedQuad(buffer, matrix4f, normalMatrix, -size / 2f, -size / 2f, size, size, new int[]{
@@ -127,20 +134,19 @@ public class JumpCircle extends Module implements ModulePreview {
                     ColorUtil.fade(360)
             }, alpha);
 
-            pose.pop();
+            pose.popPose();
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
-    public static final Function<Identifier, RenderLayer> ROMB_ESP =
+    public static final Function<Identifier, RenderType> ROMB_ESP =
             Util.memoize(texture -> {
                 RenderSetup setup = RenderSetup.builder(TEXTURED_QUADS_PIPELINE)
-                        .texture("Sampler0", texture)
-                        .translucent()
-                        .expectedBufferSize(1536)
-                        .build();
-                return RenderLayer.of("wtex", setup);
+                        .withTexture("Sampler0", texture)
+                        .sortOnUpload()
+                        .createRenderSetup();
+                return RenderType.create("wtex", setup);
             });
 
     private void drawTexturedQuad(VertexConsumer buffer, Matrix4f matrix, Matrix3f normalMatrix, float x, float y,
@@ -155,19 +161,19 @@ public class JumpCircle extends Module implements ModulePreview {
         float x2 = x + width;
         float y2 = y + height;
 
-        buffer.vertex(matrix, x1, y1, 0.0f).color(ColorUtil.replAlpha(ints[0], alpha)).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(normal.x, normal.y, normal.z);
-        buffer.vertex(matrix, x2, y1, 0.0f).color(ColorUtil.replAlpha(ints[1], alpha)).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(normal.x, normal.y, normal.z);
-        buffer.vertex(matrix, x2, y2, 0.0f).color(ColorUtil.replAlpha(ints[2], alpha)).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(normal.x, normal.y, normal.z);
-        buffer.vertex(matrix, x1, y2, 0.0f).color(ColorUtil.replAlpha(ints[3], alpha)).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(normal.x, normal.y, normal.z);
+        buffer.addVertex(matrix, x1, y1, 0.0f).setColor(ColorUtil.replAlpha(ints[0], alpha)).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(normal.x, normal.y, normal.z);
+        buffer.addVertex(matrix, x2, y1, 0.0f).setColor(ColorUtil.replAlpha(ints[1], alpha)).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(normal.x, normal.y, normal.z);
+        buffer.addVertex(matrix, x2, y2, 0.0f).setColor(ColorUtil.replAlpha(ints[2], alpha)).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(normal.x, normal.y, normal.z);
+        buffer.addVertex(matrix, x1, y2, 0.0f).setColor(ColorUtil.replAlpha(ints[3], alpha)).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(normal.x, normal.y, normal.z);
     }
 
     private class Circle {
-        private final Vec3d vector3d;
+        private final Vec3 vector3d;
         private final long time;
         private final Animation animation = new Animation();
         private final Animation scaleAnim = new Animation();
 
-        public Circle(Vec3d vector3d) {
+        public Circle(Vec3 vector3d) {
             this.vector3d = vector3d;
             time = System.currentTimeMillis();
             animation.set(1.0);

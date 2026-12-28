@@ -2,12 +2,11 @@ package daunleak.base.module.impl.combat.aura.rotation.neuro;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Environment(value = EnvType.CLIENT)
@@ -36,23 +35,23 @@ public final class NeuroAimEngine {
         this.pendingAttack = false;
     }
 
-    public boolean solve(ClientPlayerEntity player, ClientWorld world, LivingEntity target, float fovLimit, float[] result) {
+    public boolean solve(LocalPlayer player, ClientLevel world, LivingEntity target, float fovLimit, float[] result) {
         NeuroModel model = NeuroModel.getActive();
         if (model == null || player == null || world == null || target == null) {
             return false;
         }
 
-        Box box = target.getBoundingBox();
-        Vec3d eyePos = player.getEyePos();
-        Vec3d diff = box.getCenter().subtract(eyePos);
+        AABB box = target.getBoundingBox();
+        Vec3 eyePos = player.getEyePosition();
+        Vec3 diff = box.getCenter().subtract(eyePos);
         double d = Math.max(Math.hypot(diff.x, diff.z), 0.05);
         float targetYaw = (float) Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0f;
         float targetPitch = (float) (-Math.toDegrees(Math.atan2(diff.y, d)));
-        float yawHalfWidth = Math.max((float) Math.toDegrees(Math.atan2(box.getLengthX() / 2.0, d)), 0.5f);
-        float pitchHalfHeight = Math.max((float) Math.toDegrees(Math.atan2(box.getLengthY() / 2.0, d)), 0.5f);
+        float yawHalfWidth = Math.max((float) Math.toDegrees(Math.atan2(box.getXsize() / 2.0, d)), 0.5f);
+        float pitchHalfHeight = Math.max((float) Math.toDegrees(Math.atan2(box.getYsize() / 2.0, d)), 0.5f);
 
         if (target.getId() != this.lastTargetId || !this.solver.isInitialized()) {
-            this.solver.init(model, player.getYaw(), player.getPitch(), targetYaw, targetPitch);
+            this.solver.init(model, player.getYRot(), player.getXRot(), targetYaw, targetPitch);
             this.lastTargetId = target.getId();
         }
 
@@ -60,8 +59,8 @@ public final class NeuroAimEngine {
 
         if (!this.solver.step(
                 model,
-                player.getYaw(),
-                player.getPitch(),
+                player.getYRot(),
+                player.getXRot(),
                 targetYaw,
                 targetPitch,
                 yawHalfWidth,

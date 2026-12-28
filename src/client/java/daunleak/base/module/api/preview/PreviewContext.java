@@ -1,22 +1,22 @@
 package daunleak.base.module.api.preview;
 
-import net.minecraft.client.network.OtherClientPlayerEntity;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.world.phys.Vec3;
 
 public final class PreviewContext {
 
-    private OtherClientPlayerEntity dummy;
-    private Vec3d anchor = Vec3d.ZERO;
+    private RemotePlayer dummy;
+    private Vec3 anchor = Vec3.ZERO;
     private float distance;
     private float height;
     private int phase;
     private long startedAt = System.currentTimeMillis();
 
-    public OtherClientPlayerEntity dummy() {
+    public RemotePlayer dummy() {
         return dummy;
     }
 
-    public Vec3d anchor() {
+    public Vec3 anchor() {
         return anchor;
     }
 
@@ -36,11 +36,11 @@ public final class PreviewContext {
         return System.currentTimeMillis() - startedAt;
     }
 
-    public void setDummy(OtherClientPlayerEntity dummy) {
+    public void setDummy(RemotePlayer dummy) {
         this.dummy = dummy;
     }
 
-    public void setAnchor(Vec3d anchor) {
+    public void setAnchor(Vec3 anchor) {
         this.anchor = anchor;
     }
 
@@ -58,7 +58,7 @@ public final class PreviewContext {
 
     public void reset() {
         dummy = null;
-        anchor = Vec3d.ZERO;
+        anchor = Vec3.ZERO;
         phase = 0;
         startedAt = System.currentTimeMillis();
     }

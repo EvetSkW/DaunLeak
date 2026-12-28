@@ -1,5 +1,6 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
@@ -8,8 +9,7 @@ import daunleak.base.module.api.settings.impl.DelimiterSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.screen.Menu;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Arm;
+import net.minecraft.world.entity.HumanoidArm;
 
 @ModuleInfo(
         name = "Hands",
@@ -27,7 +27,7 @@ public class Hands extends Module {
     private boolean restoreGlassHands;
 
     public ButtonSetting openEditor = new ButtonSetting(this, "Редактор рук", () -> {
-        if (mc.currentScreen instanceof Menu menu) {
+        if (mc.gui.screen() instanceof Menu menu) {
             menu.openHandsEditor();
         }
     });
@@ -76,23 +76,23 @@ public class Hands extends Module {
         }
     }
 
-    public void applyHandTranslation(MatrixStack matrices, Arm arm) {
+    public void applyHandTranslation(PoseStack matrices, HumanoidArm arm) {
         if (!shouldApplyTransforms()) return;
-        float x = arm == Arm.RIGHT ? rx.getValue() : lx.getValue();
-        float y = arm == Arm.RIGHT ? ry.getValue() : ly.getValue();
-        float z = arm == Arm.RIGHT ? rz.getValue() : lz.getValue();
+        float x = arm == HumanoidArm.RIGHT ? rx.getValue() : lx.getValue();
+        float y = arm == HumanoidArm.RIGHT ? ry.getValue() : ly.getValue();
+        float z = arm == HumanoidArm.RIGHT ? rz.getValue() : lz.getValue();
         matrices.translate(x, y, z);
     }
 
-    public void applyHandScale(MatrixStack matrices, Arm arm) {
+    public void applyHandScale(PoseStack matrices, HumanoidArm arm) {
         if (!shouldApplyTransforms()) return;
-        float s = arm == Arm.RIGHT ? rScale.getValue() : lScale.getValue();
+        float s = arm == HumanoidArm.RIGHT ? rScale.getValue() : lScale.getValue();
         matrices.scale(s, s, s);
     }
 
-    public void applyEmptyHandAlignment(MatrixStack matrices, Arm arm) {
+    public void applyEmptyHandAlignment(PoseStack matrices, HumanoidArm arm) {
         if (!shouldApplyTransforms()) return;
-        matrices.translate(arm == Arm.RIGHT ? -0.08F : 0.08F, 0.08F, 0F);
+        matrices.translate(arm == HumanoidArm.RIGHT ? -0.08F : 0.08F, 0.08F, 0F);
     }
 
     public boolean shouldApplyTransforms() {

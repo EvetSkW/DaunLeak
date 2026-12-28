@@ -1,22 +1,28 @@
 package daunleak.base.module.impl.utils;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.block.entity.BarrelBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.chunk.WorldChunk;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
@@ -53,27 +59,27 @@ public class DanjHelper extends Module {
     private static final int COLOR_GREEN = ColorUtil.getColor(60, 255, 60, 180);
     private static final int COLOR_UNKNOWN = ColorUtil.getColor(180, 180, 180, 120);
 
-    private final BufferAllocator allocator = new BufferAllocator(1 << 18);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 18);
 
-    private static final RenderPipeline BOX_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "danj_helper_esp"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline BOX_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "danj_helper_esp"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer BOX_LAYER = RenderLayer.of(
+    private static final RenderType BOX_LAYER = RenderType.create(
             "danj_helper_esp",
-            RenderSetup.builder(BOX_PIPELINE).expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(BOX_PIPELINE).createRenderSetup()
     );
 
     @EventHandler
     public void onTick(EventTick event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (!isInDanjZone()) return;
 
         scanBarrelsAndHolograms();
@@ -98,11 +104,11 @@ public class DanjHelper extends Module {
     }
 
     private void scanBarrelsAndHolograms() {
-        Box box = mc.player.getBoundingBox().expand(32.0);
-        List<Entity> entities = mc.world.getOtherEntities(mc.player, box);
+        AABB box = mc.player.getBoundingBox().inflate(32.0);
+        List<Entity> entities = mc.level.getEntities(mc.player, box);
 
         for (Entity entity : entities) {
-            if (!(entity instanceof ArmorStandEntity armorStand)) continue;
+            if (!(entity instanceof ArmorStand armorStand)) continue;
 
             if (!armorStand.hasCustomName() || armorStand.getCustomName() == null) continue;
 
@@ -112,7 +118,7 @@ public class DanjHelper extends Module {
 
             long seconds = parseTimeToSeconds(clean);
             if (seconds >= 0) {
-                BlockPos pos = armorStand.getBlockPos().down();
+                BlockPos pos = armorStand.blockPosition().below();
                 trackedBlocks.computeIfAbsent(pos, DanjBlockData::new).updateFromHologram(seconds);
             }
         }
@@ -159,7 +165,7 @@ public class DanjHelper extends Module {
             float remaining = data.getRemainingSeconds();
             if (remaining <= 30.0f && remaining > 0.0f) {
                 if (!gpsNotified.contains(pos)) {
-                    mc.player.networkHandler.sendChatMessage(".gps set " + pos.getX() + " " + pos.getZ());
+                    mc.player.connection.sendChat(".gps set " + pos.getX() + " " + pos.getZ());
                     gpsNotified.add(pos);
                 }
 
@@ -175,26 +181,26 @@ public class DanjHelper extends Module {
 
     @EventHandler(priority = -500)
     public void onRender3D(EventRender3D event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (!isInDanjZone()) return;
 
-        Matrix4f matrix = event.getMatrixStack().peek().getPositionMatrix();
-        Vec3d camPos = mc.gameRenderer.getCamera().getCameraPos();
+        Matrix4f matrix = event.getMatrixStack().last().pose();
+        Vec3 camPos = mc.gameRenderer.mainCamera().position();
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
         VertexConsumer buffer = immediate.getBuffer(BOX_LAYER);
 
-        ChunkPos playerChunkPos = mc.player.getChunkPos();
-        int renderDistance = mc.options.getViewDistance().getValue();
+        ChunkPos playerChunkPos = mc.player.chunkPosition();
+        int renderDistance = mc.options.renderDistance().get();
 
-        for (int chunkX = playerChunkPos.x - renderDistance; chunkX <= playerChunkPos.x + renderDistance; chunkX++) {
-            for (int chunkZ = playerChunkPos.z - renderDistance; chunkZ <= playerChunkPos.z + renderDistance; chunkZ++) {
-                WorldChunk chunk = mc.world.getChunk(chunkX, chunkZ);
+        for (int chunkX = playerChunkPos.x() - renderDistance; chunkX <= playerChunkPos.x() + renderDistance; chunkX++) {
+            for (int chunkZ = playerChunkPos.z() - renderDistance; chunkZ <= playerChunkPos.z() + renderDistance; chunkZ++) {
+                LevelChunk chunk = mc.level.getChunk(chunkX, chunkZ);
                 if (chunk == null) continue;
 
                 for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
                     if (blockEntity instanceof BarrelBlockEntity) {
-                        BlockPos pos = blockEntity.getPos();
+                        BlockPos pos = blockEntity.getBlockPos();
                         if (!isBlockInZone(pos)) continue;
 
                         if (!trackedBlocks.containsKey(pos)) {
@@ -217,7 +223,7 @@ public class DanjHelper extends Module {
             }
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     private int getTimerColor(DanjBlockData data) {
@@ -248,35 +254,35 @@ public class DanjHelper extends Module {
                                  float x1, float y1, float z1,
                                  float x2, float y2, float z2,
                                  int cB, int cT) {
-        b.vertex(m, x1, y1, z1).color(cB);
-        b.vertex(m, x2, y1, z1).color(cB);
-        b.vertex(m, x2, y1, z2).color(cB);
-        b.vertex(m, x1, y1, z2).color(cB);
+        b.addVertex(m, x1, y1, z1).setColor(cB);
+        b.addVertex(m, x2, y1, z1).setColor(cB);
+        b.addVertex(m, x2, y1, z2).setColor(cB);
+        b.addVertex(m, x1, y1, z2).setColor(cB);
 
-        b.vertex(m, x1, y2, z1).color(cT);
-        b.vertex(m, x1, y2, z2).color(cT);
-        b.vertex(m, x2, y2, z2).color(cT);
-        b.vertex(m, x2, y2, z1).color(cT);
+        b.addVertex(m, x1, y2, z1).setColor(cT);
+        b.addVertex(m, x1, y2, z2).setColor(cT);
+        b.addVertex(m, x2, y2, z2).setColor(cT);
+        b.addVertex(m, x2, y2, z1).setColor(cT);
 
-        b.vertex(m, x1, y1, z1).color(cB);
-        b.vertex(m, x1, y2, z1).color(cT);
-        b.vertex(m, x2, y2, z1).color(cT);
-        b.vertex(m, x2, y1, z1).color(cB);
+        b.addVertex(m, x1, y1, z1).setColor(cB);
+        b.addVertex(m, x1, y2, z1).setColor(cT);
+        b.addVertex(m, x2, y2, z1).setColor(cT);
+        b.addVertex(m, x2, y1, z1).setColor(cB);
 
-        b.vertex(m, x1, y1, z2).color(cB);
-        b.vertex(m, x2, y1, z2).color(cB);
-        b.vertex(m, x2, y2, z2).color(cT);
-        b.vertex(m, x1, y2, z2).color(cT);
+        b.addVertex(m, x1, y1, z2).setColor(cB);
+        b.addVertex(m, x2, y1, z2).setColor(cB);
+        b.addVertex(m, x2, y2, z2).setColor(cT);
+        b.addVertex(m, x1, y2, z2).setColor(cT);
 
-        b.vertex(m, x1, y1, z1).color(cB);
-        b.vertex(m, x1, y1, z2).color(cB);
-        b.vertex(m, x1, y2, z2).color(cT);
-        b.vertex(m, x1, y2, z1).color(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cB);
+        b.addVertex(m, x1, y1, z2).setColor(cB);
+        b.addVertex(m, x1, y2, z2).setColor(cT);
+        b.addVertex(m, x1, y2, z1).setColor(cT);
 
-        b.vertex(m, x2, y1, z1).color(cB);
-        b.vertex(m, x2, y2, z1).color(cT);
-        b.vertex(m, x2, y2, z2).color(cT);
-        b.vertex(m, x2, y1, z2).color(cB);
+        b.addVertex(m, x2, y1, z1).setColor(cB);
+        b.addVertex(m, x2, y2, z1).setColor(cT);
+        b.addVertex(m, x2, y2, z2).setColor(cT);
+        b.addVertex(m, x2, y1, z2).setColor(cB);
     }
 
     @EventHandler

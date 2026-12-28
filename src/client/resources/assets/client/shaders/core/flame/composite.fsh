@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0; // поле силуэта (bloom-база + motion-trail): rgb = premult-цвет краёв, a = покрытие
 
@@ -13,10 +14,10 @@ layout(std140) uniform SadnesFlame {
     float TexColor;  // >0.5 -> цвет пламени из краёв текстуры предмета, иначе из тинта
 };
 
-in vec2 texCoord0;
-in vec4 tint;      // rgb = цвет огня, a = интенсивность
+layout(location = 0) in vec2 texCoord0;
+layout(location = 1) in vec4 tint;      // rgb = цвет огня, a = интенсивность
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 345.45));

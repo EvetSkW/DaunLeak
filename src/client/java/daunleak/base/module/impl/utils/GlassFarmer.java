@@ -7,13 +7,13 @@ import daunleak.base.manager.rotation.RotationProcess;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.Items;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Glass Farmer",
@@ -22,7 +22,7 @@ import net.minecraft.util.math.Vec3d;
 )
 public class GlassFarmer extends Module {
 
-    protected static final MinecraftClient mc = MinecraftClient.getInstance();
+    protected static final Minecraft mc = Minecraft.getInstance();
 
     private BlockPos startPos = null;
     private State currentState = State.BUILDING;
@@ -50,7 +50,7 @@ public class GlassFarmer extends Module {
             return;
         }
 
-        startPos = mc.player.getBlockPos();
+        startPos = mc.player.blockPosition();
         currentState = State.BUILDING;
         currentX = -1;
         currentY = 0;
@@ -64,18 +64,18 @@ public class GlassFarmer extends Module {
     @Override
     public void onDisable() {
         startPos = null;
-        mc.options.attackKey.setPressed(false);
-        mc.options.useKey.setPressed(false);
-        mc.options.jumpKey.setPressed(false);
+        mc.options.keyAttack.setDown(false);
+        mc.options.keyUse.setDown(false);
+        mc.options.keyJump.setDown(false);
         lastTargetPos = null;
     }
 
     @EventHandler
     public void onUpdate(EventUpdate e) {
-        if (mc.player == null || mc.interactionManager == null || mc.world == null) return;
+        if (mc.player == null || mc.gameMode == null || mc.level == null) return;
 
         if (currentState == State.BUILDING) {
-            mc.options.attackKey.setPressed(false);
+            mc.options.keyAttack.setDown(false);
 
             if (buildTickCounter < buildDelayTicks) {
                 buildTickCounter++;
@@ -83,8 +83,8 @@ public class GlassFarmer extends Module {
             }
             doBuildingLogic();
         } else if (currentState == State.DIGGING) {
-            mc.options.useKey.setPressed(false);
-            mc.options.jumpKey.setPressed(false);
+            mc.options.keyUse.setDown(false);
+            mc.options.keyJump.setDown(false);
 
             doDiggingLogic();
         }
@@ -99,20 +99,20 @@ public class GlassFarmer extends Module {
             return;
         }
 
-        BlockPos targetPos = startPos.add(currentX, currentY, currentZ);
+        BlockPos targetPos = startPos.offset(currentX, currentY, currentZ);
 
-        if (mc.world.getBlockState(targetPos).getBlock() == Blocks.SAND) {
+        if (mc.level.getBlockState(targetPos).getBlock() == Blocks.SAND) {
             advanceBuildPosition();
             resetActionState();
             return;
         }
 
-        if (currentX == 0 && currentZ == 0 && mc.player.getBlockPos().getY() <= targetPos.getY()) {
-            if (mc.player.isOnGround()) {
-                mc.options.jumpKey.setPressed(true);
+        if (currentX == 0 && currentZ == 0 && mc.player.blockPosition().getY() <= targetPos.getY()) {
+            if (mc.player.onGround()) {
+                mc.options.keyJump.setDown(true);
                 return;
             } else {
-                mc.options.jumpKey.setPressed(false);
+                mc.options.keyJump.setDown(false);
             }
         }
 
@@ -131,13 +131,13 @@ public class GlassFarmer extends Module {
         }
 
         BlockHitResult hitResult = new BlockHitResult(
-                new Vec3d(targetPos.getX() + 0.5, targetPos.getY() + 0.5, targetPos.getZ() + 0.5),
+                new Vec3(targetPos.getX() + 0.5, targetPos.getY() + 0.5, targetPos.getZ() + 0.5),
                 Direction.UP,
                 targetPos,
                 false
         );
 
-        mc.options.useKey.setPressed(true);
+        mc.options.keyUse.setDown(true);
 
         buildTickCounter = 0;
         advanceBuildPosition();
@@ -151,9 +151,9 @@ public class GlassFarmer extends Module {
             return;
         }
 
-        BlockPos targetPos = startPos.add(0, currentY, 0);
+        BlockPos targetPos = startPos.offset(0, currentY, 0);
 
-        if (mc.world.getBlockState(targetPos).getBlock() == Blocks.SAND) {
+        if (mc.level.getBlockState(targetPos).getBlock() == Blocks.SAND) {
 
             mc.player.getInventory().setSelectedSlot(shovelSlot);
             lookAt(targetPos);
@@ -169,10 +169,10 @@ public class GlassFarmer extends Module {
                 return;
             }
 
-            if (mc.interactionManager.updateBlockBreakingProgress(targetPos, Direction.UP)) {
+            if (mc.gameMode.continueDestroyBlock(targetPos, Direction.UP)) {
 
-                if(!mc.options.attackKey.isPressed()) {
-                    mc.options.attackKey.setPressed(true);
+                if(!mc.options.keyAttack.isDown()) {
+                    mc.options.keyAttack.setDown(true);
                 }
 
                 resetActionState();
@@ -204,9 +204,9 @@ public class GlassFarmer extends Module {
         }
     }
 
-    private int findItemInHotbar(net.minecraft.item.Item item) {
+    private int findItemInHotbar(net.minecraft.world.item.Item item) {
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).getItem() == item) {
+            if (mc.player.getInventory().getItem(i).getItem() == item) {
                 return i;
             }
         }
@@ -215,7 +215,7 @@ public class GlassFarmer extends Module {
 
     private int findShovelInHotbar() {
         for (int i = 0; i < 9; i++) {
-            String name = mc.player.getInventory().getStack(i).getItem().getTranslationKey();
+            String name = mc.player.getInventory().getItem(i).getItem().getDescriptionId();
             if (name.contains("shovel")) {
                 return i;
             }
@@ -225,7 +225,7 @@ public class GlassFarmer extends Module {
 
     private void lookAt(BlockPos pos) {
         double diffX = pos.getX() + 0.5 - mc.player.getX();
-        double diffY = pos.getY() + 0.5 - (mc.player.getY() + mc.player.getStandingEyeHeight());
+        double diffY = pos.getY() + 0.5 - (mc.player.getY() + mc.player.getEyeHeight());
         double diffZ = pos.getZ() + 0.5 - mc.player.getZ();
 
         double diffXZ = Math.sqrt(diffX * diffX + diffZ * diffZ);

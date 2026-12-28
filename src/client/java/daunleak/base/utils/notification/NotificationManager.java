@@ -1,11 +1,10 @@
 package daunleak.base.utils.notification;
 
 import daunleak.base.utils.animation.Animation;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 public class NotificationManager {
 

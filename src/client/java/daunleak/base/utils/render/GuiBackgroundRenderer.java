@@ -4,11 +4,9 @@ import daunleak.base.Client;
 import daunleak.base.display.ClickGui;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.Identifier;
 
 public class GuiBackgroundRenderer {
 
@@ -33,7 +31,7 @@ public class GuiBackgroundRenderer {
         }
 
         if (effect("Затемнять фон")) {
-            RenderUtil.Images.texture(Identifier.of("client", "textures/frame/background.png"), 0, 0, screenWidth, screenHeight, ColorUtil.multAlpha(ThemeColor.getHudColor(), globalAnim));
+            RenderUtil.Images.texture(Identifier.fromNamespaceAndPath("client", "textures/frame/background.png"), 0, 0, screenWidth, screenHeight, ColorUtil.multAlpha(ThemeColor.getHudColor(), globalAnim));
         }
 
         if (effect("Шейдер")) {

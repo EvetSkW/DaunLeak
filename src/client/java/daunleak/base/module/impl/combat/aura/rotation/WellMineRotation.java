@@ -9,11 +9,10 @@ import daunleak.base.utils.aura.AntiCheatEvasion;
 import daunleak.base.utils.aura.BestPoint;
 import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.aura.RayTraceUtils;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import java.security.SecureRandom;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public class WellMineRotation implements RotationAura {
     private final SecureRandom secureRandom = new SecureRandom();
@@ -58,7 +57,7 @@ public class WellMineRotation implements RotationAura {
     }
 
     private float randomLerp(float min, float max) {
-        return MathHelper.lerp(this.secureRandom.nextFloat(), min, max);
+        return Mth.lerp(this.secureRandom.nextFloat(), min, max);
     }
 
     public void reset() {
@@ -120,15 +119,15 @@ public class WellMineRotation implements RotationAura {
                 this.randomizeTimings();
             }
 
-            Vec3d aimPoint = this.getMatrixStyleAimPoint(target);
-            Vec3d eyePos = mc.player.getEyePos();
-            Vec3d direction = aimPoint.subtract(eyePos);
+            Vec3 aimPoint = this.getMatrixStyleAimPoint(target);
+            Vec3 eyePos = mc.player.getEyePosition();
+            Vec3 direction = aimPoint.subtract(eyePos);
             float targetYaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
-            float targetPitch = (float) MathHelper.clamp(
+            float targetPitch = (float) Mth.clamp(
                     -Math.toDegrees(Math.atan2(direction.y, Math.sqrt(Math.max(1.0E-4, direction.x * direction.x + direction.z * direction.z)))), -90.0, 90.0
             );
-            float baseYaw = mc.player.getYaw();
-            float basePitch = mc.player.getPitch();
+            float baseYaw = mc.player.getYRot();
+            float basePitch = mc.player.getXRot();
             if (!this.isAimingAway && this.aimAwayCooldown <= 0 && this.secureRandom.nextFloat() < 0.04F) {
                 this.isAimingAway = true;
                 this.aimAwayTick = 0;
@@ -176,7 +175,7 @@ public class WellMineRotation implements RotationAura {
             this.updateNoise(now);
             targetYaw += this.noiseYaw;
             targetPitch += this.noisePitch;
-            float yawDiff = MathHelper.wrapDegrees(targetYaw - baseYaw);
+            float yawDiff = Mth.wrapDegrees(targetYaw - baseYaw);
             float pitchDiff = targetPitch - basePitch;
             float rotationDifference = (float) Math.sqrt(yawDiff * yawDiff + pitchDiff * pitchDiff);
             float speed;
@@ -193,12 +192,12 @@ public class WellMineRotation implements RotationAura {
             boolean canAttackFlag = timeSinceAttack > 500L;
             float maxYaw = Math.abs(yawDiff / Math.max(rotationDifference, 0.01F)) * (canAttackFlag ? 360 : 100);
             float maxPitch = Math.abs(pitchDiff / Math.max(rotationDifference, 0.01F)) * 180.0F;
-            float moveYaw = MathHelper.clamp(yawDiff, -maxYaw, maxYaw);
-            float movePitch = MathHelper.clamp(pitchDiff, -maxPitch, maxPitch);
+            float moveYaw = Mth.clamp(yawDiff, -maxYaw, maxYaw);
+            float movePitch = Mth.clamp(pitchDiff, -maxPitch, maxPitch);
             float lerpSpeed = this.randomLerp(speed * 0.8F, speed * 1.2F);
-            float newYaw = MathHelper.lerp(lerpSpeed, baseYaw, baseYaw + moveYaw);
-            float newPitch = MathHelper.lerp(lerpSpeed * 0.5F, basePitch, MathHelper.clamp(basePitch + movePitch, -89.0F, 89.0F));
-            float yawStep = MathHelper.wrapDegrees(newYaw - baseYaw);
+            float newYaw = Mth.lerp(lerpSpeed, baseYaw, baseYaw + moveYaw);
+            float newPitch = Mth.lerp(lerpSpeed * 0.5F, basePitch, Mth.clamp(basePitch + movePitch, -89.0F, 89.0F));
+            float yawStep = Mth.wrapDegrees(newYaw - baseYaw);
             float pitchStep = newPitch - basePitch;
 
             yawStep = GCD.applyGCDYaw(baseYaw + yawStep, baseYaw) - baseYaw;
@@ -206,7 +205,7 @@ public class WellMineRotation implements RotationAura {
 
             this.lastYawDelta = yawStep;
             this.lastPitchDelta = pitchStep;
-            boolean aimed = RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), 6.0, target);
+            boolean aimed = RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), 6.0, target);
             if (aimed) {
                 this.currentHitCount++;
                 this.lastAttackTime = now;
@@ -223,15 +222,15 @@ public class WellMineRotation implements RotationAura {
                 this.missPitchOffset = 0.0F;
             }
 
-            Rotation newRotation = new Rotation(baseYaw + yawStep, MathHelper.clamp(basePitch + pitchStep, -89.0F, 89.0F));
+            Rotation newRotation = new Rotation(baseYaw + yawStep, Mth.clamp(basePitch + pitchStep, -89.0F, 89.0F));
             float[] out = AntiCheatEvasion.INSTANCE.process(newRotation.getYaw(), newRotation.getPitch(), target, "wellmine");
             RotationProcess.update(new Rotation(out[0], out[1]), 360.0F, 360.0F, 360.0F, 360.0F, 1, 15, false);
         }
     }
 
-    private Vec3d getMatrixStyleAimPoint(LivingEntity target) {
+    private Vec3 getMatrixStyleAimPoint(LivingEntity target) {
         double dist = mc.player.distanceTo(target) + 2.5;
-        Vec3d point = BestPoint.getMultipoint(target, Math.max(6.0, dist));
+        Vec3 point = BestPoint.getMultipoint(target, Math.max(6.0, dist));
         if (point == null) {
             point = target.getBoundingBox().getCenter();
         }
@@ -256,8 +255,8 @@ public class WellMineRotation implements RotationAura {
             case 1:
                 this.noiseYaw = this.noiseYaw + (this.secureRandom.nextFloat() - 0.5F) * 0.3F;
                 this.noisePitch = this.noisePitch + (this.secureRandom.nextFloat() - 0.5F) * 0.15F;
-                this.noiseYaw = MathHelper.clamp(this.noiseYaw, -2.0F, 2.0F);
-                this.noisePitch = MathHelper.clamp(this.noisePitch, -1.0F, 1.0F);
+                this.noiseYaw = Mth.clamp(this.noiseYaw, -2.0F, 2.0F);
+                this.noisePitch = Mth.clamp(this.noisePitch, -1.0F, 1.0F);
                 break;
             case 2:
                 if (this.tickCounter % (this.secureRandom.nextInt(5) + 1) == 0) {

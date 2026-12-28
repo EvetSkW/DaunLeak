@@ -5,13 +5,13 @@ import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.manager.rotation.FreeLookUtil;
 import daunleak.base.module.impl.combat.AttackAura;
+import net.minecraft.client.CameraType;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BindSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
-import net.minecraft.client.option.Perspective;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 @ModuleInfo(
         name = "Free Look",
@@ -56,7 +56,7 @@ public class FreeLook extends Module {
 
         if (type.is("Зажать")) {
             boolean down = mc.getWindow() != null
-                    && GLFW.glfwGetKey(mc.getWindow().getHandle(), key) == GLFW.GLFW_PRESS;
+                    && InputCodes.getKeyState(mc.getWindow().handle(), key) == InputCodes.PRESS;
             if (down && !looking) startLook();
             else if (!down && looking) stopLook();
         }
@@ -68,13 +68,13 @@ public class FreeLook extends Module {
         if (mc.player == null) return;
         looking = true;
 
-        FreeLookUtil.freeYaw = mc.player.getYaw();
-        FreeLookUtil.freePitch = mc.player.getPitch();
+        FreeLookUtil.freeYaw = mc.player.getYRot();
+        FreeLookUtil.freePitch = mc.player.getXRot();
 
         FreeLookUtil.forced = true;
         FreeLookUtil.active = true;
 
-        mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+        mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
     }
 
     private void stopLook() {
@@ -87,7 +87,7 @@ public class FreeLook extends Module {
         }
 
         if (mc.options != null) {
-            mc.options.setPerspective(Perspective.FIRST_PERSON);
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
         }
     }
 }

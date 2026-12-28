@@ -1,9 +1,15 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
@@ -19,17 +25,18 @@ import daunleak.base.module.api.settings.impl.ColorSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -91,7 +98,7 @@ public class TotemGhost extends Module implements ModulePreview {
     };
 
     private final List<Ghost> ghosts = new ArrayList<>();
-    private final BufferAllocator allocator = new BufferAllocator(1 << 14);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 14);
 
     @Override
     public void toggle() {
@@ -126,11 +133,11 @@ public class TotemGhost extends Module implements ModulePreview {
 
     @EventHandler
     public void onPacket(EventPacket e) {
-        if (!(e.getPacket() instanceof EntityStatusS2CPacket packet)) return;
-        if (packet.getStatus() != 35) return;
-        if (mc.world == null) return;
+        if (!(e.getPacket() instanceof ClientboundEntityEventPacket packet)) return;
+        if (packet.getEventId() != 35) return;
+        if (mc.level == null) return;
 
-        Entity entity = packet.getEntity(mc.world);
+        Entity entity = packet.getEntity(mc.level);
         if (entity == null) return;
 
         spawnGhost(entity);
@@ -139,22 +146,22 @@ public class TotemGhost extends Module implements ModulePreview {
     public void spawnGhost(Entity entity) {
         if (!isEnabled() || entity == null) return;
 
-        Ghost g = new Ghost(entity.getEntityPos(), entity.getYaw());
+        Ghost g = new Ghost(entity.position(), entity.getYRot());
 
         if (entity instanceof LivingEntity le) {
-            g.bodyYaw = le.getBodyYaw();
-            g.headYawDeg = MathHelper.clamp(MathHelper.wrapDegrees(le.getHeadYaw() - le.getBodyYaw()), -75F, 75F);
+            g.bodyYaw = le.getVisualRotationYInDegrees();
+            g.headYawDeg = Mth.clamp(Mth.wrapDegrees(le.getYHeadRot() - le.getVisualRotationYInDegrees()), -75F, 75F);
 
-            float limbAngle = le.limbAnimator.getAnimationProgress();
-            float limbDist = Math.min(le.limbAnimator.getSpeed(), 1F);
+            float limbAngle = le.walkAnimation.position();
+            float limbDist = Math.min(le.walkAnimation.speed(), 1F);
 
-            g.partPitchDeg[0] = le.getPitch();
-            g.partPitchDeg[2] = (float) Math.toDegrees(MathHelper.cos(limbAngle * 0.6662F + (float) Math.PI) * 2.0F * limbDist * 0.5F);
-            g.partPitchDeg[3] = (float) Math.toDegrees(MathHelper.cos(limbAngle * 0.6662F) * 2.0F * limbDist * 0.5F);
-            g.partPitchDeg[4] = (float) Math.toDegrees(MathHelper.cos(limbAngle * 0.6662F) * 1.4F * limbDist);
-            g.partPitchDeg[5] = (float) Math.toDegrees(MathHelper.cos(limbAngle * 0.6662F + (float) Math.PI) * 1.4F * limbDist);
+            g.partPitchDeg[0] = le.getXRot();
+            g.partPitchDeg[2] = (float) Math.toDegrees(Mth.cos(limbAngle * 0.6662F + (float) Math.PI) * 2.0F * limbDist * 0.5F);
+            g.partPitchDeg[3] = (float) Math.toDegrees(Mth.cos(limbAngle * 0.6662F) * 2.0F * limbDist * 0.5F);
+            g.partPitchDeg[4] = (float) Math.toDegrees(Mth.cos(limbAngle * 0.6662F) * 1.4F * limbDist);
+            g.partPitchDeg[5] = (float) Math.toDegrees(Mth.cos(limbAngle * 0.6662F + (float) Math.PI) * 1.4F * limbDist);
         } else {
-            g.bodyYaw = entity.getYaw();
+            g.bodyYaw = entity.getYRot();
         }
 
         ghosts.add(g);
@@ -162,7 +169,7 @@ public class TotemGhost extends Module implements ModulePreview {
 
     @EventHandler
     public void onRender3D(EventRender3D e) {
-        if (ghosts.isEmpty() || mc.player == null || mc.world == null) return;
+        if (ghosts.isEmpty() || mc.player == null || mc.level == null) return;
 
         long now = System.currentTimeMillis();
         long durMs = (long) (duration.getValue() * 1000F);
@@ -173,8 +180,8 @@ public class TotemGhost extends Module implements ModulePreview {
         int cg = (baseColor >> 8) & 0xFF;
         int cb = baseColor & 0xFF;
 
-        MatrixStack matrices = e.getMatrixStack();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        PoseStack matrices = e.getMatrixStack();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
 
         Iterator<Ghost> it = ghosts.iterator();
         while (it.hasNext()) {
@@ -194,38 +201,38 @@ public class TotemGhost extends Module implements ModulePreview {
             double gy = g.y - cam.y + ease * riseH;
             double gz = g.z - cam.z;
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(gx, gy, gz);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-g.bodyYaw + t * 40F));
+            matrices.rotate(Axis.YP.rotationDegrees(-g.bodyYaw + t * 40F));
 
             for (int i = 0; i < PART_COUNT; i++) {
                 float pitch = g.partPitchDeg[i];
                 float yawOff = i == 0 ? g.headYawDeg : 0F;
                 if (pitch == 0F && yawOff == 0F) {
-                    g.partMatrices[i].set(matrices.peek().getPositionMatrix());
+                    g.partMatrices[i].set(matrices.last().pose());
                     continue;
                 }
                 float[] pv = PIVOTS[i];
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(pv[0], pv[1], pv[2]);
-                if (yawOff != 0F) matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yawOff));
-                if (pitch != 0F) matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitch));
+                if (yawOff != 0F) matrices.rotate(Axis.YP.rotationDegrees(-yawOff));
+                if (pitch != 0F) matrices.rotate(Axis.XP.rotationDegrees(pitch));
                 matrices.translate(-pv[0], -pv[1], -pv[2]);
-                g.partMatrices[i].set(matrices.peek().getPositionMatrix());
-                matrices.pop();
+                g.partMatrices[i].set(matrices.last().pose());
+                matrices.popPose();
             }
-            matrices.pop();
+            matrices.popPose();
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(gx, gy + 1.1, gz);
-            matrices.multiply(mc.gameRenderer.getCamera().getRotation());
-            g.glowMatrix.set(matrices.peek().getPositionMatrix());
-            matrices.pop();
+            matrices.rotate(mc.gameRenderer.mainCamera().rotation());
+            g.glowMatrix.set(matrices.last().pose());
+            matrices.popPose();
         }
 
         if (ghosts.isEmpty()) return;
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
 
         VertexConsumer buf = immediate.getBuffer(FILL_LAYER);
         for (Ghost g : ghosts) {
@@ -255,7 +262,7 @@ public class TotemGhost extends Module implements ModulePreview {
             drawGlow(buf, g.glowMatrix, cr, cg, cb, (int) (160 * g.alphaValue), 0.7F);
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     private static float corner(float[] p, int bit, int axis) {
@@ -265,24 +272,24 @@ public class TotemGhost extends Module implements ModulePreview {
     private static void drawBoxFill(VertexConsumer buf, Matrix4f m, float[] p, int r, int g, int b, int alpha) {
         for (int[] face : FACES) {
             for (int idx : face) {
-                buf.vertex(m, corner(p, idx, 0), corner(p, idx, 1), corner(p, idx, 2)).color(r, g, b, alpha);
+                buf.addVertex(m, corner(p, idx, 0), corner(p, idx, 1), corner(p, idx, 2)).setColor(r, g, b, alpha);
             }
         }
     }
 
     private static void drawBoxLines(VertexConsumer buf, Matrix4f m, float[] p, int r, int g, int b, int alpha) {
         for (int[] edge : EDGES) {
-            buf.vertex(m, corner(p, edge[0], 0), corner(p, edge[0], 1), corner(p, edge[0], 2)).color(r, g, b, alpha);
-            buf.vertex(m, corner(p, edge[1], 0), corner(p, edge[1], 1), corner(p, edge[1], 2)).color(r, g, b, alpha);
+            buf.addVertex(m, corner(p, edge[0], 0), corner(p, edge[0], 1), corner(p, edge[0], 2)).setColor(r, g, b, alpha);
+            buf.addVertex(m, corner(p, edge[1], 0), corner(p, edge[1], 1), corner(p, edge[1], 2)).setColor(r, g, b, alpha);
         }
     }
 
     private static void drawGlow(VertexConsumer buf, Matrix4f m, int r, int g, int b, int alpha, float s) {
         if (alpha <= 0) return;
-        buf.vertex(m, -s, -s, 0).color(r, g, b, alpha).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buf.vertex(m, s, -s, 0).color(r, g, b, alpha).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buf.vertex(m, s, s, 0).color(r, g, b, alpha).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buf.vertex(m, -s, s, 0).color(r, g, b, alpha).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
+        buf.addVertex(m, -s, -s, 0).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buf.addVertex(m, s, -s, 0).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buf.addVertex(m, s, s, 0).setColor(r, g, b, alpha).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buf.addVertex(m, -s, s, 0).setColor(r, g, b, alpha).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
     }
 
     private static class Ghost {
@@ -295,7 +302,7 @@ public class TotemGhost extends Module implements ModulePreview {
         final Matrix4f[] partMatrices = new Matrix4f[PART_COUNT];
         final Matrix4f glowMatrix = new Matrix4f();
 
-        Ghost(Vec3d pos, float yaw) {
+        Ghost(Vec3 pos, float yaw) {
             this.x = pos.x;
             this.y = pos.y;
             this.z = pos.z;
@@ -307,67 +314,65 @@ public class TotemGhost extends Module implements ModulePreview {
         }
     }
 
-    private static final Identifier GLOW_TEXTURE_BIG = Identifier.of("client", "textures/visuals/particles_1.png");
-    private static final Identifier GLOW_TEXTURE_SMALL = Identifier.of("client", "textures/visuals/particles_2.png");
+    private static final Identifier GLOW_TEXTURE_BIG = Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_1.png");
+    private static final Identifier GLOW_TEXTURE_SMALL = Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png");
 
-    private static final RenderPipeline FILL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "totem_ghost_fill"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline FILL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "totem_ghost_fill"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer FILL_LAYER = RenderLayer.of(
+    private static final RenderType FILL_LAYER = RenderType.create(
             "totem_ghost_fill",
-            RenderSetup.builder(FILL_PIPELINE).translucent().expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(FILL_PIPELINE).sortOnUpload().createRenderSetup()
     );
 
-    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "totem_ghost_lines"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "totem_ghost_lines"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer LINE_LAYER = RenderLayer.of(
+    private static final RenderType LINE_LAYER = RenderType.create(
             "totem_ghost_lines",
-            RenderSetup.builder(LINE_PIPELINE).expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(LINE_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderPipeline GLOW_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "totem_ghost_glow"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline GLOW_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "totem_ghost_glow"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer GLOW_LAYER_BIG = RenderLayer.of(
+    private static final RenderType GLOW_LAYER_BIG = RenderType.create(
             "totem_ghost_glow_big",
             RenderSetup.builder(GLOW_PIPELINE)
-                    .texture("Sampler0", GLOW_TEXTURE_BIG)
-                    .translucent()
-                    .expectedBufferSize(1 << 10)
-                    .build()
+                    .withTexture("Sampler0", GLOW_TEXTURE_BIG)
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 
-    private static final RenderLayer GLOW_LAYER_SMALL = RenderLayer.of(
+    private static final RenderType GLOW_LAYER_SMALL = RenderType.create(
             "totem_ghost_glow_small",
             RenderSetup.builder(GLOW_PIPELINE)
-                    .texture("Sampler0", GLOW_TEXTURE_SMALL)
-                    .translucent()
-                    .expectedBufferSize(1 << 10)
-                    .build()
+                    .withTexture("Sampler0", GLOW_TEXTURE_SMALL)
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 }

@@ -7,14 +7,13 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.player.PlayerEntity;
-
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 @ModuleInfo(
         name = "AntiBot",
@@ -41,43 +40,43 @@ public class AntiBot extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             BOT_LIST.clear();
             return;
         }
 
-        for (Entity entity : mc.world.getEntities()) {
-            if (entity instanceof PlayerEntity player && entity != mc.player) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity instanceof Player player && entity != mc.player) {
                 if (checkIsBot(player)) {
-                    BOT_LIST.add(player.getUuid());
+                    BOT_LIST.add(player.getUUID());
                 } else {
-                    BOT_LIST.remove(player.getUuid());
+                    BOT_LIST.remove(player.getUUID());
                 }
             }
         }
     }
 
-    private boolean checkIsBot(PlayerEntity player) {
-        if (player.getUuid() == null) return true;
+    private boolean checkIsBot(Player player) {
+        if (player.getUUID() == null) return true;
 
         if (uuidCheck.getValue()) {
-            if (player.getUuid().version() == 2 || player.getUuid().toString().startsWith("00000000-0000-")) {
+            if (player.getUUID().version() == 2 || player.getUUID().toString().startsWith("00000000-0000-")) {
                 return true;
             }
         }
 
-        if (tabCheck.getValue() && mc.getNetworkHandler() != null) {
-            PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
+        if (tabCheck.getValue() && mc.getConnection() != null) {
+            PlayerInfo entry = mc.getConnection().getPlayerInfo(player.getUUID());
             if (entry == null || entry.getLatency() < 0) {
                 return true;
             }
         }
 
-        if (invisibleCheck.getValue() && (player.isInvisible() || player.isInvisibleTo(mc.player)) && !player.isSneaking()) {
-            boolean hasInvisPotion = player.hasStatusEffect(StatusEffects.INVISIBILITY);
+        if (invisibleCheck.getValue() && (player.isInvisible() || player.isInvisibleTo(mc.player)) && !player.isShiftKeyDown()) {
+            boolean hasInvisPotion = player.hasEffect(MobEffects.INVISIBILITY);
             AttackAura aura = AttackAura.get();
             boolean auraTargetsInvis = aura != null && aura.isEnabled() && aura.targets.getValue("Невидимок");
-            boolean inTab = mc.getNetworkHandler() != null && mc.getNetworkHandler().getPlayerListEntry(player.getUuid()) != null;
+            boolean inTab = mc.getConnection() != null && mc.getConnection().getPlayerInfo(player.getUUID()) != null;
 
             if (!hasInvisPotion && !(auraTargetsInvis && inTab)) {
                 if (mc.player.distanceTo(player) < 3.5) {
@@ -97,7 +96,7 @@ public class AntiBot extends Module {
     public static boolean isBot(Entity entity) {
         AntiBot antiBot = get();
         if (antiBot == null || !antiBot.isEnabled()) return false;
-        if (!(entity instanceof PlayerEntity player)) return false;
-        return BOT_LIST.contains(player.getUuid()) || antiBot.checkIsBot(player);
+        if (!(entity instanceof Player player)) return false;
+        return BOT_LIST.contains(player.getUUID()) || antiBot.checkIsBot(player);
     }
 }

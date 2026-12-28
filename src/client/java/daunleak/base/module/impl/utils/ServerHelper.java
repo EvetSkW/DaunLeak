@@ -15,25 +15,24 @@ import daunleak.base.module.impl.movement.InventoryMove;
 import daunleak.base.module.impl.movement.Sprint;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.ChargedProjectilesComponent;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.consume.UseAction;
-import net.minecraft.potion.Potion;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
-
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.component.ChargedProjectiles;
 @ModuleInfo(
         name = "ServerHelper",
         desc = "Полезные утилиты под популярные сервера",
@@ -109,7 +108,7 @@ public class ServerHelper extends Module {
 
     private static ItemStack createPotionStack(int color) {
         ItemStack stack = new ItemStack(Items.SPLASH_POTION);
-        stack.set(DataComponentTypes.POTION_CONTENTS, new PotionContentsComponent(Optional.<RegistryEntry<Potion>>empty(), Optional.of(color), List.<StatusEffectInstance>of(), Optional.<String>empty()));
+        stack.set(DataComponents.POTION_CONTENTS, new PotionContents(Optional.<Holder<Potion>>empty(), Optional.of(color), List.<MobEffectInstance>of(), Optional.<String>empty()));
         return stack;
     }
 
@@ -184,7 +183,7 @@ public class ServerHelper extends Module {
         public boolean matches(ItemStack stack) {
             if (stack.isEmpty() || stack.getItem() != item()) return false;
             if (query != null) {
-                return stack.getName().getString().toLowerCase(Locale.ROOT).contains(query);
+                return stack.getHoverName().getString().toLowerCase(Locale.ROOT).contains(query);
             }
             return true;
         }
@@ -209,8 +208,8 @@ public class ServerHelper extends Module {
     public int getItemCountForBind(HelperBind bind) {
         if (mc.player == null) return 0;
         int count = 0;
-        for (int i = 0; i < mc.player.getInventory().size(); i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (bind.matches(stack)) {
                 count += stack.getCount();
             }
@@ -220,8 +219,8 @@ public class ServerHelper extends Module {
 
     public ItemStack findStackForBind(HelperBind bind) {
         if (mc.player == null) return null;
-        for (int i = 0; i < mc.player.getInventory().size(); i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (bind.matches(stack)) {
                 return stack;
             }
@@ -256,7 +255,7 @@ public class ServerHelper extends Module {
             mc.player.setSprinting(false);
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         }
     }
 
@@ -271,7 +270,7 @@ public class ServerHelper extends Module {
 
     @EventHandler
     public void onBinding(EventKey event) {
-        if (mc.currentScreen != null) return;
+        if (mc.gui.screen() != null) return;
 
         if (event.getKey() == crossbowKey.get()) {
             crossbowPending = true;
@@ -323,7 +322,7 @@ public class ServerHelper extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             pendingItem = null;
             pendingAction = null;
             bypassTicks = 0;
@@ -333,8 +332,8 @@ public class ServerHelper extends Module {
 
         if (bypassTicks > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
             bypassTicks--;
 
@@ -361,12 +360,12 @@ public class ServerHelper extends Module {
         }
 
         if (pendingAction != null || pendingItem != null) {
-            if (pendingAction != null && mc.player.getItemCooldownManager().isCoolingDown(new ItemStack(pendingAction.item))) {
+            if (pendingAction != null && mc.player.getCooldowns().isOnCooldown(new ItemStack(pendingAction.item))) {
                 NotificationManager.send("У предмета " + pendingAction.cooldownName + " есть кд", NotificationManager.Type.WARNING, getCategory().getIcon());
                 pendingAction = null;
                 return;
             }
-            if (pendingItem != null && mc.player.getItemCooldownManager().isCoolingDown(new ItemStack(pendingItem))) {
+            if (pendingItem != null && mc.player.getCooldowns().isOnCooldown(new ItemStack(pendingItem))) {
                 pendingItem = null;
                 return;
             }
@@ -384,8 +383,8 @@ public class ServerHelper extends Module {
 
         if (mc.player != null) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
         }
     }
@@ -397,20 +396,20 @@ public class ServerHelper extends Module {
     }
 
     private void useAction(Action action) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
 
-        float pitch = mc.player.getPitch();
+        float pitch = mc.player.getXRot();
 
-        if (matchesAction(mc.player.getMainHandStack(), action)) {
-            mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), pitch));
-            mc.player.swingHand(Hand.MAIN_HAND);
+        if (matchesAction(mc.player.getMainHandItem(), action)) {
+            mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), pitch));
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             NotificationManager.send(action.successText, NotificationManager.Type.INFO, getCategory().getIcon());
             return;
         }
 
-        if (matchesAction(mc.player.getOffHandStack(), action)) {
-            mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.OFF_HAND, 0, mc.player.getYaw(), pitch));
-            mc.player.swingHand(Hand.OFF_HAND);
+        if (matchesAction(mc.player.getOffhandItem(), action)) {
+            mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.OFF_HAND, 0, mc.player.getYRot(), pitch));
+            mc.player.swing(InteractionHand.OFF_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             NotificationManager.send(action.successText, NotificationManager.Type.INFO, getCategory().getIcon());
             return;
         }
@@ -433,41 +432,41 @@ public class ServerHelper extends Module {
     }
 
     private void useFromHotbarPacket(int hotbarSlot, float pitch) {
-        if (mc.player == null || mc.player.networkHandler == null) return;
+        if (mc.player == null || mc.player.connection == null) return;
         int previousSlot = mc.player.getInventory().getSelectedSlot();
 
         if (hotbarSlot != previousSlot) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(hotbarSlot));
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(hotbarSlot));
         }
 
-        mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), pitch));
-        mc.player.swingHand(Hand.MAIN_HAND);
+        mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), pitch));
+        mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
         if (hotbarSlot != previousSlot) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(previousSlot));
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(previousSlot));
         }
     }
 
     private void useFromInventoryPacket(int inventorySlot, float pitch) {
-        if (mc.player == null || mc.interactionManager == null || mc.player.networkHandler == null) return;
+        if (mc.player == null || mc.gameMode == null || mc.player.connection == null) return;
         int previousSlot = mc.player.getInventory().getSelectedSlot();
         int tempSlot = findTemporaryHotbarSlot();
         if (tempSlot == -1) tempSlot = (previousSlot == 8 ? 7 : 8);
 
-        mc.interactionManager.clickSlot(0, inventorySlot, tempSlot, SlotActionType.SWAP, mc.player);
+        mc.gameMode.handleContainerInput(0, inventorySlot, tempSlot, ContainerInput.SWAP, mc.player);
 
         if (tempSlot != previousSlot) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(tempSlot));
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(tempSlot));
         }
 
-        mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), pitch));
-        mc.player.swingHand(Hand.MAIN_HAND);
+        mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), pitch));
+        mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
         if (tempSlot != previousSlot) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(previousSlot));
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(previousSlot));
         }
 
-        mc.interactionManager.clickSlot(0, inventorySlot, tempSlot, SlotActionType.SWAP, mc.player);
+        mc.gameMode.handleContainerInput(0, inventorySlot, tempSlot, ContainerInput.SWAP, mc.player);
     }
 
     private int findTemporaryHotbarSlot() {
@@ -478,12 +477,12 @@ public class ServerHelper extends Module {
                 continue;
             }
 
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (stack.isEmpty()) {
                 return slot;
             }
 
-            if (stack.getUseAction() == UseAction.NONE) {
+            if (stack.getUseAnimation() == ItemUseAnimation.NONE) {
                 fallback = slot;
             }
         }
@@ -493,7 +492,7 @@ public class ServerHelper extends Module {
 
     private int findMatchingSlot(Action action, int start, int end) {
         for (int slot = start; slot <= end; slot++) {
-            if (matchesAction(mc.player.getInventory().getStack(slot), action)) {
+            if (matchesAction(mc.player.getInventory().getItem(slot), action)) {
                 return slot;
             }
         }
@@ -510,48 +509,48 @@ public class ServerHelper extends Module {
             return true;
         }
 
-        return stack.getName().getString().toLowerCase(Locale.ROOT).contains(action.query);
+        return stack.getHoverName().getString().toLowerCase(Locale.ROOT).contains(action.query);
     }
 
     private void fireCrossbow() {
-        if (crossbowKey.get() == -1 || mc.player == null || mc.player.networkHandler == null) return;
+        if (crossbowKey.get() == -1 || mc.player == null || mc.player.connection == null) return;
 
         for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (stack.getItem() != Items.CROSSBOW) continue;
 
-            ChargedProjectilesComponent charged = stack.get(DataComponentTypes.CHARGED_PROJECTILES);
+            ChargedProjectiles charged = stack.get(DataComponents.CHARGED_PROJECTILES);
             if (charged == null || charged.isEmpty()) continue;
 
             int oldSlot = mc.player.getInventory().getSelectedSlot();
 
             if (slot < 9) {
                 if (slot != oldSlot) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
                 }
                 for (int i = 0; i < 5; i++) {
-                    mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), mc.player.getPitch()));
+                    mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), mc.player.getXRot()));
                 }
-                mc.player.swingHand(Hand.MAIN_HAND);
+                mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 if (slot != oldSlot) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(oldSlot));
                 }
             } else {
                 int tempSlot = findTemporaryHotbarSlot();
                 if (tempSlot == -1) tempSlot = (oldSlot == 8 ? 7 : 8);
 
-                mc.interactionManager.clickSlot(0, slot, tempSlot, SlotActionType.SWAP, mc.player);
+                mc.gameMode.handleContainerInput(0, slot, tempSlot, ContainerInput.SWAP, mc.player);
                 if (tempSlot != oldSlot) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(tempSlot));
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(tempSlot));
                 }
                 for (int i = 0; i < 5; i++) {
-                    mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), mc.player.getPitch()));
+                    mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), mc.player.getXRot()));
                 }
-                mc.player.swingHand(Hand.MAIN_HAND);
+                mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 if (tempSlot != oldSlot) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(oldSlot));
                 }
-                mc.interactionManager.clickSlot(0, slot, tempSlot, SlotActionType.SWAP, mc.player);
+                mc.gameMode.handleContainerInput(0, slot, tempSlot, ContainerInput.SWAP, mc.player);
             }
 
             NotificationManager.send("Выстрелил из арбалета!", NotificationManager.Type.INFO, getCategory().getIcon());
@@ -562,25 +561,25 @@ public class ServerHelper extends Module {
     }
 
     private void useItemDirectly(Item item) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
 
-        float pitch = mc.player.getPitch();
+        float pitch = mc.player.getXRot();
 
-        if (mc.player.getMainHandStack().getItem() == item) {
-            mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.MAIN_HAND, 0, mc.player.getYaw(), pitch));
-            mc.player.swingHand(Hand.MAIN_HAND);
+        if (mc.player.getMainHandItem().getItem() == item) {
+            mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, mc.player.getYRot(), pitch));
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             return;
         }
 
-        if (mc.player.getOffHandStack().getItem() == item) {
-            mc.player.networkHandler.sendPacket(new PlayerInteractItemC2SPacket(Hand.OFF_HAND, 0, mc.player.getYaw(), pitch));
-            mc.player.swingHand(Hand.OFF_HAND);
+        if (mc.player.getOffhandItem().getItem() == item) {
+            mc.player.connection.send(new ServerboundUseItemPacket(InteractionHand.OFF_HAND, 0, mc.player.getYRot(), pitch));
+            mc.player.swing(InteractionHand.OFF_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             return;
         }
 
         int hotbarSlot = -1;
         for (int slot = 0; slot < 9; slot++) {
-            if (mc.player.getInventory().getStack(slot).getItem() == item) {
+            if (mc.player.getInventory().getItem(slot).getItem() == item) {
                 hotbarSlot = slot;
                 break;
             }
@@ -593,7 +592,7 @@ public class ServerHelper extends Module {
 
         int inventorySlot = -1;
         for (int slot = 9; slot < 36; slot++) {
-            if (mc.player.getInventory().getStack(slot).getItem() == item) {
+            if (mc.player.getInventory().getItem(slot).getItem() == item) {
                 inventorySlot = slot;
                 break;
             }

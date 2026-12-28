@@ -1,14 +1,5 @@
 package daunleak.base.display.interfaceimpl;
 
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectCategory;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.util.Identifier;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.manager.event_impl.MousePressEvent;
@@ -25,6 +16,15 @@ import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
 
 import java.util.*;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 
 public class Potions implements IMinecraft {
 
@@ -40,7 +40,7 @@ public class Potions implements IMinecraft {
     }
 
     public void onRender(DragSetting dragSetting, InterFace interFace, EventDisplay eventDisplay) {
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
 
         // 1. Сбор всех актуальных эффектов игрока индивидуально
         collectEffects();
@@ -194,31 +194,31 @@ public class Potions implements IMinecraft {
         displayedEffects.values().forEach(data -> data.active = false);
         if (mc.player == null) return;
 
-        Collection<StatusEffectInstance> currentEffects = mc.player.getStatusEffects();
+        Collection<MobEffectInstance> currentEffects = mc.player.getActiveEffects();
         if (currentEffects.isEmpty()) return;
 
         // Отображаем каждый активный эффект индивидуально
-        for (StatusEffectInstance effect : currentEffects) {
-            String rawName = effect.getEffectType().value().getName().getString();
+        for (MobEffectInstance effect : currentEffects) {
+            String rawName = effect.getEffect().value().getDisplayName().getString();
             int amplifier = effect.getAmplifier() + 1;
             String duration = getDurationString(effect);
-            boolean isNegative = effect.getEffectType().value().getCategory() == StatusEffectCategory.HARMFUL;
+            boolean isNegative = effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL;
 
-            addOrUpdateEffect(rawName, rawName, duration, amplifier, isNegative, effect.getDuration(), effect.getEffectType());
+            addOrUpdateEffect(rawName, rawName, duration, amplifier, isNegative, effect.getDuration(), effect.getEffect());
         }
     }
 
     private void setupPreviewData() {
-        addPreview("preview_strength", "\u0421\u0438\u043b\u0430", "56\u0441", 2, false, 1120, StatusEffects.STRENGTH);
-        addPreview("preview_speed", "\u0421\u043a\u043e\u0440\u043e\u0441\u0442\u044c", "4\u043c 56\u0441", 2, false, 5920, StatusEffects.SPEED);
-        addPreview("preview_resistance", "\u0421\u043e\u043f\u0440\u043e\u0442\u0438\u0432\u043b\u0435\u043d\u0438\u0435", "9\u043c 56\u0441", 1, false, 11920, StatusEffects.RESISTANCE);
-        addPreview("preview_fire_res", "\u041e\u0433\u043d\u0435\u0441\u0442\u043e\u0439\u043a\u043e\u0441\u0442\u044c", "9\u043c 56\u0441", 1, false, 11920, StatusEffects.FIRE_RESISTANCE);
-        addPreview("preview_regen", "\u0420\u0435\u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f", "45\u0441", 1, false, 900, StatusEffects.REGENERATION);
-        addPreview("preview_invis", "\u041d\u0435\u0432\u0438\u0434\u0438\u043c\u043e\u0441\u0442\u044c", "14\u043c 56\u0441", 1, false, 17920, StatusEffects.INVISIBILITY);
+        addPreview("preview_strength", "\u0421\u0438\u043b\u0430", "56\u0441", 2, false, 1120, MobEffects.STRENGTH);
+        addPreview("preview_speed", "\u0421\u043a\u043e\u0440\u043e\u0441\u0442\u044c", "4\u043c 56\u0441", 2, false, 5920, MobEffects.SPEED);
+        addPreview("preview_resistance", "\u0421\u043e\u043f\u0440\u043e\u0442\u0438\u0432\u043b\u0435\u043d\u0438\u0435", "9\u043c 56\u0441", 1, false, 11920, MobEffects.RESISTANCE);
+        addPreview("preview_fire_res", "\u041e\u0433\u043d\u0435\u0441\u0442\u043e\u0439\u043a\u043e\u0441\u0442\u044c", "9\u043c 56\u0441", 1, false, 11920, MobEffects.FIRE_RESISTANCE);
+        addPreview("preview_regen", "\u0420\u0435\u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f", "45\u0441", 1, false, 900, MobEffects.REGENERATION);
+        addPreview("preview_invis", "\u041d\u0435\u0432\u0438\u0434\u0438\u043c\u043e\u0441\u0442\u044c", "14\u043c 56\u0441", 1, false, 17920, MobEffects.INVISIBILITY);
     }
 
     private void addPreview(String key, String name, String duration, int lvl, boolean negative,
-                            int durationTicks, RegistryEntry<StatusEffect> effectType) {
+                            int durationTicks, Holder<MobEffect> effectType) {
         EffectData data = displayedEffects.computeIfAbsent(key, k -> {
             EffectData d = new EffectData(k, name, duration, lvl, negative, durationTicks, effectType);
             d.animation.set(1.0F);
@@ -289,33 +289,33 @@ public class Potions implements IMinecraft {
         }
     }
 
-    private void drawEffectIcon(EventDisplay eventDisplay, RegistryEntry<StatusEffect> effectType, float x, float y, float iconSize, float alpha) {
+    private void drawEffectIcon(EventDisplay eventDisplay, Holder<MobEffect> effectType, float x, float y, float iconSize, float alpha) {
         if (alpha <= 0.01F) return;
         Identifier effectTex = getEffectTexture(effectType);
 
-        var matrices = eventDisplay.getDrawContext().getMatrices();
+        var matrices = eventDisplay.getDrawContext().pose();
 
         matrices.pushMatrix();
         matrices.translate(x, y);
 
         matrices.scale(iconSize / 12F, iconSize / 12F);
 
-        eventDisplay.getDrawContext().drawGuiTexture(RenderPipelines.GUI_TEXTURED, effectTex,
-                0, 0, 12, 12, ColorUtil.getColor(255, alpha));
+        eventDisplay.getDrawContext().blitSprite(RenderPipelines.GUI_TEXTURED, effectTex,
+                0, 0, 12, 12);
 
         matrices.popMatrix();
     }
 
-    private static Identifier getEffectTexture(RegistryEntry<StatusEffect> effect) {
-        if (effect == null) return Identifier.ofVanilla("mob_effect/speed");
-        return effect.getKey()
-                .map(RegistryKey::getValue)
-                .map(id -> id.withPrefixedPath("mob_effect/"))
-                .orElse(Identifier.ofVanilla("mob_effect/speed"));
+    private static Identifier getEffectTexture(Holder<MobEffect> effect) {
+        if (effect == null) return Identifier.withDefaultNamespace("mob_effect/speed");
+        return effect.unwrapKey()
+                .map(ResourceKey::identifier)
+                .map(id -> id.withPrefix("mob_effect/"))
+                .orElse(Identifier.withDefaultNamespace("mob_effect/speed"));
     }
 
-    private String getDurationString(StatusEffectInstance effect) {
-        if (effect.isInfinite()) return "\u221e";
+    private String getDurationString(MobEffectInstance effect) {
+        if (effect.isInfiniteDuration()) return "\u221e";
         int totalSeconds = effect.getDuration() / 20;
         return formatDuration(totalSeconds);
     }
@@ -335,7 +335,7 @@ public class Potions implements IMinecraft {
     }
 
     private void addOrUpdateEffect(String key, String name, String duration, int lvl, boolean negative,
-                                   int durationTicks, RegistryEntry<StatusEffect> effectType) {
+                                   int durationTicks, Holder<MobEffect> effectType) {
         EffectData data = displayedEffects.computeIfAbsent(key, k -> new EffectData(
                 k, name, duration, lvl, negative, durationTicks, effectType
         ));
@@ -366,10 +366,10 @@ public class Potions implements IMinecraft {
         boolean negative;
         int durationTicks;
         int lvl;
-        RegistryEntry<StatusEffect> effectType;
+        Holder<MobEffect> effectType;
 
         public EffectData(String key, String name, String duration, int lvl, boolean negative, int durationTicks,
-                          RegistryEntry<StatusEffect> effectType) {
+                          Holder<MobEffect> effectType) {
             this.key = key;
             this.name = name;
             this.duration = duration;

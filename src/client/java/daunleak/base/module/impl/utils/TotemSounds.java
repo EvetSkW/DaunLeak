@@ -14,17 +14,16 @@ import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.notification.NotificationManager;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.other.SoundUtil;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.text.Text;
-
 import java.awt.*;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 
 @ModuleInfo(
         name = "TotemSounds",
@@ -63,9 +62,9 @@ public class TotemSounds extends Module {
     }
 
     public static File getSoundsDir() {
-        File dir = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+        File dir = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
         if (!dir.exists()) {
-            File alt = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+            File alt = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
             if (alt.exists()) {
                 return alt;
             }
@@ -107,7 +106,7 @@ public class TotemSounds extends Module {
                     } else {
                         mc.execute(() -> {
                             if (mc.player != null) {
-                                mc.player.sendMessage(Text.literal("§cОшибка: выберите .wav файл"), false);
+                                mc.player.sendSystemMessage(Component.literal("§cОшибка: выберите .wav файл"));
                             }
                         });
                     }
@@ -116,7 +115,7 @@ public class TotemSounds extends Module {
                 e.printStackTrace();
                 mc.execute(() -> {
                     if (mc.player != null) {
-                        mc.player.sendMessage(Text.literal("§cОшибка при открытии проводника: " + e.getMessage()), false);
+                        mc.player.sendSystemMessage(Component.literal("§cОшибка при открытии проводника: " + e.getMessage()));
                     }
                 });
             }
@@ -149,7 +148,7 @@ public class TotemSounds extends Module {
                 mc.execute(() -> {
                     NotificationManager.send("Звук тотема загружен: " + file.getName(), NotificationManager.Type.INFO);
                     if (mc.player != null) {
-                        mc.player.sendMessage(Text.literal("§aКастомный звук тотема загружен: " + file.getName()), false);
+                        mc.player.sendSystemMessage(Component.literal("§aКастомный звук тотема загружен: " + file.getName()));
                     }
                     playSelectedSound();
                 });
@@ -158,7 +157,7 @@ public class TotemSounds extends Module {
                 mc.execute(() -> {
                     NotificationManager.send("Ошибка загрузки .wav", NotificationManager.Type.WARNING);
                     if (mc.player != null) {
-                        mc.player.sendMessage(Text.literal("§cОшибка при сохранении звука: " + e.getMessage()), false);
+                        mc.player.sendSystemMessage(Component.literal("§cОшибка при сохранении звука: " + e.getMessage()));
                     }
                 });
             }
@@ -174,7 +173,7 @@ public class TotemSounds extends Module {
             }
             customSoundFile = null;
             if (mc.player != null) {
-                mc.player.sendMessage(Text.literal("§cКастомный звук тотема удален"), false);
+                mc.player.sendSystemMessage(Component.literal("§cКастомный звук тотема удален"));
             }
             NotificationManager.send("Кастомный звук удален", NotificationManager.Type.INFO);
         } catch (Exception e) {
@@ -251,10 +250,10 @@ public class TotemSounds extends Module {
     @EventHandler
     public void onPacket(EventPacket event) {
         if (event.getType() != EventPacket.Type.RECEIVE || event.getPacket() == null) return;
-        if (!(event.getPacket() instanceof EntityStatusS2CPacket packet)) return;
-        if (packet.getStatus() != 35 || mc.world == null || mc.player == null) return;
+        if (!(event.getPacket() instanceof ClientboundEntityEventPacket packet)) return;
+        if (packet.getEventId() != 35 || mc.level == null || mc.player == null) return;
 
-        Entity entity = packet.getEntity(mc.world);
+        Entity entity = packet.getEntity(mc.level);
         if (entity == null || entity == mc.player) return;
 
         boolean isTarget = (AttackAura.target != null && AttackAura.target == entity)

@@ -1,43 +1,44 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class BlurPipeline implements DrawBatcher.Batched {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/blur");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/blur");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/blur");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/blur");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/blur");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/blur");
 
     private static final float FIXED_GUI_SCALE = 2.0f;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("BlurData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -56,15 +57,15 @@ public class BlurPipeline implements DrawBatcher.Batched {
     private final ArrayList<GpuBuffer> pendingDraws = new ArrayList<>();
 
     private int getFixedScaledWidth() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return 960;
-        return (int) Math.ceil((double) client.getWindow().getFramebufferWidth() / FIXED_GUI_SCALE);
+        return (int) Math.ceil((double) client.getWindow().getWidth() / FIXED_GUI_SCALE);
     }
 
     private int getFixedScaledHeight() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return 540;
-        return (int) Math.ceil((double) client.getWindow().getFramebufferHeight() / FIXED_GUI_SCALE);
+        return (int) Math.ceil((double) client.getWindow().getHeight() / FIXED_GUI_SCALE);
     }
 
     private void ensureInitialized() {
@@ -121,8 +122,8 @@ public class BlurPipeline implements DrawBatcher.Batched {
         ScreenBlur.markUsed();
         if (!ScreenBlur.isReady()) return;
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
 
         ensureInitialized();
 
@@ -173,15 +174,15 @@ public class BlurPipeline implements DrawBatcher.Batched {
             return;
         }
 
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
-        pass.setPipeline(PIPELINE);
-        pass.setVertexBuffer(0, dummyVertexBuffer);
-        pass.bindTexture("Sampler0", ScreenBlur.getBlurredView(), sampler);
+        pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+        pass.setVertexBuffer(0, dummyVertexBuffer.slice());
+        pass.setUniform("Sampler0", ScreenBlur.getBlurredView(), sampler);
 
         for (GpuBuffer uniformBuffer : pendingDraws) {
             pass.setUniform("BlurData", uniformBuffer);
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
 
         pendingDraws.clear();

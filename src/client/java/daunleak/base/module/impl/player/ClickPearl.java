@@ -10,16 +10,16 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BindSetting;
 import daunleak.base.utils.math.InvUtil;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.item.consume.UseAction;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "ClickPearl",
@@ -35,7 +35,7 @@ public class ClickPearl extends Module {
     private boolean pearlUsed;
     private int ticksExisted;
     private int activeStage;
-    private Hand activeHand;
+    private InteractionHand activeHand;
     private int activeInventorySlot = -1;
     private int activeHotbarSlot = -1;
     private int activePreviousSlot = -1;
@@ -61,7 +61,7 @@ public class ClickPearl extends Module {
 
     @EventHandler
     public void onKey(final EventKey event) {
-        if (mc.currentScreen != null) return;
+        if (mc.gui.screen() != null) return;
         if (event.getKey() != key.get()) return;
         pearlUsed = true;
     }
@@ -75,13 +75,13 @@ public class ClickPearl extends Module {
             }
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         }
     }
 
     @EventHandler
     public void onEvent(final EventUpdate event) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             pearlUsed = false;
             resetState();
             return;
@@ -101,24 +101,24 @@ public class ClickPearl extends Module {
     }
 
     private void startLegitPearl() {
-        if (mc.player.getItemCooldownManager().isCoolingDown(Items.ENDER_PEARL.getDefaultStack())) {
+        if (mc.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) {
             NotificationManager.send("У жемчуга есть кд", NotificationManager.Type.WARNING, getCategory().getIcon());
             return;
         }
 
-        if (mc.player.getMainHandStack().isOf(Items.ENDER_PEARL)) {
-            startLegitUse(Hand.MAIN_HAND, -1);
+        if (mc.player.getMainHandItem().is(Items.ENDER_PEARL)) {
+            startLegitUse(InteractionHand.MAIN_HAND, -1);
             return;
         }
 
-        if (mc.player.getOffHandStack().isOf(Items.ENDER_PEARL)) {
-            startLegitUse(Hand.OFF_HAND, -1);
+        if (mc.player.getOffhandItem().is(Items.ENDER_PEARL)) {
+            startLegitUse(InteractionHand.OFF_HAND, -1);
             return;
         }
 
         int hotbarSlot = InvUtil.findnew(Items.ENDER_PEARL, 0, 9);
         if (hotbarSlot != -1) {
-            startLegitUse(Hand.MAIN_HAND, hotbarSlot);
+            startLegitUse(InteractionHand.MAIN_HAND, hotbarSlot);
             return;
         }
 
@@ -132,7 +132,7 @@ public class ClickPearl extends Module {
         NotificationManager.send("Жемчуг не найден!", NotificationManager.Type.WARNING, getCategory().getIcon());
     }
 
-    private void startLegitUse(Hand hand, int hotbarSlot) {
+    private void startLegitUse(InteractionHand hand, int hotbarSlot) {
         activeHand = hand;
         activeInventorySlot = -1;
         activeHotbarSlot = hotbarSlot;
@@ -142,7 +142,7 @@ public class ClickPearl extends Module {
     }
 
     private void startLegitUseFromInventory(int inventorySlot, int tempSlot) {
-        activeHand = Hand.MAIN_HAND;
+        activeHand = InteractionHand.MAIN_HAND;
         activeInventorySlot = inventorySlot;
         activeHotbarSlot = tempSlot;
         activePreviousSlot = mc.player.getInventory().getSelectedSlot();
@@ -151,7 +151,7 @@ public class ClickPearl extends Module {
     }
 
     private void processLegitUse() {
-        if (mc.player == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.gameMode == null) {
             resetState();
             return;
         }
@@ -160,11 +160,11 @@ public class ClickPearl extends Module {
             beginLegitUsePause();
 
             if (activeInventorySlot != -1) {
-                mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-                mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+                mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+                mc.player.connection.send(new ServerboundContainerClosePacket(0));
             }
 
-            if (activeHand == Hand.MAIN_HAND && activeHotbarSlot != -1) {
+            if (activeHand == InteractionHand.MAIN_HAND && activeHotbarSlot != -1) {
                 selectHotbarSlot(activeHotbarSlot);
             }
 
@@ -174,8 +174,8 @@ public class ClickPearl extends Module {
 
         if (activeStage == 2) {
             beginLegitUsePause();
-            mc.interactionManager.interactItem(mc.player, activeHand);
-            mc.player.swingHand(activeHand);
+            mc.gameMode.useItem(mc.player, activeHand);
+            mc.player.swing(activeHand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             NotificationManager.send("Кинул жемчуг!", NotificationManager.Type.INFO, getCategory().getIcon());
             activeStage = 3;
             return;
@@ -199,13 +199,13 @@ public class ClickPearl extends Module {
     private void restoreLegitUseState() {
         if (mc.player == null) return;
 
-        if (activeHand == Hand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
+        if (activeHand == InteractionHand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
             selectHotbarSlot(activePreviousSlot);
         }
 
-        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.interactionManager != null) {
-            mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.gameMode != null) {
+            mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
     }
 
@@ -220,27 +220,27 @@ public class ClickPearl extends Module {
     private void beginLegitUsePause() {
         slowingTicks = Math.max(slowingTicks, 2);
 
-        if (mc.player == null || mc.player.networkHandler == null) return;
+        if (mc.player == null || mc.player.connection == null) return;
 
-        mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
+        mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
 
         if (mc.player.isSprinting()) {
             mc.player.setSprinting(false);
-            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
         }
     }
 
     private void restoreMovementInput() {
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 
     private void selectHotbarSlot(int slot) {
-        if (slot < 0 || slot > 8 || mc.player == null || mc.player.networkHandler == null) return;
+        if (slot < 0 || slot > 8 || mc.player == null || mc.player.connection == null) return;
 
         mc.player.getInventory().setSelectedSlot(slot);
-        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
     }
 
     private int findTemporaryHotbarSlot() {
@@ -249,10 +249,10 @@ public class ClickPearl extends Module {
         for (int slot = 0; slot < 9; slot++) {
             if (slot == mc.player.getInventory().getSelectedSlot()) continue;
 
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (stack.isEmpty()) return slot;
 
-            if (stack.getUseAction() == UseAction.NONE) {
+            if (stack.getUseAnimation() == ItemUseAnimation.NONE) {
                 fallback = slot;
             }
         }

@@ -1,7 +1,7 @@
 package daunleak.base.utils.aura;
 
 import daunleak.base.utils.annotation.IMinecraft;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 
 public class GCD implements IMinecraft {
 
@@ -14,8 +14,8 @@ public class GCD implements IMinecraft {
     }
 
     public static float getGCD() {
-        if (mc.options == null || mc.options.getMouseSensitivity() == null) return 0.5F;
-        float f1 = (float) (mc.options.getMouseSensitivity().getValue() * 0.6 + 0.2);
+        if (mc.options == null || mc.options.sensitivity() == null) return 0.5F;
+        float f1 = (float) (mc.options.sensitivity().get() * 0.6 + 0.2);
         return f1 * f1 * f1 * 8.0F;
     }
     public static float getGCDNEW() {
@@ -39,7 +39,7 @@ public class GCD implements IMinecraft {
     public static float applyGCDYaw(float targetYaw, float currentYaw) {
         float gcd = getGCDValue();
         if (gcd <= 0.0001F) return targetYaw;
-        float delta = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float delta = Mth.wrapDegrees(targetYaw - currentYaw);
         float adjustedDelta = Math.round(delta / gcd) * gcd;
         return currentYaw + adjustedDelta;
     }
@@ -55,8 +55,8 @@ public class GCD implements IMinecraft {
     public static float applySmoothedGCDYaw(float targetYaw, float currentYaw, float lastDeltaYaw, float smoothFactor) {
         float gcd = getGCDValue();
         if (gcd <= 0.0001F) return targetYaw;
-        float rawDelta = MathHelper.wrapDegrees(targetYaw - currentYaw);
-        float smoothedDelta = MathHelper.lerp(smoothFactor, lastDeltaYaw, rawDelta);
+        float rawDelta = Mth.wrapDegrees(targetYaw - currentYaw);
+        float smoothedDelta = Mth.lerp(smoothFactor, lastDeltaYaw, rawDelta);
         float adjustedDelta = Math.round(smoothedDelta / gcd) * gcd;
         return currentYaw + adjustedDelta;
     }
@@ -65,7 +65,7 @@ public class GCD implements IMinecraft {
         float gcd = getGCDValue();
         if (gcd <= 0.0001F) return targetPitch;
         float rawDelta = targetPitch - currentPitch;
-        float smoothedDelta = MathHelper.lerp(smoothFactor, lastDeltaPitch, rawDelta);
+        float smoothedDelta = Mth.lerp(smoothFactor, lastDeltaPitch, rawDelta);
         float adjustedDelta = Math.round(smoothedDelta / gcd) * gcd;
         return currentPitch + adjustedDelta;
     }

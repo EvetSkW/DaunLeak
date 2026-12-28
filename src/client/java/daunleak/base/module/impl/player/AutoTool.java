@@ -1,19 +1,19 @@
 package daunleak.base.module.impl.player;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.hit.HitResult;
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.manager.event_impl.EventUpdate;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.math.StopGPT;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 @ModuleInfo(
         name = "Auto Tool",
@@ -32,14 +32,14 @@ public class AutoTool extends Module {
     @EventHandler
     public void onUpdate(EventUpdate event) {
 
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
             state = State.IDLE;
             toolSlot = -1;
             previousHotbarSlot = -1;
             return;
         }
 
-        if (mc.currentScreen != null) {
+        if (mc.gui.screen() != null) {
             return;
         }
 
@@ -59,7 +59,7 @@ public class AutoTool extends Module {
 
     private void tryStart() {
         BlockState blockState = getTargetState();
-        if (blockState == null || !mc.options.attackKey.isPressed()) {
+        if (blockState == null || !mc.options.keyAttack.isDown()) {
             return;
         }
 
@@ -74,7 +74,7 @@ public class AutoTool extends Module {
 
         if (bestSlot < 9) {
             mc.player.getInventory().setSelectedSlot(bestSlot);
-            mc.interactionManager.syncSelectedSlot();
+            mc.gameMode.ensureHasSentCarriedItem();
             state = State.MINING;
         } else {
             timer.reset();
@@ -83,7 +83,7 @@ public class AutoTool extends Module {
     }
 
     private void prepareSwap() {
-        if (!mc.options.attackKey.isPressed() || getTargetState() == null) {
+        if (!mc.options.keyAttack.isDown() || getTargetState() == null) {
             reset();
             return;
         }
@@ -101,14 +101,14 @@ public class AutoTool extends Module {
     private void continueMining() {
         BlockState blockState = getTargetState();
 
-        if (mc.options.attackKey.isPressed() && blockState != null) {
+        if (mc.options.keyAttack.isDown() && blockState != null) {
 
             if (toolSlot < 9) {
                 int bestSlot = findBestTool(blockState);
                 if (bestSlot != -1 && bestSlot < 9 && bestSlot != mc.player.getInventory().getSelectedSlot()) {
                     toolSlot = bestSlot;
                     mc.player.getInventory().setSelectedSlot(bestSlot);
-                    mc.interactionManager.syncSelectedSlot();
+                    mc.gameMode.ensureHasSentCarriedItem();
                 }
             }
             return;
@@ -138,55 +138,55 @@ public class AutoTool extends Module {
         if (toolSlot < 9 || previousHotbarSlot < 0 || previousHotbarSlot > 8) {
             return;
         }
-        mc.interactionManager.clickSlot(
-                mc.player.playerScreenHandler.syncId,
+        mc.gameMode.handleContainerInput(
+                mc.player.inventoryMenu.containerId,
                 toolSlot,
                 previousHotbarSlot,
-                SlotActionType.SWAP,
+                ContainerInput.SWAP,
                 mc.player
         );
     }
 
     private void closeInventorySilent() {
-        mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(mc.player.playerScreenHandler.syncId));
-        mc.player.closeHandledScreen();
+        mc.player.connection.send(new ServerboundContainerClosePacket(mc.player.inventoryMenu.containerId));
+        mc.player.closeContainer();
     }
 
     private void restoreSelectedSlot() {
         if (previousHotbarSlot >= 0 && previousHotbarSlot <= 8) {
             mc.player.getInventory().setSelectedSlot(previousHotbarSlot);
-            mc.interactionManager.syncSelectedSlot();
+            mc.gameMode.ensureHasSentCarriedItem();
         }
     }
 
     private BlockState getTargetState() {
-        if (!(mc.crosshairTarget instanceof BlockHitResult hit)
+        if (!(mc.hitResult instanceof BlockHitResult hit)
                 || hit.getType() != HitResult.Type.BLOCK) {
             return null;
         }
-        return mc.world.getBlockState(hit.getBlockPos());
+        return mc.level.getBlockState(hit.getBlockPos());
     }
 
     private int findBestTool(BlockState blockState) {
         int selectedSlot = mc.player.getInventory().getSelectedSlot();
-        int bestSlot = isUsable(mc.player.getInventory().getStack(selectedSlot))
+        int bestSlot = isUsable(mc.player.getInventory().getItem(selectedSlot))
                 ? selectedSlot
                 : -1;
         float bestSpeed = bestSlot == -1
                 ? 1.0F
-                : mc.player.getInventory().getStack(bestSlot).getMiningSpeedMultiplier(blockState);
+                : mc.player.getInventory().getItem(bestSlot).getDestroySpeed(blockState);
         boolean bestCanHarvest = bestSlot != -1
-                && (!blockState.isToolRequired()
-                || mc.player.getInventory().getStack(bestSlot).isSuitableFor(blockState));
+                && (!blockState.requiresCorrectToolForDrops()
+                || mc.player.getInventory().getItem(bestSlot).isCorrectToolForDrops(blockState));
 
         for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (!isUsable(stack)) {
                 continue;
             }
 
-            float speed = stack.getMiningSpeedMultiplier(blockState);
-            boolean canHarvest = !blockState.isToolRequired() || stack.isSuitableFor(blockState);
+            float speed = stack.getDestroySpeed(blockState);
+            boolean canHarvest = !blockState.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(blockState);
             if ((canHarvest && !bestCanHarvest)
                     || (canHarvest == bestCanHarvest && speed > bestSpeed)) {
                 bestSlot = slot;
@@ -199,7 +199,7 @@ public class AutoTool extends Module {
 
     private boolean isUsable(ItemStack stack) {
         return !stack.isEmpty()
-                && (!stack.isDamageable() || stack.getMaxDamage() - stack.getDamage() > 1);
+                && (!stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1);
     }
 
     private void reset() {
@@ -210,7 +210,7 @@ public class AutoTool extends Module {
     }
 
     private void abort() {
-        if (mc.player != null && mc.interactionManager != null) {
+        if (mc.player != null && mc.gameMode != null) {
             if (state == State.MINING || state == State.PREPARE_RESTORE) {
                 if (toolSlot >= 9) {
                     swapInventoryTool();
@@ -234,17 +234,17 @@ public class AutoTool extends Module {
     }
 
     private void setKey(boolean state) {
-        KeyBinding[] movementKeys = {
-                mc.options.forwardKey,
-                mc.options.backKey,
-                mc.options.leftKey,
-                mc.options.rightKey,
-                mc.options.jumpKey,
+        KeyMapping[] movementKeys = {
+                mc.options.keyUp,
+                mc.options.keyDown,
+                mc.options.keyLeft,
+                mc.options.keyRight,
+                mc.options.keyJump,
         };
 
-        for (KeyBinding keyBinding : movementKeys) {
-            boolean pressed = state && InputUtil.isKeyPressed(mc.getWindow(), keyBinding.getDefaultKey().getCode());
-            keyBinding.setPressed(pressed);
+        for (KeyMapping keyBinding : movementKeys) {
+            boolean pressed = state && InputConstants.isKeyDown(keyBinding.getDefaultKey().getValue());
+            keyBinding.setDown(pressed);
         }
     }
 }

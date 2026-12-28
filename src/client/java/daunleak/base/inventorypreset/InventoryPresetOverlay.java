@@ -1,10 +1,5 @@
 package daunleak.base.inventorypreset;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import daunleak.base.Client;
 import daunleak.base.mixin.HandledScreenAccessor;
 import daunleak.base.utils.colors.ColorUtil;
@@ -16,6 +11,11 @@ import daunleak.base.utils.render.font.Fonts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public final class InventoryPresetOverlay {
 
@@ -25,10 +25,10 @@ public final class InventoryPresetOverlay {
     private InventoryPresetOverlay() {
     }
 
-    public static void render(DrawContext context, int mouseX, int mouseY) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public static void render(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        Minecraft mc = Minecraft.getInstance();
         if (Client.get() == null || Client.get().inventoryPresetManager() == null) return;
-        if (!(mc.currentScreen instanceof HandledScreen<?> screen)) return;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) return;
 
         InventoryPresetManager manager = Client.get().inventoryPresetManager();
         HandledScreenAccessor accessor = (HandledScreenAccessor) screen;
@@ -36,11 +36,11 @@ public final class InventoryPresetOverlay {
         int guiX = accessor.getScreenX();
         int guiY = accessor.getScreenY();
 
-        float scaleFix = 2F / (float) mc.getWindow().getScaleFactor();
+        float scaleFix = 2F / (float) mc.getWindow().getGuiScale();
 
         Render2D.beginOverlay();
 
-        drawItem(context, Items.CHEST.getDefaultStack(), (guiX + 160) / scaleFix, (guiY - 11) / scaleFix, scaleFix);
+        drawItem(context, Items.CHEST.getDefaultInstance(), (guiX + 160) / scaleFix, (guiY - 11) / scaleFix, scaleFix);
 
         if (manager.activePreset().isEmpty()) {
             Render2D.endOverlay();
@@ -129,12 +129,12 @@ public final class InventoryPresetOverlay {
         Render2D.endOverlay();
     }
 
-    private static void drawItem(DrawContext context, ItemStack stack, float centerX, float centerY, float scaleFix) {
-        var matrices = context.getMatrices();
+    private static void drawItem(GuiGraphicsExtractor context, ItemStack stack, float centerX, float centerY, float scaleFix) {
+        var matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(centerX * scaleFix, centerY * scaleFix);
         matrices.scale(scaleFix, scaleFix);
-        context.drawItem(stack, -8, -8);
+        context.item(stack, -8, -8);
         matrices.popMatrix();
     }
 

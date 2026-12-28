@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0; // прошлое поле (rgb = premult-цвет краёв, a = интенсивность)
 uniform sampler2D Sampler1; // свежий seed — размытое покрытие силуэта этого кадра
@@ -14,9 +15,9 @@ layout(std140) uniform SadnesFlame {
     float TexColor;  // -//-
 };
 
-in vec2 texCoord0;
+layout(location = 0) in vec2 texCoord0;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Лёгкая симметричная диффузия (5 тапов) — сглаживает поле и затягивает разрывы между
 // позициями руки в соседних кадрах в непрерывный след; симметрия = без сдвига/глитча.

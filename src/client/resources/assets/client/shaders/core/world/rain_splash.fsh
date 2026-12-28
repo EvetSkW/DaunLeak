@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0;
 
@@ -23,8 +24,8 @@ layout(std140) uniform SadnesRainSplash {
     float _pad1;
 };
 
-in vec2 texCoord0;
-out vec4 fragColor;
+layout(location = 0) in vec2 texCoord0;
+layout(location = 0) out vec4 fragColor;
 
 float hash21(vec2 value) {
     vec3 p = fract(vec3(value.xyx) * 0.1031);

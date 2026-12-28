@@ -1,21 +1,21 @@
 package daunleak.base.mixin;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.Client;
 import daunleak.base.module.impl.render.Chams;
 import daunleak.base.module.impl.render.Cosmetics;
 import daunleak.base.module.impl.render.FriendMarkers;
 import daunleak.base.utils.annotation.IMinecraft;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.model.BipedEntityModel;
-import net.minecraft.client.render.entity.model.EntityModel;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.render.state.CameraRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -36,32 +36,32 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
     protected M model;
 
     @Inject(
-            method = "updateRenderState(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;F)V",
+            method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V",
             at = @At("TAIL")
     )
     private void daunleak$updateRenderState(T entity, S state, float tickDelta, CallbackInfo ci) {
-        if (state instanceof PlayerEntityRenderState playerState && entity instanceof PlayerEntity player) {
+        if (state instanceof AvatarRenderState playerState && entity instanceof Player player) {
             if ((Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(player))
                     || (CustomCar.getInstance() != null && CustomCar.getInstance().isCarEnabled(player))) {
                 Cosmetics.applySittingPose(playerState);
             }
         }
         SeeInvisibles seeInvisibles = SeeInvisibles.get();
-        if (seeInvisibles != null && seeInvisibles.isEnabled() && state.invisible) {
-            state.invisibleToPlayer = false;
+        if (seeInvisibles != null && seeInvisibles.isEnabled() && state.isInvisible) {
+            state.isInvisibleToPlayer = false;
         }
     }
 
     @Inject(
-            method = "setupTransforms",
+            method = "setupRotations",
             at = @At("TAIL")
     )
-    private void daunleak$applyCustomCarTransforms(S state, MatrixStack matrices, float bodyYaw, float baseScale, CallbackInfo ci) {
-        PlayerEntity player = daunleak$resolvePlayer(state);
+    private void daunleak$applyCustomCarTransforms(S state, PoseStack matrices, float bodyYaw, float baseScale, CallbackInfo ci) {
+        Player player = daunleak$resolvePlayer(state);
         CustomCar customCar = CustomCar.getInstance();
         if (player != null && customCar != null && customCar.isCarEnabled(player)) {
             if (customCar.isPitbike()) {
-                float tickProgress = (mc != null && mc.getRenderTickCounter() != null) ? mc.getRenderTickCounter().getTickProgress(true) : 1.0F;
+                float tickProgress = (mc != null && mc.getDeltaTracker() != null) ? mc.getDeltaTracker().getGameTimeDeltaPartialTick(true) : 1.0F;
                 float wheelieProgress = customCar.getWheelieProgress(player, tickProgress);
 
                 if (wheelieProgress > 0.001F) {
@@ -70,7 +70,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
                     float pivotZ = PitbikeModel.REAR_AXLE_Z / 16.0F;
 
                     matrices.translate(0.0F, pivotY, pivotZ);
-                    matrices.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_X.rotationDegrees(-pitchDeg));
+                    matrices.rotate(com.mojang.math.Axis.XP.rotationDegrees(-pitchDeg));
                     matrices.translate(0.0F, -pivotY, -pivotZ);
                 }
             }
@@ -78,7 +78,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
     }
 
     @ModifyConstant(
-            method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
             constant = @Constant(intValue = 654311423)
     )
     private int daunleak$modifyInvisibleAlpha(int original) {
@@ -91,12 +91,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
     }
 
     @Inject(
-            method = "render",
+            method = "submit",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void daunleak$scaleFriendHeadBeforeModelRender(S state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
-        PlayerEntity player = daunleak$resolvePlayer(state);
+    private void daunleak$scaleFriendHeadBeforeModelRender(S state, PoseStack matrices, SubmitNodeCollector queue, CameraRenderState cameraState, CallbackInfo ci) {
+        Player player = daunleak$resolvePlayer(state);
 
         if (player != null && Chams.get() != null && Chams.get().shouldHideBaseModel(player)) {
             ci.cancel();
@@ -105,7 +105,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
 
         FriendMarkers friendMarkers = FriendMarkers.getInstance();
         if (player != null
-                && this.model instanceof BipedEntityModel<?> bipedModel
+                && this.model instanceof HumanoidModel<?> bipedModel
                 && friendMarkers != null
                 && friendMarkers.shouldScaleHead()
                 && Client.get() != null
@@ -118,90 +118,90 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             bipedModel.head.zScale *= scale;
         }
 
-        if (player != null && this.model instanceof BipedEntityModel<?> bipedModel && Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(player)) {
-            bipedModel.rightLeg.pitch = -1.4137167F;
-            bipedModel.rightLeg.yaw = 0.25F;
-            bipedModel.rightLeg.roll = 0.0F;
+        if (player != null && this.model instanceof HumanoidModel<?> bipedModel && Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(player)) {
+            bipedModel.rightLeg.xRot = -1.4137167F;
+            bipedModel.rightLeg.yRot = 0.25F;
+            bipedModel.rightLeg.zRot = 0.0F;
 
-            bipedModel.leftLeg.pitch = -1.4137167F;
-            bipedModel.leftLeg.yaw = -0.25F;
-            bipedModel.leftLeg.roll = 0.0F;
+            bipedModel.leftLeg.xRot = -1.4137167F;
+            bipedModel.leftLeg.yRot = -0.25F;
+            bipedModel.leftLeg.zRot = 0.0F;
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(0.0f, -0.2f, 0.0f);
         }
 
         CustomCar customCar = CustomCar.getInstance();
         if (player != null && customCar != null && customCar.isCarEnabled(player)) {
-            if (this.model instanceof BipedEntityModel<?> bipedModel) {
+            if (this.model instanceof HumanoidModel<?> bipedModel) {
                 if (customCar.isPitbike()) {
-                    float tickProgress = (mc != null && mc.getRenderTickCounter() != null) ? mc.getRenderTickCounter().getTickProgress(true) : 1.0F;
+                    float tickProgress = (mc != null && mc.getDeltaTracker() != null) ? mc.getDeltaTracker().getGameTimeDeltaPartialTick(true) : 1.0F;
                     float wheelieProgress = customCar.getWheelieProgress(player, tickProgress);
 
                     // Authentic Pitbike Riding Stance: legs bent on low stunt footpegs
-                    bipedModel.rightLeg.pitch = -1.35F;
-                    bipedModel.rightLeg.yaw = 0.28F;
-                    bipedModel.rightLeg.roll = 0.05F;
+                    bipedModel.rightLeg.xRot = -1.35F;
+                    bipedModel.rightLeg.yRot = 0.28F;
+                    bipedModel.rightLeg.zRot = 0.05F;
 
-                    bipedModel.leftLeg.pitch = -1.35F;
-                    bipedModel.leftLeg.yaw = -0.28F;
-                    bipedModel.leftLeg.roll = -0.05F;
+                    bipedModel.leftLeg.xRot = -1.35F;
+                    bipedModel.leftLeg.yRot = -0.28F;
+                    bipedModel.leftLeg.zRot = -0.05F;
 
                     // Hands forward gripping high stunt handlebars
-                    bipedModel.rightArm.pitch = -0.85F;
-                    bipedModel.rightArm.yaw = -0.18F;
-                    bipedModel.rightArm.roll = 0.08F;
+                    bipedModel.rightArm.xRot = -0.85F;
+                    bipedModel.rightArm.yRot = -0.18F;
+                    bipedModel.rightArm.zRot = 0.08F;
 
-                    bipedModel.leftArm.pitch = -0.85F;
-                    bipedModel.leftArm.yaw = 0.18F;
-                    bipedModel.leftArm.roll = -0.08F;
+                    bipedModel.leftArm.xRot = -0.85F;
+                    bipedModel.leftArm.yRot = 0.18F;
+                    bipedModel.leftArm.zRot = -0.08F;
 
                     // Rider sporty torso posture
-                    bipedModel.body.pitch = 0.18F;
-                    bipedModel.head.pitch = -0.15F;
+                    bipedModel.body.xRot = 0.18F;
+                    bipedModel.head.xRot = -0.15F;
 
                     // Dynamic Stunt Wheelie Rider Lean
                     if (wheelieProgress > 0.001F) {
-                        bipedModel.body.pitch -= 0.65F * wheelieProgress;
-                        bipedModel.head.pitch += 0.45F * wheelieProgress;
-                        bipedModel.rightArm.pitch += 0.35F * wheelieProgress;
-                        bipedModel.leftArm.pitch += 0.35F * wheelieProgress;
+                        bipedModel.body.xRot -= 0.65F * wheelieProgress;
+                        bipedModel.head.xRot += 0.45F * wheelieProgress;
+                        bipedModel.rightArm.xRot += 0.35F * wheelieProgress;
+                        bipedModel.leftArm.xRot += 0.35F * wheelieProgress;
                     }
                 } else if (customCar.isUaz()) {
                     // Driver stance in UAZ: sitting pose with both hands holding the steering wheel
-                    bipedModel.rightLeg.pitch = -1.4137167F;
-                    bipedModel.rightLeg.yaw = 0.15F;
-                    bipedModel.rightLeg.roll = 0.0F;
+                    bipedModel.rightLeg.xRot = -1.4137167F;
+                    bipedModel.rightLeg.yRot = 0.15F;
+                    bipedModel.rightLeg.zRot = 0.0F;
 
-                    bipedModel.leftLeg.pitch = -1.4137167F;
-                    bipedModel.leftLeg.yaw = -0.15F;
-                    bipedModel.leftLeg.roll = 0.0F;
+                    bipedModel.leftLeg.xRot = -1.4137167F;
+                    bipedModel.leftLeg.yRot = -0.15F;
+                    bipedModel.leftLeg.zRot = 0.0F;
 
                     // Hands on steering wheel
-                    bipedModel.rightArm.pitch = -0.95F;
-                    bipedModel.rightArm.yaw = -0.25F;
-                    bipedModel.rightArm.roll = 0.0F;
+                    bipedModel.rightArm.xRot = -0.95F;
+                    bipedModel.rightArm.yRot = -0.25F;
+                    bipedModel.rightArm.zRot = 0.0F;
 
-                    bipedModel.leftArm.pitch = -0.95F;
-                    bipedModel.leftArm.yaw = 0.25F;
-                    bipedModel.leftArm.roll = 0.0F;
+                    bipedModel.leftArm.xRot = -0.95F;
+                    bipedModel.leftArm.yRot = 0.25F;
+                    bipedModel.leftArm.zRot = 0.0F;
 
-                    bipedModel.body.pitch = 0.0F;
+                    bipedModel.body.xRot = 0.0F;
                 }
             }
         }
     }
 
     @Inject(
-            method = "render",
+            method = "submit",
             at = @At("RETURN")
     )
-    private void daunleak$resetFriendHeadAfterRender(S state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraState, CallbackInfo ci) {
-        PlayerEntity player = daunleak$resolvePlayer(state);
+    private void daunleak$resetFriendHeadAfterRender(S state, PoseStack matrices, SubmitNodeCollector queue, CameraRenderState cameraState, CallbackInfo ci) {
+        Player player = daunleak$resolvePlayer(state);
 
         FriendMarkers friendMarkers = FriendMarkers.getInstance();
         if (player != null
-                && this.model instanceof BipedEntityModel<?> bipedModel
+                && this.model instanceof HumanoidModel<?> bipedModel
                 && friendMarkers != null
                 && friendMarkers.shouldScaleHead()
                 && Client.get() != null
@@ -215,14 +215,14 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             bipedModel.head.zScale *= resetScale;
         }
 
-        if (player != null && this.model instanceof BipedEntityModel<?> && Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(player)) {
-            matrices.pop();
+        if (player != null && this.model instanceof HumanoidModel<?> && Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(player)) {
+            matrices.popPose();
         }
     }
 
     @Unique
-    private PlayerEntity daunleak$resolvePlayer(S state) {
-        if (!(state instanceof PlayerEntityRenderState playerState)) {
+    private Player daunleak$resolvePlayer(S state) {
+        if (!(state instanceof AvatarRenderState playerState)) {
             return null;
         }
 
@@ -230,8 +230,8 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
             return mc.player;
         }
 
-        if (mc.world == null) return null;
-        Entity entity = mc.world.getEntityById(playerState.id);
-        return entity instanceof PlayerEntity player ? player : null;
+        if (mc.level == null) return null;
+        Entity entity = mc.level.getEntity(playerState.id);
+        return entity instanceof Player player ? player : null;
     }
 }

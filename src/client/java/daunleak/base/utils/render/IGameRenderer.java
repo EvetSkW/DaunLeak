@@ -1,8 +1,8 @@
 package daunleak.base.utils.render;
 
 import net.minecraft.client.gui.render.GuiRenderer;
-import net.minecraft.client.gui.render.state.GuiRenderState;
-import net.minecraft.client.render.fog.FogRenderer;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.fog.FogRenderer;
 
 public interface IGameRenderer {
     GuiRenderer daunleak$getGuiRenderer();

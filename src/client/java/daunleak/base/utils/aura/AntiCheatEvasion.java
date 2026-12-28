@@ -4,10 +4,9 @@ import daunleak.base.manager.rotation.Rotation;
 import daunleak.base.manager.rotation.RotationProcess;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.math.PerlinNoise;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 
 public class AntiCheatEvasion implements IMinecraft {
     public static final AntiCheatEvasion INSTANCE = new AntiCheatEvasion();
@@ -62,8 +61,8 @@ public class AntiCheatEvasion implements IMinecraft {
 
     public void startSmoothStart() {
         if (mc.player != null && this.mode != EvasionMode.DISABLED) {
-            this.originalPlayerYaw = mc.player.getYaw();
-            this.originalPlayerPitch = mc.player.getPitch();
+            this.originalPlayerYaw = mc.player.getYRot();
+            this.originalPlayerPitch = mc.player.getXRot();
             this.transStartYaw = this.originalPlayerYaw;
             this.transStartPitch = this.originalPlayerPitch;
             this.transTargetYaw = this.originalPlayerYaw;
@@ -77,12 +76,12 @@ public class AntiCheatEvasion implements IMinecraft {
 
     public void startSmoothReturn() {
         if (mc.player != null && this.mode != EvasionMode.DISABLED) {
-            this.transStartYaw = mc.player.getYaw();
-            this.transStartPitch = mc.player.getPitch();
+            this.transStartYaw = mc.player.getYRot();
+            this.transStartPitch = mc.player.getXRot();
             this.transTargetYaw = this.originalPlayerYaw + (float) ((Math.random() - 0.5) * 2.0);
             this.transTargetPitch = this.originalPlayerPitch + (float) ((Math.random() - 0.5) * 1.2);
-            this.transTargetYaw = MathHelper.wrapDegrees(this.transTargetYaw);
-            this.transTargetPitch = MathHelper.clamp(this.transTargetPitch, -90.0F, 90.0F);
+            this.transTargetYaw = Mth.wrapDegrees(this.transTargetYaw);
+            this.transTargetPitch = Mth.clamp(this.transTargetPitch, -90.0F, 90.0F);
             this.transitionStartTime = System.currentTimeMillis();
             this.transitionNoiseSeed = System.currentTimeMillis();
             this.isReturningToOriginal = true;
@@ -97,7 +96,7 @@ public class AntiCheatEvasion implements IMinecraft {
             this.testFromYaw = currentYaw;
             this.testFromPitch = currentPitch;
             this.testToYaw = currentYaw + this.testOffsetYaw;
-            this.testToPitch = MathHelper.clamp(currentPitch + this.testOffsetPitch, -90.0F, 90.0F);
+            this.testToPitch = Mth.clamp(currentPitch + this.testOffsetPitch, -90.0F, 90.0F);
             this.testEvasionStart = System.currentTimeMillis();
             this.testEvasionPhase = 1;
             this.testEvasionActive = true;
@@ -122,8 +121,8 @@ public class AntiCheatEvasion implements IMinecraft {
         if (mc.player == null) {
             return new float[]{targetYaw, targetPitch};
         } else {
-            float currentYaw = mc.player.getYaw();
-            float currentPitch = mc.player.getPitch();
+            float currentYaw = mc.player.getYRot();
+            float currentPitch = mc.player.getXRot();
             long now = System.currentTimeMillis();
             if (this.isSmoothStarting) {
                 this.transTargetYaw = targetYaw;
@@ -135,7 +134,7 @@ public class AntiCheatEvasion implements IMinecraft {
             } else {
                 if (this.mode == EvasionMode.TEST) {
                     if (!this.testEvasionActive && now >= this.testEvasionNextAt) {
-                        float angDist = (float) Math.hypot(MathHelper.wrapDegrees(targetYaw - currentYaw), targetPitch - currentPitch);
+                        float angDist = (float) Math.hypot(Mth.wrapDegrees(targetYaw - currentYaw), targetPitch - currentPitch);
                         if (angDist < 12.0F) {
                             this.triggerTestEvasion(currentYaw, currentPitch);
                             this.scheduleNextTestEvasion();
@@ -187,16 +186,16 @@ public class AntiCheatEvasion implements IMinecraft {
             } else {
                 double progress = elapsed / 1200.0;
                 progress = progress < 0.5 ? 8.0 * progress * progress * progress * progress : 1.0 - Math.pow(-2.0 * progress + 2.0, 4.0) / 2.0;
-                float interpYaw = (float) (this.transStartYaw + MathHelper.wrapDegrees(this.transTargetYaw - this.transStartYaw) * progress);
+                float interpYaw = (float) (this.transStartYaw + Mth.wrapDegrees(this.transTargetYaw - this.transStartYaw) * progress);
                 float interpPitch = (float) (this.transStartPitch + (this.transTargetPitch - this.transStartPitch) * progress);
                 float noiseAmp = (float) (1.0 - progress * 0.7);
                 float n1 = (float) perlinNoise.noise(this.transitionNoiseSeed * 6.0E-4 + elapsed * 0.0012);
                 float n2 = (float) perlinNoise.noise(this.transitionNoiseSeed * 9.0E-4 + elapsed * 0.0018);
                 interpYaw += n1 * 0.8F * noiseAmp;
                 interpPitch += n2 * 0.6F * noiseAmp;
-                interpYaw = MathHelper.wrapDegrees(interpYaw);
-                interpPitch = MathHelper.clamp(interpPitch, -90.0F, 90.0F);
-                float yawDiff = Math.abs(MathHelper.wrapDegrees(interpYaw - (isStarting ? this.originalPlayerYaw : this.transTargetYaw)));
+                interpYaw = Mth.wrapDegrees(interpYaw);
+                interpPitch = Mth.clamp(interpPitch, -90.0F, 90.0F);
+                float yawDiff = Math.abs(Mth.wrapDegrees(interpYaw - (isStarting ? this.originalPlayerYaw : this.transTargetYaw)));
                 float pitchDiff = Math.abs(interpPitch - (isStarting ? this.originalPlayerPitch : this.transTargetPitch));
                 float yawSpeed = Math.min(90.0F, yawDiff * 0.8F + 15.0F);
                 float pitchSpeed = Math.min(90.0F, pitchDiff * 0.6F + 10.0F);
@@ -210,9 +209,9 @@ public class AntiCheatEvasion implements IMinecraft {
         if (this.testEvasionPhase == 1) {
             if (elapsed < TEST_HOLD_MS) {
                 float t = smoothStep((float) elapsed / (float) TEST_HOLD_MS);
-                float y = MathHelper.lerp(t, this.testFromYaw, this.testToYaw);
-                float p = MathHelper.lerp(t, this.testFromPitch, this.testToPitch);
-                return new float[]{y, MathHelper.clamp(p, -90.0F, 90.0F)};
+                float y = Mth.lerp(t, this.testFromYaw, this.testToYaw);
+                float p = Mth.lerp(t, this.testFromPitch, this.testToPitch);
+                return new float[]{y, Mth.clamp(p, -90.0F, 90.0F)};
             }
 
             this.testEvasionPhase = 2;
@@ -223,9 +222,9 @@ public class AntiCheatEvasion implements IMinecraft {
         if (this.testEvasionPhase == 2) {
             if (elapsed < TEST_RETURN_MS) {
                 float t = smoothStep((float) elapsed / (float) TEST_RETURN_MS);
-                float y = MathHelper.lerp(t, this.testToYaw, targetYaw);
-                float p = MathHelper.lerp(t, this.testToPitch, targetPitch);
-                return new float[]{y, MathHelper.clamp(p, -90.0F, 90.0F)};
+                float y = Mth.lerp(t, this.testToYaw, targetYaw);
+                float p = Mth.lerp(t, this.testToPitch, targetPitch);
+                return new float[]{y, Mth.clamp(p, -90.0F, 90.0F)};
             }
 
             this.testEvasionActive = false;
@@ -251,11 +250,11 @@ public class AntiCheatEvasion implements IMinecraft {
         };
         float ny = (float) perlinNoise.noise(this.noiseT * 1.3) * 0.18F + (float) perlinNoise.noise(this.noiseT * 2.7) * 0.09F;
         float np = (float) perlinNoise.noise(this.noiseT * 1.1 + 5.0) * 0.12F + (float) perlinNoise.noise(this.noiseT * 2.3 + 3.0) * 0.06F;
-        return new float[]{yaw + ny * scale, MathHelper.clamp(pitch + np * scale * 0.6F, -90.0F, 90.0F)};
+        return new float[]{yaw + ny * scale, Mth.clamp(pitch + np * scale * 0.6F, -90.0F, 90.0F)};
     }
 
     private static float smoothStep(float x) {
-        x = MathHelper.clamp(x, 0.0F, 1.0F);
+        x = Mth.clamp(x, 0.0F, 1.0F);
         return x * x * (3.0F - 2.0F * x);
     }
 

@@ -11,8 +11,8 @@
  *  net.minecraft.client.MinecraftClient
  *  net.minecraft.client.network.AbstractClientPlayerEntity
  *  net.minecraft.entity.Entity
- *  net.minecraft.util.math.BlockPos
- *  net.minecraft.util.math.Direction
+ *  net.minecraft.util.BlockPos
+ *  net.minecraft.util.Direction
  */
 package dev.pulse.cosmetics;
 
@@ -60,11 +60,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
 
 public final class PulseOnlineCosmetics {
     private static final PulseOnlineCosmetics INSTANCE = new PulseOnlineCosmetics();
@@ -134,9 +134,9 @@ public final class PulseOnlineCosmetics {
         }
     }
 
-    public void tick(MinecraftClient client) {
+    public void tick(Minecraft client) {
         boolean rosterChanged;
-        if (client == null || client.player == null || client.world == null) {
+        if (client == null || client.player == null || client.level == null) {
             this.localUuid = null;
             this.rosterFingerprint = "";
             this.remote.clear();
@@ -153,7 +153,7 @@ public final class PulseOnlineCosmetics {
             return;
         }
         long now = System.currentTimeMillis();
-        UUID current = client.player.getUuid();
+        UUID current = client.player.getUUID();
         if (!current.equals(this.localUuid)) {
             this.localUuid = current;
             this.rosterFingerprint = "";
@@ -192,8 +192,8 @@ public final class PulseOnlineCosmetics {
                 }, 2L, TimeUnit.SECONDS);
             }
         }
-        if (this.contextWorld != client.world) {
-            this.contextWorld = client.world;
+        if (this.contextWorld != client.level) {
+            this.contextWorld = client.level;
             this.cachedServerKey = SharedWorldKey.get(client);
             this.cachedDimension = SharedWorldKey.dimension(client);
             this.cachedServerHost = SharedWorldKey.serverAddress(client);
@@ -218,7 +218,7 @@ public final class PulseOnlineCosmetics {
         this.pendingPublish = this.io.schedule(this::postLocalState, 150L, TimeUnit.MILLISECONDS);
     }
 
-    public static boolean isFriend(AbstractClientPlayerEntity player) {
+    public static boolean isFriend(AbstractClientPlayer player) {
         if (player == null) {
             return false;
         }
@@ -243,15 +243,15 @@ public final class PulseOnlineCosmetics {
     }
 
     public CosmeticEntry entryForEntity(int entityId, CosmeticCategory category) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null || client.player == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null || client.player == null) {
             return null;
         }
-        Entity entity = client.world.getEntityById(entityId);
-        if (!(entity instanceof AbstractClientPlayerEntity)) {
+        Entity entity = client.level.getEntity(entityId);
+        if (!(entity instanceof AbstractClientPlayer)) {
             return null;
         }
-        AbstractClientPlayerEntity player = (AbstractClientPlayerEntity)entity;
+        AbstractClientPlayer player = (AbstractClientPlayer)entity;
         if (player.isInvisible()) {
             return null;
         }
@@ -266,13 +266,13 @@ public final class PulseOnlineCosmetics {
 
     public CosmeticEntry entryFor(UUID uuid, CosmeticCategory category) {
         if (uuid != null) {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client != null && client.world != null) {
-                if (client.player != null && client.player.getUuid().equals(uuid)) {
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.level != null) {
+                if (client.player != null && client.player.getUUID().equals(uuid)) {
                     return CosmeticSelection.getEntry(category);
                 }
-                Entity player = client.world.getPlayerByUuid(uuid);
-                if (player instanceof AbstractClientPlayerEntity clientPlayer && isFriend(clientPlayer)) {
+                Entity player = client.level.getPlayerByUUID(uuid);
+                if (player instanceof AbstractClientPlayer clientPlayer && isFriend(clientPlayer)) {
                     return CosmeticSelection.getEntry(category);
                 }
             }
@@ -295,7 +295,7 @@ public final class PulseOnlineCosmetics {
             body.addProperty("x", (Number)pos.getX());
             body.addProperty("y", (Number)pos.getY());
             body.addProperty("z", (Number)pos.getZ());
-            body.addProperty("face", face.asString());
+            body.addProperty("face", face.getSerializedName());
             if ("upsert".equals(action)) {
                 body.addProperty("graffitiId", (Number)graffitiId);
             }
@@ -310,7 +310,7 @@ public final class PulseOnlineCosmetics {
     }
 
     private void postHeartbeat() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         JsonObject body = new JsonObject();
         body.addProperty("clientId", this.clientId);
         if (client != null && client.player != null) {
@@ -330,14 +330,14 @@ public final class PulseOnlineCosmetics {
     }
 
     private void postLocalState() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null) {
             this.publishOnJoin = true;
             return;
         }
         JsonObject body = new JsonObject();
         body.addProperty("clientId", this.clientId);
-        body.addProperty("playerUuid", client.player.getUuid().toString());
+        body.addProperty("playerUuid", client.player.getUUID().toString());
         body.addProperty("source", "pulse");
         body.addProperty("cosmetic", this.encodeLocal());
         body.addProperty("equipped", Boolean.valueOf(this.hasAnyLocalSelection()));
@@ -424,7 +424,7 @@ public final class PulseOnlineCosmetics {
                             graffiti = limited;
                         }
                         JsonArray renderGraffiti = graffiti;
-                        MinecraftClient client = MinecraftClient.getInstance();
+                        Minecraft client = Minecraft.getInstance();
                         if (client != null) {
                             client.execute(() -> GraffitiManager.replaceOnline(currentQuery.serverKey(), currentQuery.dimension(), renderGraffiti));
                         }
@@ -549,7 +549,7 @@ public final class PulseOnlineCosmetics {
         try {
             UUID uuid = UUID.fromString(state.get("playerUuid").getAsString());
             RemoteSelection decoded = PulseOnlineCosmetics.decode(state.get("cosmetic").getAsString(), state.get("equipped").getAsBoolean(), state.get("updatedAt").getAsLong());
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client != null) {
                 client.execute(() -> this.putIfNewer(uuid, decoded));
             }
@@ -560,7 +560,7 @@ public final class PulseOnlineCosmetics {
     }
 
     private void acceptGraffitiEvent(JsonObject event) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return;
         }
@@ -648,11 +648,11 @@ public final class PulseOnlineCosmetics {
         return connection;
     }
 
-    private List<UUID> loadedPlayerUuids(MinecraftClient client) {
+    private List<UUID> loadedPlayerUuids(Minecraft client) {
         ArrayList<UUID> result = new ArrayList<UUID>();
-        for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
+        for (AbstractClientPlayer player : client.level.players()) {
             if (player == client.player) continue;
-            result.add(player.getUuid());
+            result.add(player.getUUID());
             if (result.size() < 200) continue;
             break;
         }

@@ -5,6 +5,8 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.GlassHandsRenderEvent;
 import daunleak.base.manager.event_impl.HandAnimationEvent;
 import daunleak.base.manager.event_impl.RenderItemEvent;
@@ -12,156 +14,125 @@ import daunleak.base.module.impl.render.GlassHands;
 import daunleak.base.module.impl.render.SwingAnimation;
 import daunleak.base.module.impl.render.Hands;
 import daunleak.base.screen.HandsEditor;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.item.HeldItemRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.item.CrossbowItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Arm;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Quaternionfc;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import daunleak.base.module.impl.render.NoRender;
 
-@Mixin(HeldItemRenderer.class)
+@Mixin(FirstPersonHandsAndItemsRenderer.class)
 public abstract class HeldItemRendererMixin {
 
     @WrapWithCondition(
-        method = "renderMapInOneHand",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;multiply(Lorg/joml/Quaternionfc;)V", ordinal = 1)
+        method = "renderOneHandedMap",
+        at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V", ordinal = 1)
     )
-    private boolean cancelMapRotationX(MatrixStack matrices, Quaternionfc quaternion) {
+    private boolean cancelMapRotationX(PoseStack matrices, Axis axis, float angle) {
         return false;
     }
 
     @WrapWithCondition(
-        method = "renderMapInOneHand",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;multiply(Lorg/joml/Quaternionfc;)V", ordinal = 2)
+        method = "renderOneHandedMap",
+        at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V", ordinal = 2)
     )
-    private boolean cancelMapRotationY(MatrixStack matrices, Quaternionfc quaternion) {
+    private boolean cancelMapRotationY(PoseStack matrices, Axis axis, float angle) {
         return false;
     }
 
     @WrapOperation(
-        method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+        method = "submitHandsWithItems",
         at = @At(value = "INVOKE",
-                target = "Lnet/minecraft/client/util/math/MatrixStack;multiply(Lorg/joml/Quaternionfc;)V",
-                ordinal = 0),
-        slice = @Slice(
-                from = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;getHandRenderType(Lnet/minecraft/client/network/ClientPlayerEntity;)Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;"),
-                to = @At(value = "FIELD", target = "Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;renderMainHand:Z")
-        )
+                target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V",
+                ordinal = 0)
     )
-    private void replacePitchRotation(MatrixStack matrices, Quaternionfc quaternion, Operation<Void> original,
-            @Local(ordinal = 3) float h) {
-
-        if(!NoRender.getInstance().removeCamreZalupa.getValue()) {
-            float cameraPitch = MinecraftClient.getInstance().gameRenderer.getCamera().getPitch();
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((cameraPitch - h) * 0.1F));
+    private void replacePitchRotation(PoseStack matrices, Axis axis, float angle, Operation<Void> original,
+            @Local(argsOnly = true) FirstPersonHandsAndItemsRenderState state) {
+        if (!NoRender.getInstance().removeCamreZalupa.getValue()) {
+            float cameraPitch = Minecraft.getInstance().gameRenderer.mainCamera().xRot();
+            matrices.rotateDegrees(Axis.XP, (cameraPitch - state.xBob) * 0.1F);
         }
     }
 
     @WrapOperation(
-        method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+        method = "submitHandsWithItems",
         at = @At(value = "INVOKE",
-                target = "Lnet/minecraft/client/util/math/MatrixStack;multiply(Lorg/joml/Quaternionfc;)V",
-                ordinal = 1),
-        slice = @Slice(
-                from = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;getHandRenderType(Lnet/minecraft/client/network/ClientPlayerEntity;)Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;"),
-                to = @At(value = "FIELD", target = "Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;renderMainHand:Z")
-        )
+                target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V",
+                ordinal = 1)
     )
-    private void replaceYawRotation(MatrixStack matrices, Quaternionfc quaternion, Operation<Void> original,
-            @Local(ordinal = 4) float i) {
-
-        if(!NoRender.getInstance().removeCamreZalupa.getValue()) {
-        float cameraYaw = MinecraftClient.getInstance().gameRenderer.getCamera().getYaw();
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((cameraYaw - i) * 0.1F));
+    private void replaceYawRotation(PoseStack matrices, Axis axis, float angle, Operation<Void> original,
+            @Local(argsOnly = true) FirstPersonHandsAndItemsRenderState state) {
+        if (!NoRender.getInstance().removeCamreZalupa.getValue()) {
+            float cameraYaw = Minecraft.getInstance().gameRenderer.mainCamera().yRot();
+            matrices.rotateDegrees(Axis.YP, (cameraYaw - state.yBob) * 0.1F);
         }
     }
 
     @ModifyExpressionValue(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                    "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                    "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At(value = "FIELD",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;renderMainHand:Z")
+                    target = "Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState$HandRenderSelection;renderMainHand:Z")
     )
     private boolean white$showEditorMainHand(boolean original) {
         return HandsEditor.getInstance().isActive() || original;
     }
 
     @ModifyExpressionValue(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                    "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                    "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At(value = "FIELD",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer$HandRenderType;renderOffHand:Z")
+                    target = "Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState$HandRenderSelection;renderOffHand:Z")
     )
     private boolean white$showEditorOffHand(boolean original) {
         return HandsEditor.getInstance().isActive() || original;
     }
 
     @ModifyArg(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                    "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                    "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderFirstPersonItem(" +
-                            "Lnet/minecraft/client/network/AbstractClientPlayerEntity;FF" +
-                            "Lnet/minecraft/util/Hand;FLnet/minecraft/item/ItemStack;F" +
-                            "Lnet/minecraft/client/util/math/MatrixStack;" +
-                            "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V",
+                    target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitArmWithItem(Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;FFLnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;I)V",
                     ordinal = 0),
-            index = 5
+            index = 6
     )
     private ItemStack white$useEditorMainHandItem(ItemStack original) {
         if (!HandsEditor.getInstance().isActive()) return original;
-        ClientPlayerEntity player = MinecraftClient.getInstance().player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) return original;
         return HandsEditor.getInstance().previewStackFor(player.getMainArm());
     }
 
     @ModifyArg(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;" +
-                    "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;" +
-                    "Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderFirstPersonItem(" +
-                            "Lnet/minecraft/client/network/AbstractClientPlayerEntity;FF" +
-                            "Lnet/minecraft/util/Hand;FLnet/minecraft/item/ItemStack;F" +
-                            "Lnet/minecraft/client/util/math/MatrixStack;" +
-                            "Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V",
+                    target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitArmWithItem(Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;FFLnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;I)V",
                     ordinal = 1),
-            index = 5
+            index = 6
     )
     private ItemStack white$useEditorOffHandItem(ItemStack original) {
         if (!HandsEditor.getInstance().isActive()) return original;
-        ClientPlayerEntity player = MinecraftClient.getInstance().player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) return original;
         return HandsEditor.getInstance().previewStackFor(player.getMainArm().getOpposite());
     }
 
     @Inject(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At("HEAD")
     )
-    private void onRenderItemPre(float tickProgress, MatrixStack matrices, OrderedRenderCommandQueue queue, ClientPlayerEntity player, int light, CallbackInfo ci) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.options != null && mc.options.getPerspective() != null && !mc.options.getPerspective().isFirstPerson()) {
+    private void onRenderItemPre(float tickProgress, PoseStack matrices, SubmitNodeCollector queue,
+            PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options != null && mc.options.getCameraType() != null && !mc.options.getCameraType().isFirstPerson()) {
             return;
         }
 
@@ -178,14 +149,15 @@ public abstract class HeldItemRendererMixin {
     }
 
     @Inject(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "submitHandsWithItems",
             at = @At("TAIL")
     )
-    private void onRenderItemPost(float tickProgress, MatrixStack matrices, OrderedRenderCommandQueue queue, ClientPlayerEntity player, int light, CallbackInfo ci) {
+    private void onRenderItemPost(float tickProgress, PoseStack matrices, SubmitNodeCollector queue,
+            PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, CallbackInfo ci) {
         if (HandsEditor.getInstance().isActive()) return;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.options != null && mc.options.getPerspective() != null && !mc.options.getPerspective().isFirstPerson()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options != null && mc.options.getCameraType() != null && !mc.options.getCameraType().isFirstPerson()) {
             return;
         }
 
@@ -196,11 +168,15 @@ public abstract class HeldItemRendererMixin {
     }
 
     @Inject(
-            method = "renderFirstPersonItem",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;push()V", shift = At.Shift.AFTER, ordinal = 0)
+            method = "submitArmWithItem",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER, ordinal = 0)
     )
-    private void onRenderFirstPersonItem(AbstractClientPlayerEntity player, float tickProgress, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, int light, CallbackInfo ci) {
-        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+    private void onRenderFirstPersonItem(PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+            float tickProgress, float pitch, InteractionHand hand, float swingProgress, ItemStack item,
+            float equipProgress, PoseStack matrices, SubmitNodeCollector queue, int light, CallbackInfo ci) {
+        AbstractClientPlayer player = Minecraft.getInstance().player;
+        if (player == null) return;
+        HumanoidArm arm = hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
         RenderItemEvent event = new RenderItemEvent(matrices, hand, arm);
         event.hook();
 
@@ -220,26 +196,25 @@ public abstract class HeldItemRendererMixin {
     }
 
     @WrapWithCondition(
-            method = "renderFirstPersonItem",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;applyEquipOffset(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/util/Arm;F)V", ordinal = 4)
+            method = "submitArmWithItem",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;applyItemArmTransform(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/entity/HumanoidArm;F)V", ordinal = 4)
     )
-    private boolean cancelEquipOffsetForCustomAnim(HeldItemRenderer instance, MatrixStack matrices, Arm arm, float equipProgress) {
-        if (arm != MinecraftClient.getInstance().player.getMainArm()) return true;
+    private boolean cancelEquipOffsetForCustomAnim(FirstPersonHandsAndItemsRenderer instance, PoseStack matrices, HumanoidArm arm, float equipProgress) {
+        if (Minecraft.getInstance().player == null || arm != Minecraft.getInstance().player.getMainArm()) return true;
         SwingAnimation hands = SwingAnimation.get();
         if (hands == null || !hands.isEnabled() || !hands.auraCheck()) return true;
         return hands.swingMode.is("Отключено");
     }
 
     @WrapOperation(
-            method = "renderFirstPersonItem",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/item/HeldItemRenderer;swingArm(FLnet/minecraft/client/util/math/MatrixStack;ILnet/minecraft/util/Arm;)V")
+            method = "submitArmWithItem",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;swingArm(FLcom/mojang/blaze3d/vertex/PoseStack;ILnet/minecraft/world/entity/HumanoidArm;)V")
     )
-    private void handAnimationHook(HeldItemRenderer instance, float swingProgress, MatrixStack matrices, int armX, Arm arm, Operation<Void> original,
-                                   @Local(ordinal = 0, argsOnly = true) AbstractClientPlayerEntity player,
-                                   @Local(ordinal = 0, argsOnly = true) Hand hand,
+    private void handAnimationHook(FirstPersonHandsAndItemsRenderer instance, float swingProgress, PoseStack matrices, int armX, HumanoidArm arm, Operation<Void> original,
+                                   @Local(argsOnly = true) InteractionHand hand,
                                    @Local(ordinal = 3, argsOnly = true) float equipProgress,
-                                   @Local(ordinal = 0, argsOnly = true) ItemStack item) {
-        if (item.getItem() instanceof CrossbowItem) {
+                                   @Local(argsOnly = true) ItemStack itemStack) {
+        if (itemStack.getItem() instanceof CrossbowItem) {
             original.call(instance, swingProgress, matrices, armX, arm);
             return;
         }
@@ -251,62 +226,51 @@ public abstract class HeldItemRendererMixin {
     }
 
     @Inject(
-            method = "renderFirstPersonItem",
+            method = "submitArmWithItem",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V",
+                    target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V",
                     ordinal = 0
             )
     )
-    public void injectBeforeRenderCrossBowItem(AbstractClientPlayerEntity player, float tickProgress, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, int light, CallbackInfo ci) {
-        Hands viewModel = Hands.get();
-        boolean isMainHand = hand == Hand.MAIN_HAND;
-        Arm arm = isMainHand ? player.getMainArm() : player.getMainArm().getOpposite();
-        if (viewModel != null && viewModel.shouldApplyTransforms()) {
-            viewModel.applyHandScale(matrices, arm);
-            HandsEditor.getInstance().updateHandBounds(arm, matrices);
-        } else {
-            SwingAnimation swing = SwingAnimation.get();
-            if (swing != null) {
-                swing.applyHandScale(matrices, arm);
-            }
-        }
+    public void injectBeforeRenderCrossBowItem(PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+            float tickDelta, float pitch, InteractionHand hand, float swingProgress, ItemStack item,
+            float equipProgress, PoseStack matrices, SubmitNodeCollector queue, int light, CallbackInfo ci) {
+        applyHandItemTransform(hand, matrices);
     }
 
     @Inject(
-            method = "renderFirstPersonItem",
+            method = "submitArmWithItem",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V",
+                    target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V",
                     ordinal = 1
             )
     )
-    public void injectBeforeRenderItem(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, int light, CallbackInfo ci) {
-        Hands viewModel = Hands.get();
-        boolean isMainHand = hand == Hand.MAIN_HAND;
-        Arm arm = isMainHand ? player.getMainArm() : player.getMainArm().getOpposite();
-        if (viewModel != null && viewModel.shouldApplyTransforms()) {
-            viewModel.applyHandScale(matrices, arm);
-            HandsEditor.getInstance().updateHandBounds(arm, matrices);
-        } else {
-            SwingAnimation swing = SwingAnimation.get();
-            if (swing != null) {
-                swing.applyHandScale(matrices, arm);
-            }
-        }
+    public void injectBeforeRenderItem(PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+            float tickDelta, float pitch, InteractionHand hand, float swingProgress, ItemStack item,
+            float equipProgress, PoseStack matrices, SubmitNodeCollector queue, int light, CallbackInfo ci) {
+        applyHandItemTransform(hand, matrices);
     }
 
     @Inject(
-            method = "renderFirstPersonItem",
+            method = "submitArmWithItem",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderArmHoldingItem(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;IFFLnet/minecraft/util/Arm;)V"
+                    target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;renderPlayerArm(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IFFLnet/minecraft/world/entity/HumanoidArm;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;)V"
             )
     )
-    public void injectBeforeRenderArmHoldingItem(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, int light, CallbackInfo ci) {
+    public void injectBeforeRenderArmHoldingItem(PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+            float tickDelta, float pitch, InteractionHand hand, float swingProgress, ItemStack item,
+            float equipProgress, PoseStack matrices, SubmitNodeCollector queue, int light, CallbackInfo ci) {
+        applyHandItemTransform(hand, matrices);
+    }
+
+    private void applyHandItemTransform(InteractionHand hand, PoseStack matrices) {
         Hands viewModel = Hands.get();
-        boolean isMainHand = hand == Hand.MAIN_HAND;
-        Arm arm = isMainHand ? player.getMainArm() : player.getMainArm().getOpposite();
+        HumanoidArm arm = hand == InteractionHand.MAIN_HAND
+                ? Minecraft.getInstance().player.getMainArm()
+                : Minecraft.getInstance().player.getMainArm().getOpposite();
         if (viewModel != null && viewModel.shouldApplyTransforms()) {
             viewModel.applyHandScale(matrices, arm);
             HandsEditor.getInstance().updateHandBounds(arm, matrices);
@@ -317,5 +281,4 @@ public abstract class HeldItemRendererMixin {
             }
         }
     }
-
 }

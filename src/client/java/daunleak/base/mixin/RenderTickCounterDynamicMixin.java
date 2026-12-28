@@ -8,13 +8,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import daunleak.base.utils.player.ITimerSpeed;
 
-@Mixin(targets = "net.minecraft.client.render.RenderTickCounter$Dynamic")
+@Mixin(targets = "net.minecraft.client.DeltaTracker$Timer")
 public class RenderTickCounterDynamicMixin implements ITimerSpeed {
 
     @Unique
     private float speed = 1.0F;
 
-    @Shadow private float dynamicDeltaTicks;
+    @Shadow private float deltaTicks;
 
     @Override
     public float getSpeed() {
@@ -27,15 +27,15 @@ public class RenderTickCounterDynamicMixin implements ITimerSpeed {
     }
 
     @Inject(
-            method = "beginRenderTick(J)I",
+            method = "advanceGameTime(J)I",
             at = @At(
                     value = "FIELD",
-                    target = "Lnet/minecraft/client/render/RenderTickCounter$Dynamic;lastTimeMillis:J",
+                    target = "Lnet/minecraft/client/DeltaTracker$Timer;lastMs:J",
                     shift = At.Shift.AFTER
             )
     )
     private void applySpeedToDelta(long timeMillis, CallbackInfoReturnable<Integer> cir) {
 
-        this.dynamicDeltaTicks *= this.speed;
+        this.deltaTicks *= this.speed;
     }
 }

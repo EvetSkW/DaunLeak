@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 // 3D-чамс: рендер самой геометрии модели (entity-формат), а не экранного силуэта.
 // Вершины приходят уже в view-space (MatrixStack мира запекает поворот камеры),
@@ -18,16 +19,16 @@ layout(std140) uniform Projection {
     mat4 ProjMat;
 };
 
-in vec3 Position;
-in vec4 Color;
-in vec2 UV0;
-in vec3 Normal;
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;
+layout(location = 2) in vec2 UV0;
+layout(location = 3) in vec3 Normal;
 
-out vec4 vertexColor;
-out vec2 texCoord0;
-out vec3 viewPos;
-out vec3 viewNormal;
-out vec3 localPos;
+layout(location = 0) out vec4 vertexColor;
+layout(location = 1) out vec2 texCoord0;
+layout(location = 2) out vec3 viewPos;
+layout(location = 3) out vec3 viewNormal;
+layout(location = 4) out vec3 localPos;
 
 void main() {
     vec4 pos = ModelViewMat * vec4(Position, 1.0);

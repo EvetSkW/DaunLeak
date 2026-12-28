@@ -1,19 +1,18 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -21,13 +20,15 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class ClickGuiDotsPipeline {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/clickgui_dots");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/clickgui_dots");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/clickgui_dots");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/clickgui_dots");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/clickgui_dots");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/clickgui_dots");
 
     private static final Vector3f MODEL_OFFSET = new Vector3f(0, 0, 0);
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
@@ -35,15 +36,15 @@ public class ClickGuiDotsPipeline {
     private static final float FIXED_GUI_SCALE = 2.0f;
     private static final int BUFFER_SIZE = 80;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("ClickGuiDotsData", UniformType.UNIFORM_BUFFER)
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -75,15 +76,15 @@ public class ClickGuiDotsPipeline {
     public void draw(float mouseX, float mouseY, float alpha, int primaryColor, int secondaryColor) {
         if (alpha <= 0.01f) return;
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
 
         ensureInitialized();
 
         DrawBatcher.flushPending();
 
-        int framebufferWidth = client.getWindow().getFramebufferWidth();
-        int framebufferHeight = client.getWindow().getFramebufferHeight();
+        int framebufferWidth = client.getWindow().getWidth();
+        int framebufferHeight = client.getWindow().getHeight();
         float fixedScreenWidth = framebufferWidth / FIXED_GUI_SCALE;
         float fixedScreenHeight = framebufferHeight / FIXED_GUI_SCALE;
 
@@ -117,7 +118,7 @@ public class ClickGuiDotsPipeline {
         dataBuffer.putFloat(((color >> 24) & 0xFF) / 255.0f * alphaMul);
     }
 
-    private void uploadAndDraw(MinecraftClient client) {
+    private void uploadAndDraw(Minecraft client) {
         int size = dataBuffer.remaining();
         if (uniformBuffer == null || uniformBuffer.size() < size) {
             if (uniformBuffer != null) {
@@ -134,23 +135,23 @@ public class ClickGuiDotsPipeline {
         encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "client:clickgui_dots_pass",
-                client.getFramebuffer().getColorAttachmentView(),
-                OptionalInt.empty(),
-                client.getFramebuffer().getDepthAttachmentView(),
+                daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView(),
+                Optional.empty(),
+                daunleak.base.utils.render.RenderTargets.main(client).getDepthTextureView(),
                 OptionalDouble.empty())) {
 
-            renderPass.setPipeline(PIPELINE);
-            renderPass.setVertexBuffer(0, dummyVertexBuffer);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            renderPass.setVertexBuffer(0, dummyVertexBuffer.slice());
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("ClickGuiDotsData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            renderPass.draw(0, 6, 0, 1);
         }
     }
 

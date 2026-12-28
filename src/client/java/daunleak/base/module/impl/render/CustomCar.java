@@ -1,5 +1,7 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventUpdate;
@@ -13,22 +15,19 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.impl.render.models.PitbikeModel;
 import daunleak.base.module.impl.render.models.UazModel;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.LightType;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.Lightmap;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "CustomCar",
@@ -97,12 +96,12 @@ public class CustomCar extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         updatePlayerVehicle(mc.player);
 
         if (friends.getValue() && Client.get() != null && Client.get().friendManager() != null) {
-            for (PlayerEntity player : mc.world.getPlayers()) {
+            for (Player player : mc.level.players()) {
                 if (player != mc.player && Client.get().friendManager().isFriend(player.getName().getString())) {
                     updatePlayerVehicle(player);
                 }
@@ -112,46 +111,46 @@ public class CustomCar extends Module {
 
     @EventHandler
     public void onRender3D(EventRender3D event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (!isEnabled()) return;
         if (!firstPerson.getValue()) return;
-        if (!mc.options.getPerspective().isFirstPerson()) return;
+        if (!mc.options.getCameraType().isFirstPerson()) return;
 
         renderFirstPersonVehicle(event);
     }
 
     private void renderFirstPersonVehicle(EventRender3D event) {
-        PlayerEntity player = mc.player;
+        Player player = mc.player;
         if (player == null) return;
 
         float tickDelta = event.getTickDelta();
-        Camera camera = event.getCamera() != null ? event.getCamera() : mc.gameRenderer.getCamera();
-        Vec3d cam = camera.getCameraPos();
+        Camera camera = event.getCamera() != null ? event.getCamera() : mc.gameRenderer.mainCamera();
+        Vec3 cam = camera.position();
 
-        Vec3d pPos = player.getLerpedPos(tickDelta);
-        float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.lastBodyYaw, player.getBodyYaw());
+        Vec3 pPos = player.getPosition(tickDelta);
+        float bodyYaw = Mth.rotLerp(tickDelta, player.yBodyRotO, player.getVisualRotationYInDegrees());
 
-        MatrixStack ms = event.getMatrixStack();
-        ms.push();
+        PoseStack ms = event.getMatrixStack();
+        ms.pushPose();
 
         // Translate to player feet relative to camera
         ms.translate(pPos.x - cam.x, pPos.y - cam.y, pPos.z - cam.z);
 
         // Rotate with body yaw
-        ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F - bodyYaw));
+        ms.rotate(Axis.YP.rotationDegrees(180.0F - bodyYaw));
 
         // Flip Y to match standard Minecraft entity model orientation
         ms.scale(-1.0F, -1.0F, 1.0F);
         ms.translate(0.0F, -1.501F, 0.0F);
 
-        BlockPos lightPos = BlockPos.ofFloored(pPos.x, pPos.y + 0.5, pPos.z);
-        int light = LightmapTextureManager.pack(
-                mc.world.getLightLevel(LightType.BLOCK, lightPos),
-                mc.world.getLightLevel(LightType.SKY, lightPos)
+        BlockPos lightPos = BlockPos.containing(pPos.x, pPos.y + 0.5, pPos.z);
+        int light = net.minecraft.util.LightCoordsUtil.pack(
+                mc.level.getBrightness(LightLayer.BLOCK, lightPos),
+                mc.level.getBrightness(LightLayer.SKY, lightPos)
         );
 
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
-        float limbAngle = player.limbAnimator.getAnimationProgress();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.current();
+        float limbAngle = player.walkAnimation.position();
 
         if (isUaz()) {
             float scale = uazScale.getValue();
@@ -160,7 +159,7 @@ public class CustomCar extends Module {
 
             UazModel model = getUazModel();
             model.setAngles(limbAngle);
-            model.render(ms, immediate.getBuffer(Cosmetics.getLayer(UazModel.TEXTURE)), light, OverlayTexture.DEFAULT_UV);
+            model.render(ms, immediate.getBuffer(Cosmetics.getLayer(UazModel.TEXTURE)), light, OverlayTexture.NO_OVERLAY);
         } else {
             // Pitbike
             float wheelieProgress = getWheelieProgress(player, tickDelta);
@@ -170,21 +169,21 @@ public class CustomCar extends Module {
                 float pivotZ = PitbikeModel.REAR_AXLE_Z / 16.0F;
 
                 ms.translate(0.0F, pivotY, pivotZ);
-                ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-pitchDeg));
+                ms.rotate(Axis.XP.rotationDegrees(-pitchDeg));
                 ms.translate(0.0F, -pivotY, -pivotZ);
             }
 
             PitbikeModel model = getPitbikeModel();
             model.setAngles(limbAngle);
-            model.render(ms, immediate.getBuffer(Cosmetics.getLayer(PitbikeModel.TEXTURE)), light, OverlayTexture.DEFAULT_UV);
+            model.render(ms, immediate.getBuffer(Cosmetics.getLayer(PitbikeModel.TEXTURE)), light, OverlayTexture.NO_OVERLAY);
         }
 
-        immediate.draw();
-        ms.pop();
+        immediate.endBatch();
+        ms.popPose();
     }
 
-    private void updatePlayerVehicle(PlayerEntity player) {
-        UUID id = player.getUuid();
+    private void updatePlayerVehicle(Player player) {
+        UUID id = player.getUUID();
         float current = currentWheelieProgress.getOrDefault(id, 0.0f);
         prevWheelieProgress.put(id, current);
 
@@ -195,23 +194,23 @@ public class CustomCar extends Module {
         if (Math.abs(current - target) < 0.005f) {
             current = target;
         } else {
-            current = MathHelper.lerp(speed, current, target);
+            current = Mth.lerp(speed, current, target);
         }
         currentWheelieProgress.put(id, current);
 
         // Spawn exhaust smoke particles
-        if (exhaustSmoke.getValue() && isCarEnabled(player) && mc.world != null) {
-            boolean moving = player.getVelocity().horizontalLengthSquared() > 0.0005 || player.isSprinting();
-            if (moving && (player.age % (player.isSprinting() ? 2 : 4) == 0)) {
+        if (exhaustSmoke.getValue() && isCarEnabled(player) && mc.level != null) {
+            boolean moving = player.getDeltaMovement().horizontalDistanceSqr() > 0.0005 || player.isSprinting();
+            if (moving && (player.tickCount % (player.isSprinting() ? 2 : 4) == 0)) {
                 spawnExhaustParticle(player, current);
             }
         }
     }
 
-    private void spawnExhaustParticle(PlayerEntity player, float wheelie) {
-        if (mc.world == null) return;
+    private void spawnExhaustParticle(Player player, float wheelie) {
+        if (mc.level == null) return;
 
-        float yawRad = (float) Math.toRadians(player.getBodyYaw());
+        float yawRad = (float) Math.toRadians(player.getVisualRotationYInDegrees());
         double ox, oy, oz;
 
         if (isUaz()) {
@@ -239,8 +238,8 @@ public class CustomCar extends Module {
         double vy = 0.04 + Math.random() * 0.04;
         double vz = cos * speedMul;
 
-        if (mc.particleManager != null) {
-            mc.particleManager.addParticle(
+        if (mc.particleEngine != null) {
+            mc.particleEngine.createParticle(
                     ParticleTypes.SMOKE,
                     worldX, worldY, worldZ,
                     vx, vy, vz
@@ -248,15 +247,15 @@ public class CustomCar extends Module {
         }
     }
 
-    public float getWheelieProgress(PlayerEntity player, float tickDelta) {
+    public float getWheelieProgress(Player player, float tickDelta) {
         if (player == null) return 0.0f;
-        UUID id = player.getUuid();
+        UUID id = player.getUUID();
         float prev = prevWheelieProgress.getOrDefault(id, 0.0f);
         float curr = currentWheelieProgress.getOrDefault(id, 0.0f);
-        return MathHelper.lerp(tickDelta, prev, curr);
+        return Mth.lerp(tickDelta, prev, curr);
     }
 
-    public boolean isCarEnabled(PlayerEntity player) {
+    public boolean isCarEnabled(Player player) {
         if (!isEnabled()) return false;
         if (player == null || mc.player == null) return false;
         if (player == mc.player) return true;

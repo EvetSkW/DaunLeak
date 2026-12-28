@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -9,15 +10,15 @@ layout(std140) uniform DynamicTransforms {
 
 uniform sampler2D Sampler0;
 
-in vec4 vertexColor;
-in vec2 quadCoord;
-in vec4 radiusData;
-in vec2 smoothnessData;
-in float valueData;
-in float typeData;
-in vec2 screenUv;
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec2 quadCoord;
+layout(location = 2) in vec4 radiusData;
+layout(location = 3) in vec2 smoothnessData;
+layout(location = 4) in float valueData;
+layout(location = 5) in float typeData;
+layout(location = 6) in vec2 screenUv;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Скругление углов. Знак радиуса несёт режим (отдельного канала во vertex-формате нет):
 // r>=0 — дуга окружности (L2-норма); r<0 — squircle/непрерывная кривизна (Lp-норма суперэллипса,

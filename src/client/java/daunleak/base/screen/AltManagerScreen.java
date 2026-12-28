@@ -16,24 +16,24 @@ import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.ScreenBlur;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 public class AltManagerScreen extends Screen implements IMinecraft {
 
-    private static final Identifier BG_TEX = Identifier.of("client", "textures/mainmenu/background.png");
+    private static final Identifier BG_TEX = Identifier.fromNamespaceAndPath("client", "textures/mainmenu/background.png");
 
     private final Screen parent;
     private final Animation alpha = new Animation();
@@ -86,7 +86,7 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     private static final float ROW_GAP = 4F;
 
     public AltManagerScreen(Screen parent) {
-        super(Text.literal("AltManager"));
+        super(Component.literal("AltManager"));
         this.parent = parent;
     }
 
@@ -100,10 +100,10 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         this.mouseX = mouseX / scaleFix;
         this.mouseY = mouseY / scaleFix;
         alpha.update();
@@ -116,13 +116,13 @@ public class AltManagerScreen extends Screen implements IMinecraft {
         MenuMusicManager.get().tick();
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
-        if (context != null) context.getMatrices().pushMatrix();
+        if (context != null) context.pose().pushMatrix();
         Render2D.beginOverlay();
 
         float a = alpha.get();
@@ -271,7 +271,7 @@ public class AltManagerScreen extends Screen implements IMinecraft {
                 ColorUtil.replAlpha(ColorUtil.client(), a * (0.7F + 0.3F * ahp)));
 
         Render2D.endOverlay();
-        if (context != null) context.getMatrices().popMatrix();
+        if (context != null) context.pose().popMatrix();
     }
 
     private void renderAccountList(float a, Font font) {
@@ -398,7 +398,7 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         float mx = (float) (click.x() / scaleFix);
         float my = (float) (click.y() / scaleFix);
 
@@ -475,10 +475,10 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean keyPressed(KeyInput keyInput) {
+    public boolean keyPressed(KeyEvent keyInput) {
         int key = keyInput.key();
         if (searchFocused) {
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            if (key == InputCodes.KEY_ENTER || key == InputCodes.KEY_KP_ENTER) {
                 if (!searchText.trim().isEmpty()) {
                     Account acc = AltManager.get().add(searchText.trim());
                     if (acc != null) {
@@ -489,17 +489,17 @@ public class AltManagerScreen extends Screen implements IMinecraft {
                 }
                 searchFocused = false;
                 return true;
-            } else if (key == GLFW.GLFW_KEY_ESCAPE) {
+            } else if (key == InputCodes.KEY_ESCAPE) {
                 searchFocused = false;
                 return true;
-            } else if (key == GLFW.GLFW_KEY_BACKSPACE && !searchText.isEmpty()) {
+            } else if (key == InputCodes.KEY_BACKSPACE && !searchText.isEmpty()) {
                 searchText = searchText.substring(0, searchText.length() - 1);
                 return true;
             }
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
-            mc.setScreen(parent);
+        if (key == InputCodes.KEY_ESCAPE) {
+            mc.gui.setScreen(parent);
             return true;
         }
 
@@ -507,9 +507,9 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
-        if (searchFocused && input.isValidChar() && searchText.length() < 16) {
-            String s = input.asString();
+    public boolean charTyped(CharacterEvent input) {
+        if (searchFocused && input.isAllowedChatCharacter() && searchText.length() < 16) {
+            String s = input.codepointAsString();
             for (int i = 0; i < s.length(); i++) {
                 char c = s.charAt(i);
                 if (Character.isLetterOrDigit(c) || c == '_') {
@@ -528,7 +528,7 @@ public class AltManagerScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 

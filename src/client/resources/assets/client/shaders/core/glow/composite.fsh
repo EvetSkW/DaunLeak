@@ -1,12 +1,13 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0; // размытое покрытие силуэта
 uniform sampler2D Sampler1; // резкое покрытие (alpha силуэта)
 
-in vec2 texCoord0;
-in vec4 tint;
+layout(location = 0) in vec2 texCoord0;
+layout(location = 1) in vec4 tint;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Мягкое свечение по краю: из размытого покрытия вычитаем резкое — остаётся
 // только ореол СНАРУЖИ модели. Тинтуем и отдаём с аддитивным блендом.

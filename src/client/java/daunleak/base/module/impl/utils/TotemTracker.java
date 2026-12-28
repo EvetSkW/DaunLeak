@@ -8,15 +8,14 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-
 import java.util.Locale;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "Totem Tracker",
@@ -38,25 +37,25 @@ public class TotemTracker extends Module {
     @EventHandler
     public void onPacket(EventPacket event) {
         if (event.getType() != EventPacket.Type.RECEIVE || event.getPacket() == null) return;
-        if (!(event.getPacket() instanceof EntityStatusS2CPacket packet)) return;
-        if (mc.world == null) return;
+        if (!(event.getPacket() instanceof ClientboundEntityEventPacket packet)) return;
+        if (mc.level == null) return;
 
         // Status 35: USE_TOTEM_OF_UNDYING
-        if (packet.getStatus() == 35) {
-            Entity entity = packet.getEntity(mc.world);
+        if (packet.getEventId() == 35) {
+            Entity entity = packet.getEntity(mc.level);
             if (entity instanceof LivingEntity living) {
-                ItemStack main = living.getMainHandStack();
-                ItemStack off = living.getOffHandStack();
+                ItemStack main = living.getMainHandItem();
+                ItemStack off = living.getOffhandItem();
                 ItemStack totem = null;
 
-                if (main != null && main.isOf(Items.TOTEM_OF_UNDYING)) {
+                if (main != null && main.is(Items.TOTEM_OF_UNDYING)) {
                     totem = main;
-                } else if (off != null && off.isOf(Items.TOTEM_OF_UNDYING)) {
+                } else if (off != null && off.is(Items.TOTEM_OF_UNDYING)) {
                     totem = off;
                 }
 
                 boolean enchanted = isEnchanted(totem);
-                String name = (living instanceof PlayerEntity player)
+                String name = (living instanceof Player player)
                         ? player.getName().getString()
                         : living.getName().getString();
 
@@ -64,7 +63,7 @@ public class TotemTracker extends Module {
                     String notifText = name + (enchanted ? " лишился зачарованного тотема" : " лишился тотема");
                     ItemStack iconStack = new ItemStack(Items.TOTEM_OF_UNDYING);
                     if (enchanted) {
-                        iconStack.set(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+                        iconStack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
                     }
                     NotificationManager.send(notifText, NotificationManager.Type.INFO, iconStack);
                 }
@@ -80,18 +79,18 @@ public class TotemTracker extends Module {
 
     public static boolean isEnchanted(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.hasEnchantments()) return true;
-        if (stack.hasGlint()) return true;
-        if (stack.contains(DataComponentTypes.ENCHANTMENTS)) {
-            var enchants = stack.get(DataComponentTypes.ENCHANTMENTS);
+        if (stack.isEnchanted()) return true;
+        if (stack.hasFoil()) return true;
+        if (stack.has(DataComponents.ENCHANTMENTS)) {
+            var enchants = stack.get(DataComponents.ENCHANTMENTS);
             if (enchants != null && !enchants.isEmpty()) return true;
         }
-        if (stack.contains(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE)) {
-            Boolean glint = stack.get(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE);
+        if (stack.has(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)) {
+            Boolean glint = stack.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
             if (Boolean.TRUE.equals(glint)) return true;
         }
-        if (stack.contains(DataComponentTypes.CUSTOM_NAME)) {
-            String name = stack.getName().getString().toLowerCase(Locale.ROOT);
+        if (stack.has(DataComponents.CUSTOM_NAME)) {
+            String name = stack.getHoverName().getString().toLowerCase(Locale.ROOT);
             if (name.contains("зачар") || name.contains("чар") || name.contains("ench")) {
                 return true;
             }

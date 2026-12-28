@@ -4,11 +4,11 @@ import daunleak.base.manager.events.Event;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.text.Text;
+import net.minecraft.network.chat.Component;
 
 @Getter
 @Setter
 @AllArgsConstructor
 public class ScoreboardEvent extends Event {
-    private Text text;
+    private Component text;
 }

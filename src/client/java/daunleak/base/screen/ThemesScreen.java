@@ -1,5 +1,6 @@
 package daunleak.base.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.Client;
 import daunleak.base.display.ClickGui;
 import daunleak.base.utils.animation.Animation;
@@ -8,15 +9,14 @@ import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.GuiBackgroundRenderer;
 import daunleak.base.utils.render.Render2D;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import daunleak.base.utils.math.InputCodes;
 
 public class ThemesScreen extends Screen implements IMinecraft {
 
@@ -31,7 +31,7 @@ public class ThemesScreen extends Screen implements IMinecraft {
     private long openTime = 0;
 
     public ThemesScreen(Screen parent) {
-        super(Text.literal("Themes"));
+        super(Component.literal("Themes"));
         this.parent = parent;
     }
 
@@ -48,27 +48,27 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     private void updateScaleFix() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.getWindow() != null) {
             float targetScale = 2F;
-            float currentScale = (float) mc.getWindow().getScaleFactor();
+            float currentScale = (float) mc.getWindow().getGuiScale();
             scaleFix = targetScale / currentScale;
         }
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         closeCheck();
         openAnim.update();
         updateMovementKeys();
         updateScaleFix();
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        Minecraft mc = Minecraft.getInstance();
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float scaledMouseX = (float) (mouseX / scaleFix);
         float scaledMouseY = (float) (mouseY / scaleFix);
@@ -108,7 +108,7 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         updateScaleFix();
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
@@ -121,7 +121,7 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         updateScaleFix();
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
@@ -130,7 +130,7 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         updateScaleFix();
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
@@ -153,10 +153,10 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         int key = input.key();
 
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputCodes.KEY_ESCAPE) {
             shouldCloseOnEsc();
             return true;
         }
@@ -165,7 +165,7 @@ public class ThemesScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -182,32 +182,32 @@ public class ThemesScreen extends Screen implements IMinecraft {
     private void closeCheck() {
         if (exit && openAnim.isFinished()) {
             if (parent != null) {
-                MinecraftClient.getInstance().setScreen(parent);
+                Minecraft.getInstance().gui.setScreen(parent);
             } else {
-                close();
+                onClose();
             }
             exit = false;
         }
     }
 
     private void updateMovementKeys() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.getWindow() == null || mc.options == null) return;
 
-        KeyBinding[] movementKeys = {
-                mc.options.forwardKey,
-                mc.options.backKey,
-                mc.options.leftKey,
-                mc.options.rightKey,
-                mc.options.jumpKey,
-                mc.options.sprintKey,
-                mc.options.sneakKey
+        KeyMapping[] movementKeys = {
+                mc.options.keyUp,
+                mc.options.keyDown,
+                mc.options.keyLeft,
+                mc.options.keyRight,
+                mc.options.keyJump,
+                mc.options.keySprint,
+                mc.options.keyShift
         };
 
-        for (KeyBinding keyBinding : movementKeys) {
+        for (KeyMapping keyBinding : movementKeys) {
             if (keyBinding == null) continue;
-            boolean isPhysicalPressed = InputUtil.isKeyPressed(mc.getWindow(), keyBinding.getDefaultKey().getCode());
-            keyBinding.setPressed(isPhysicalPressed);
+            boolean isPhysicalPressed = InputConstants.isKeyDown(keyBinding.getDefaultKey().getValue());
+            keyBinding.setDown(isPhysicalPressed);
         }
     }
 }

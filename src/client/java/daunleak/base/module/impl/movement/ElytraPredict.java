@@ -8,9 +8,9 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.other.TimerUtil;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "ElytraPredict",
@@ -44,7 +44,7 @@ public class ElytraPredict extends Module {
     public boolean canPredict(LivingEntity target) {
         if (mc.player == null || target == null) return false;
 
-        if (mc.player.hurtTime > 0 && target.handSwinging) {
+        if (mc.player.hurtTime > 0 && target.isSwinging()) {
             disabled = true;
             timer.reset();
         }
@@ -56,12 +56,12 @@ public class ElytraPredict extends Module {
         return !disabled;
     }
 
-    public Vec3d getPredictedPosition(LivingEntity target) {
-        if (target == null) return Vec3d.ZERO;
+    public Vec3 getPredictedPosition(LivingEntity target) {
+        if (target == null) return Vec3.ZERO;
         double dist = getElytraDistance(target);
-        Vec3d add = new Vec3d(0, MathHelper.clamp(target.getY() - target.getHeight(), 0, target.getHeight() / 2.0f), 0);
-        Vec3d targetPos = new Vec3d(target.getX(), target.getY(), target.getZ()).add(add);
-        Vec3d motionOffset = target.getVelocity().multiply(dist);
+        Vec3 add = new Vec3(0, Mth.clamp(target.getY() - target.getBbHeight(), 0, target.getBbHeight() / 2.0f), 0);
+        Vec3 targetPos = new Vec3(target.getX(), target.getY(), target.getZ()).add(add);
+        Vec3 motionOffset = target.getDeltaMovement().scale(dist);
         if (canPredict(target)) {
             targetPos = targetPos.add(motionOffset);
         }

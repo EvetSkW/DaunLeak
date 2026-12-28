@@ -16,23 +16,22 @@ import daunleak.base.utils.other.Projection;
 import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.gui.hud.ClientBossBar;
-import net.minecraft.entity.boss.BossBar;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockBox;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import net.minecraft.client.gui.components.LerpingBossEvent;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.world.BossEvent;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Structures",
@@ -48,7 +47,7 @@ public class Structures extends Module {
             Blocks.QUARTZ_BLOCK, Blocks.DEAD_TUBE_CORAL_BLOCK, Blocks.INFESTED_MOSSY_STONE_BRICKS,
             Blocks.PURPUR_PILLAR, Blocks.END_STONE_BRICKS, Blocks.NETHER_BRICKS, Blocks.GILDED_BLACKSTONE,
             Blocks.PRISMARINE_BRICKS, Blocks.ICE, Blocks.NETHER_WART_BLOCK, Blocks.RESPAWN_ANCHOR,
-            Blocks.NETHERITE_BLOCK, Blocks.WHITE_STAINED_GLASS, Blocks.BLACK_CONCRETE, Blocks.POLISHED_BASALT
+            Blocks.NETHERITE_BLOCK, Blocks.STAINED_GLASS.white(), Blocks.CONCRETE.black(), Blocks.POLISHED_BASALT
     );
 
     private final List<ActiveStructure> structures = new CopyOnWriteArrayList<>();
@@ -63,18 +62,18 @@ public class Structures extends Module {
 
     @EventHandler
     public void onPacket(EventPacket event) {
-        if (!isEnabled() || mc.world == null) return;
+        if (!isEnabled() || mc.level == null) return;
 
-        if (!event.isSend() && event.getPacket() instanceof BlockUpdateS2CPacket packet) {
+        if (!event.isSend() && event.getPacket() instanceof ClientboundBlockUpdatePacket packet) {
             BlockPos pos = packet.getPos();
-            Block newBlock = packet.getState().getBlock();
-            if (allowedBlocks.contains(newBlock) && !allowedBlocks.contains(mc.world.getBlockState(pos).getBlock())) {
+            Block newBlock = packet.getBlockState().getBlock();
+            if (allowedBlocks.contains(newBlock) && !allowedBlocks.contains(mc.level.getBlockState(pos).getBlock())) {
                 collectedPositions.add(pos);
                 processTicks = 2;
             }
-        } else if (!event.isSend() && event.getPacket() instanceof ChunkDeltaUpdateS2CPacket packet) {
-            packet.visitUpdates((pos, state) -> {
-                if (allowedBlocks.contains(state.getBlock()) && !allowedBlocks.contains(mc.world.getBlockState(pos).getBlock())) {
+        } else if (!event.isSend() && event.getPacket() instanceof ClientboundSectionBlocksUpdatePacket packet) {
+            packet.runUpdates((pos, state) -> {
+                if (allowedBlocks.contains(state.getBlock()) && !allowedBlocks.contains(mc.level.getBlockState(pos).getBlock())) {
                     collectedPositions.add(pos);
                     processTicks = 2;
                 }
@@ -84,7 +83,7 @@ public class Structures extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         structures.removeIf(struct -> {
             if (struct.isExpired()) {
@@ -98,7 +97,7 @@ public class Structures extends Module {
             float remaining = struct.getRemaining();
             float progress = struct.getProgress();
 
-            if (showBossBar.getValue() && struct.box.contains(mc.player.getBlockPos())) {
+            if (showBossBar.getValue() && struct.box.isInside(mc.player.blockPosition())) {
                 struct.updateBossBar(remaining, progress);
             } else {
                 struct.removeBossBar();
@@ -108,7 +107,7 @@ public class Structures extends Module {
         if (processTicks > 0) {
             processTicks--;
             if (processTicks == 0 && !collectedPositions.isEmpty()) {
-                BlockBox box = BlockBox.encompassPositions(collectedPositions).orElse(null);
+                BoundingBox box = BoundingBox.encapsulatingPositions(collectedPositions).orElse(null);
                 if (box != null) {
                     for (StructureType type : StructureType.values()) {
                         if (type.matches(box, collectedPositions)) {
@@ -124,18 +123,18 @@ public class Structures extends Module {
 
     @EventHandler
     public void onDisplay(EventDisplay event) {
-        if (!showTags.getValue() || mc.player == null || mc.world == null || structures.isEmpty()) return;
+        if (!showTags.getValue() || mc.player == null || mc.level == null || structures.isEmpty()) return;
 
         for (ActiveStructure struct : structures) {
             float remaining = struct.getRemaining();
             if (remaining <= 0) continue;
 
-            BlockBox b = struct.box;
-            double centerX = (b.getMinX() + b.getMaxX() + 1) / 2.0;
-            double centerY = (b.getMinY() + b.getMaxY() + 1) / 2.0;
-            double centerZ = (b.getMinZ() + b.getMaxZ() + 1) / 2.0;
+            BoundingBox b = struct.box;
+            double centerX = (b.minX() + b.maxX() + 1) / 2.0;
+            double centerY = (b.minY() + b.maxY() + 1) / 2.0;
+            double centerZ = (b.minZ() + b.maxZ() + 1) / 2.0;
 
-            Vec3d screen = Projection.worldSpaceToScreenSpace(new Vec3d(centerX, centerY, centerZ));
+            Vec3 screen = Projection.worldSpaceToScreenSpace(new Vec3(centerX, centerY, centerZ));
             if (screen.z <= 0.0 || screen.z >= 1.0) continue;
 
             float x = (float) screen.x;
@@ -153,7 +152,7 @@ public class Structures extends Module {
             RenderUtil.Render2D.glow(iconBoxX, iconBoxY, 12.0f, 12.0f, ColorUtil.getColor(0, 0.15f), 2.0f, 6, 1);
             RenderUtil.Render2D.rect(iconBoxX, iconBoxY, 12.0f, 12.0f, ColorUtil.getColor(0, rectAlpha), 2.0f);
 
-            ItemStack stack = struct.type.iconItem.getDefaultStack();
+            ItemStack stack = struct.type.iconItem.getDefaultInstance();
             ItemRender.drawItemCenteredWithContext(event.getDrawContext(), stack, iconBoxX + 6.0f, iconBoxY + 6.0f, 10.0f, 1.0f);
 
             float textBoxX = iconBoxX + 14.0f;
@@ -177,12 +176,12 @@ public class Structures extends Module {
 
     public static class ActiveStructure {
         public final StructureType type;
-        public final BlockBox box;
+        public final BoundingBox box;
         public final long startTime;
         public final Animation anim = new Animation();
-        private ClientBossBar bossBar;
+        private LerpingBossEvent bossBar;
 
-        public ActiveStructure(StructureType type, BlockBox box) {
+        public ActiveStructure(StructureType type, BoundingBox box) {
             this.type = type;
             this.box = box;
             this.startTime = System.currentTimeMillis();
@@ -205,22 +204,22 @@ public class Structures extends Module {
         }
 
         public void updateBossBar(float remaining, float progress) {
-            MutableText text = Text.literal(String.format(Locale.US, "%s — %.1f сек", type.displayName, remaining));
+            MutableComponent text = Component.literal(String.format(Locale.US, "%s — %.1f сек", type.displayName, remaining));
             if (bossBar == null) {
-                bossBar = new ClientBossBar(UUID.randomUUID(), text, progress, BossBar.Color.PURPLE, BossBar.Style.PROGRESS, false, false, false);
-                if (mc.inGameHud != null && mc.inGameHud.getBossBarHud() instanceof BossBarHudAccessor accessor) {
-                    accessor.getBossBars().put(bossBar.getUuid(), bossBar);
+                bossBar = new LerpingBossEvent(UUID.randomUUID(), text, progress, BossEvent.BossBarColor.PURPLE, BossEvent.BossBarOverlay.PROGRESS, false, false, false);
+                if (mc.gui != null && mc.gui.hud.getBossOverlay() instanceof BossBarHudAccessor accessor) {
+                    accessor.getBossBars().put(bossBar.getId(), bossBar);
                 }
             } else {
                 bossBar.setName(text);
-                bossBar.setPercent(progress);
+                bossBar.setProgress(progress);
             }
         }
 
         public void removeBossBar() {
             if (bossBar != null) {
-                if (mc.inGameHud != null && mc.inGameHud.getBossBarHud() instanceof BossBarHudAccessor accessor) {
-                    accessor.getBossBars().remove(bossBar.getUuid());
+                if (mc.gui != null && mc.gui.hud.getBossOverlay() instanceof BossBarHudAccessor accessor) {
+                    accessor.getBossBars().remove(bossBar.getId());
                 }
                 bossBar = null;
             }
@@ -248,17 +247,17 @@ public class Structures extends Module {
             this.iconItem = iconItem;
         }
 
-        public boolean matches(BlockBox box, Set<BlockPos> positions) {
-            int[] size = {box.getBlockCountX(), box.getBlockCountY(), box.getBlockCountZ()};
+        public boolean matches(BoundingBox box, Set<BlockPos> positions) {
+            int[] size = {box.getXSpan(), box.getYSpan(), box.getZSpan()};
             Arrays.sort(size);
             for (int[] dim : dimensions) {
                 int[] sorted = dim.clone();
                 Arrays.sort(sorted);
                 if (Arrays.equals(size, sorted)) {
                     return this.hollow == positions.stream().noneMatch(pos ->
-                            pos.getX() > box.getMinX() && pos.getX() < box.getMaxX()
-                                    && pos.getY() > box.getMinY() && pos.getY() < box.getMaxY()
-                                    && pos.getZ() > box.getMinZ() && pos.getZ() < box.getMaxZ()
+                            pos.getX() > box.minX() && pos.getX() < box.maxX()
+                                    && pos.getY() > box.minY() && pos.getY() < box.maxY()
+                                    && pos.getZ() > box.minZ() && pos.getZ() < box.maxZ()
                     );
                 }
             }

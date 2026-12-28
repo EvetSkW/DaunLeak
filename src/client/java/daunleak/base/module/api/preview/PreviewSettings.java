@@ -73,7 +73,7 @@ public final class PreviewSettings {
 
     public static ButtonSetting button(Module parent) {
         return new ButtonSetting(parent, "Предпоказ", () -> {
-            if (IMinecraft.mc.currentScreen instanceof Menu menu) {
+            if (IMinecraft.mc.gui.screen() instanceof Menu menu) {
                 menu.openPreviewEditor(parent);
             }
         }).setVisible(() -> !isEditing(parent));

@@ -13,13 +13,12 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.network.packet.s2c.play.ChatMessageS2CPacket;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
-import net.minecraft.network.packet.s2c.play.ProfilelessChatMessageS2CPacket;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "ChatHelper",
@@ -47,7 +46,7 @@ public class ChatHelper extends Module {
 
     @EventHandler
     public void onTick(EventTick event) {
-        if (!isEnabled() || mc.player == null || mc.world == null) return;
+        if (!isEnabled() || mc.player == null || mc.level == null) return;
 
         if (autoEventDelay.getValue()) {
             int currentAnarchy = ServerUtil.getAnarchy();
@@ -58,9 +57,9 @@ public class ChatHelper extends Module {
 
             if (lastAnarchy == -1) {
                 lastAnarchy = currentAnarchy;
-            } else if (currentAnarchy != lastAnarchy && mc.player.age >= 5) {
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendChatCommand("event delay");
+            } else if (currentAnarchy != lastAnarchy && mc.player.tickCount >= 5) {
+                if (mc.player.connection != null) {
+                    mc.player.connection.sendCommand("event delay");
                 }
                 lastAnarchy = currentAnarchy;
             }
@@ -71,11 +70,11 @@ public class ChatHelper extends Module {
     public void onPacket(EventPacket event) {
         if (!isEnabled() || !autoEventWay.getValue()) return;
 
-        if (event.getPacket() instanceof GameMessageS2CPacket packet) {
+        if (event.getPacket() instanceof ClientboundSystemChatPacket packet) {
             handleRawChat(packet.content().getString());
-        } else if (event.getPacket() instanceof ProfilelessChatMessageS2CPacket packet) {
+        } else if (event.getPacket() instanceof ClientboundDisguisedChatPacket packet) {
             handleRawChat(packet.message().getString());
-        } else if (event.getPacket() instanceof ChatMessageS2CPacket packet) {
+        } else if (event.getPacket() instanceof ClientboundPlayerChatPacket packet) {
             handleRawChat(packet.body().content());
         }
     }
@@ -114,7 +113,7 @@ public class ChatHelper extends Module {
             lastEventDetectTime = System.currentTimeMillis();
         }
 
-        Vec3d coords = extractCoordinates(norm);
+        Vec3 coords = extractCoordinates(norm);
         if (coords != null) {
             String targetEvent = null;
             if (inlineEvent != null) {
@@ -179,7 +178,7 @@ public class ChatHelper extends Module {
         return null;
     }
 
-    private Vec3d extractCoordinates(String norm) {
+    private Vec3 extractCoordinates(String norm) {
 
         Pattern p1 = Pattern.compile("(?i)(?:координаты\\s*[:=»>]*\\s*)?\\[\\s*(-?\\d+)[,\\s]+(-?\\d+)[,\\s]+(-?\\d+)\\s*\\]");
         Matcher m1 = p1.matcher(norm);
@@ -188,7 +187,7 @@ public class ChatHelper extends Module {
                 double x = Double.parseDouble(m1.group(1));
                 double y = Double.parseDouble(m1.group(2));
                 double z = Double.parseDouble(m1.group(3));
-                return new Vec3d(x, y, z);
+                return new Vec3(x, y, z);
             } catch (Exception ignored) {}
         }
 
@@ -198,7 +197,7 @@ public class ChatHelper extends Module {
             try {
                 double x = Double.parseDouble(m2.group(1));
                 double z = Double.parseDouble(m2.group(2));
-                return new Vec3d(x, 64, z);
+                return new Vec3(x, 64, z);
             } catch (Exception ignored) {}
         }
 
@@ -213,7 +212,7 @@ public class ChatHelper extends Module {
                     y = Double.parseDouble(yGroup);
                 }
                 double z = Double.parseDouble(m3.group(3));
-                return new Vec3d(x, y, z);
+                return new Vec3(x, y, z);
             } catch (Exception ignored) {}
         }
 
@@ -232,7 +231,7 @@ public class ChatHelper extends Module {
                 } else {
                     z = Double.parseDouble(last);
                 }
-                return new Vec3d(x, y, z);
+                return new Vec3(x, y, z);
             } catch (Exception ignored) {}
         }
 

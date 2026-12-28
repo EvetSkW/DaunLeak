@@ -8,31 +8,31 @@ import daunleak.base.utils.render.CustomCarFeatureRenderer;
 import daunleak.base.utils.render.FpvDroneFeatureRenderer;
 import daunleak.base.utils.render.SantaHatFeatureRenderer;
 import daunleak.base.utils.render.WheelchairFeatureRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.render.entity.PlayerEntityRenderer;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.entity.PlayerLikeEntity;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.entity.Avatar;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(PlayerEntityRenderer.class)
+@Mixin(AvatarRenderer.class)
 public class MixinPlayerEntityRenderer {
 
     @SuppressWarnings("unchecked")
     @Inject(method = "<init>", at = @At("TAIL"))
-    private void onInit(EntityRendererFactory.Context ctx, boolean slim, CallbackInfo ci) {
-        PlayerEntityRenderer renderer = (PlayerEntityRenderer) (Object) this;
-        renderer.addFeature(new ChinaHatFeatureRenderer(renderer));
-        renderer.addFeature(new WheelchairFeatureRenderer(renderer));
-        renderer.addFeature(new FpvDroneFeatureRenderer(renderer));
-        renderer.addFeature(new SantaHatFeatureRenderer(renderer));
-        renderer.addFeature(new CustomCarFeatureRenderer(renderer));
+    private void onInit(EntityRendererProvider.Context ctx, boolean slim, CallbackInfo ci) {
+        AvatarRenderer renderer = (AvatarRenderer) (Object) this;
+        renderer.addLayer(new ChinaHatFeatureRenderer(renderer));
+        renderer.addLayer(new WheelchairFeatureRenderer(renderer));
+        renderer.addLayer(new FpvDroneFeatureRenderer(renderer));
+        renderer.addLayer(new SantaHatFeatureRenderer(renderer));
+        renderer.addLayer(new CustomCarFeatureRenderer(renderer));
     }
-    @Inject(method = "updateRenderState(Lnet/minecraft/entity/PlayerLikeEntity;Lnet/minecraft/client/render/entity/state/PlayerEntityRenderState;F)V", at = @At("TAIL"))
-    private void onUpdateRenderState(PlayerLikeEntity player, PlayerEntityRenderState state, float tickDelta, CallbackInfo ci) {
-        if (player instanceof net.minecraft.entity.player.PlayerEntity p) {
+    @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
+    private void onUpdateRenderState(Avatar player, AvatarRenderState state, float tickDelta, CallbackInfo ci) {
+        if (player instanceof net.minecraft.world.entity.player.Player p) {
             if ((Cosmetics.getInstance() != null && Cosmetics.getInstance().isWheelchairEnabled(p))
                     || (CustomCar.getInstance() != null && CustomCar.getInstance().isCarEnabled(p))) {
                 Cosmetics.applySittingPose(state);
@@ -41,9 +41,9 @@ public class MixinPlayerEntityRenderer {
 
         NameTag esp = NameTag.get();
         if (esp == null || !esp.isEnabled() || !esp.player.getValue()) return;
-        if (esp.ignoreNaked.getValue() && player instanceof net.minecraft.entity.player.PlayerEntity p && !NameTag.hasArmor(p)) return;
-        state.playerName = null;
-        state.displayName = null;
+        if (esp.ignoreNaked.getValue() && player instanceof net.minecraft.world.entity.player.Player p && !NameTag.hasArmor(p)) return;
+        state.scoreText = null;
+        state.nameTag = null;
     }
 
 }

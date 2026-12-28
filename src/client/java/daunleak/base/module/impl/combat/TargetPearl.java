@@ -11,28 +11,26 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.math.InvUtil;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.consume.UseAction;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-
 import java.util.HashSet;
 import java.util.Set;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "TargetPearl",
@@ -45,12 +43,12 @@ public class TargetPearl extends Module {
 
     private final Set<Integer> handledPearls = new HashSet<>();
 
-    private Vec3d targetLandingPos = null;
+    private Vec3 targetLandingPos = null;
     private int pendingDelayTicks = 0;
     private boolean triggerThrow = false;
 
     private int activeStage = 0;
-    private Hand activeHand = null;
+    private InteractionHand activeHand = null;
     private int activeInventorySlot = -1;
     private int activeHotbarSlot = -1;
     private int activePreviousSlot = -1;
@@ -94,13 +92,13 @@ public class TargetPearl extends Module {
             }
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         }
     }
 
     @EventHandler
     public void onUpdate(final EventUpdate event) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             triggerThrow = false;
             resetState();
             return;
@@ -120,7 +118,7 @@ public class TargetPearl extends Module {
             }
 
             if (targetLandingPos != null) {
-                Rotation aim = calculatePearlAim(mc.player.getEyePos(), targetLandingPos);
+                Rotation aim = calculatePearlAim(mc.player.getEyePosition(), targetLandingPos);
                 if (aim != null) {
                     targetYaw = aim.yaw;
                     targetPitch = aim.pitch;
@@ -134,17 +132,17 @@ public class TargetPearl extends Module {
     }
 
     private void detectTargetPearls() {
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         LivingEntity currentTarget = AttackAura.target;
 
-        for (Entity entity : mc.world.getEntities()) {
-            if (!(entity instanceof EnderPearlEntity pearl)) continue;
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (!(entity instanceof ThrownEnderpearl pearl)) continue;
             if (handledPearls.contains(pearl.getId())) continue;
 
             boolean isFromTarget = false;
 
-            if (pearl.getOwner() instanceof PlayerEntity owner) {
+            if (pearl.getOwner() instanceof Player owner) {
                 if (owner == mc.player) {
                     handledPearls.add(pearl.getId());
                     continue;
@@ -160,15 +158,15 @@ public class TargetPearl extends Module {
                 } else {
                     isFromTarget = true;
                 }
-            } else if (pearl.age <= 3) {
+            } else if (pearl.tickCount <= 3) {
 
-                if (currentTarget != null && currentTarget.isAlive() && pearl.squaredDistanceTo(currentTarget.getEyePos()) < 9.0) {
+                if (currentTarget != null && currentTarget.isAlive() && pearl.distanceToSqr(currentTarget.getEyePosition()) < 9.0) {
                     isFromTarget = true;
                 } else {
-                    for (PlayerEntity player : mc.world.getPlayers()) {
+                    for (Player player : mc.level.players()) {
                         if (player == mc.player || !player.isAlive()) continue;
                         if (Client.get().friendManager().isFriend(player.getName().getString())) continue;
-                        if (pearl.squaredDistanceTo(player.getEyePos()) < 9.0) {
+                        if (pearl.distanceToSqr(player.getEyePosition()) < 9.0) {
                             isFromTarget = true;
                             break;
                         }
@@ -178,7 +176,7 @@ public class TargetPearl extends Module {
 
             if (isFromTarget) {
                 handledPearls.add(pearl.getId());
-                Vec3d landing = predictPearlLanding(pearl.getEntityPos(), pearl.getVelocity(), pearl);
+                Vec3 landing = predictPearlLanding(pearl.position(), pearl.getDeltaMovement(), pearl);
                 if (landing != null) {
                     targetLandingPos = landing;
                     pendingDelayTicks = 1;
@@ -189,30 +187,30 @@ public class TargetPearl extends Module {
         }
     }
 
-    private Vec3d predictPearlLanding(Vec3d startPos, Vec3d velocity, Entity ignoreEntity) {
-        Vec3d pos = startPos;
-        Vec3d vel = velocity;
+    private Vec3 predictPearlLanding(Vec3 startPos, Vec3 velocity, Entity ignoreEntity) {
+        Vec3 pos = startPos;
+        Vec3 vel = velocity;
         double step = 0.25;
         double drag = Math.pow(0.99, step);
         double stepGravity = 0.03 * step;
 
         for (int tick = 0; tick < 200; tick++) {
             for (int sub = 0; sub < 4; sub++) {
-                Vec3d next = pos.add(vel.multiply(step));
-                HitResult blockHit = mc.world.raycast(new RaycastContext(
+                Vec3 next = pos.add(vel.scale(step));
+                HitResult blockHit = mc.level.clip(new ClipContext(
                         pos, next,
-                        RaycastContext.ShapeType.COLLIDER,
-                        RaycastContext.FluidHandling.NONE,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE,
                         ignoreEntity));
 
                 if (blockHit.getType() == HitResult.Type.BLOCK) {
-                    return ((BlockHitResult) blockHit).getPos();
+                    return ((BlockHitResult) blockHit).getLocation();
                 }
 
                 pos = next;
-                vel = vel.multiply(drag).subtract(0, stepGravity, 0);
+                vel = vel.scale(drag).subtract(0, stepGravity, 0);
 
-                if (mc.world != null && pos.y < mc.world.getBottomY() - 16) {
+                if (mc.level != null && pos.y < mc.level.getMinY() - 16) {
                     return null;
                 }
             }
@@ -220,7 +218,7 @@ public class TargetPearl extends Module {
         return pos;
     }
 
-    private Rotation calculatePearlAim(Vec3d eyePos, Vec3d targetPos) {
+    private Rotation calculatePearlAim(Vec3 eyePos, Vec3 targetPos) {
         double dx = targetPos.x - eyePos.x;
         double dz = targetPos.z - eyePos.z;
         double horizDist = Math.sqrt(dx * dx + dz * dz);
@@ -234,10 +232,10 @@ public class TargetPearl extends Module {
         double bestDistSq = Double.MAX_VALUE;
 
         for (float pitch = -85.0f; pitch <= 85.0f; pitch += 1.0f) {
-            Vec3d simulatedLanding = simulateThrowLanding(eyePos, ux, uz, pitch);
+            Vec3 simulatedLanding = simulateThrowLanding(eyePos, ux, uz, pitch);
             if (simulatedLanding == null) continue;
 
-            double distSq = simulatedLanding.squaredDistanceTo(targetPos);
+            double distSq = simulatedLanding.distanceToSqr(targetPos);
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
                 bestPitch = pitch;
@@ -247,10 +245,10 @@ public class TargetPearl extends Module {
         float fineStart = Math.max(-89.0f, bestPitch - 1.0f);
         float fineEnd = Math.min(89.0f, bestPitch + 1.0f);
         for (float pitch = fineStart; pitch <= fineEnd; pitch += 0.1f) {
-            Vec3d simulatedLanding = simulateThrowLanding(eyePos, ux, uz, pitch);
+            Vec3 simulatedLanding = simulateThrowLanding(eyePos, ux, uz, pitch);
             if (simulatedLanding == null) continue;
 
-            double distSq = simulatedLanding.squaredDistanceTo(targetPos);
+            double distSq = simulatedLanding.distanceToSqr(targetPos);
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
                 bestPitch = pitch;
@@ -264,21 +262,21 @@ public class TargetPearl extends Module {
         return new Rotation(yaw, bestPitch);
     }
 
-    private Vec3d simulateThrowLanding(Vec3d eyePos, double ux, double uz, float pitch) {
+    private Vec3 simulateThrowLanding(Vec3 eyePos, double ux, double uz, float pitch) {
         double pitchRad = Math.toRadians(-pitch);
         double cosPitch = Math.cos(pitchRad);
         double sinPitch = Math.sin(pitchRad);
 
         double speed = 1.5;
-        Vec3d pVel = mc.player != null ? mc.player.getVelocity() : Vec3d.ZERO;
-        boolean onGround = mc.player != null && mc.player.isOnGround();
+        Vec3 pVel = mc.player != null ? mc.player.getDeltaMovement() : Vec3.ZERO;
+        boolean onGround = mc.player != null && mc.player.onGround();
 
         double vx = ux * cosPitch * speed + pVel.x;
         double vy = sinPitch * speed + (onGround ? 0.0 : pVel.y);
         double vz = uz * cosPitch * speed + pVel.z;
 
-        Vec3d pos = eyePos;
-        Vec3d vel = new Vec3d(vx, vy, vz);
+        Vec3 pos = eyePos;
+        Vec3 vel = new Vec3(vx, vy, vz);
 
         double step = 0.25;
         double drag = Math.pow(0.99, step);
@@ -286,21 +284,21 @@ public class TargetPearl extends Module {
 
         for (int tick = 0; tick < 160; tick++) {
             for (int sub = 0; sub < 4; sub++) {
-                Vec3d next = pos.add(vel.multiply(step));
-                HitResult blockHit = mc.world.raycast(new RaycastContext(
+                Vec3 next = pos.add(vel.scale(step));
+                HitResult blockHit = mc.level.clip(new ClipContext(
                         pos, next,
-                        RaycastContext.ShapeType.COLLIDER,
-                        RaycastContext.FluidHandling.NONE,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE,
                         mc.player));
 
                 if (blockHit.getType() == HitResult.Type.BLOCK) {
-                    return ((BlockHitResult) blockHit).getPos();
+                    return ((BlockHitResult) blockHit).getLocation();
                 }
 
                 pos = next;
-                vel = vel.multiply(drag).subtract(0, stepGravity, 0);
+                vel = vel.scale(drag).subtract(0, stepGravity, 0);
 
-                if (pos.y < mc.world.getBottomY() - 16) {
+                if (pos.y < mc.level.getMinY() - 16) {
                     return null;
                 }
             }
@@ -312,24 +310,24 @@ public class TargetPearl extends Module {
     private void startLegitPearl() {
         if (mc.player == null) return;
 
-        if (mc.player.getItemCooldownManager().isCoolingDown(Items.ENDER_PEARL.getDefaultStack())) {
+        if (mc.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) {
             NotificationManager.send("У жемчуга есть кд!", NotificationManager.Type.WARNING, getCategory().getIcon());
             return;
         }
 
-        if (mc.player.getMainHandStack().isOf(Items.ENDER_PEARL)) {
-            startLegitUse(Hand.MAIN_HAND, -1);
+        if (mc.player.getMainHandItem().is(Items.ENDER_PEARL)) {
+            startLegitUse(InteractionHand.MAIN_HAND, -1);
             return;
         }
 
-        if (mc.player.getOffHandStack().isOf(Items.ENDER_PEARL)) {
-            startLegitUse(Hand.OFF_HAND, -1);
+        if (mc.player.getOffhandItem().is(Items.ENDER_PEARL)) {
+            startLegitUse(InteractionHand.OFF_HAND, -1);
             return;
         }
 
         int hotbarSlot = InvUtil.findnew(Items.ENDER_PEARL, 0, 9);
         if (hotbarSlot != -1) {
-            startLegitUse(Hand.MAIN_HAND, hotbarSlot);
+            startLegitUse(InteractionHand.MAIN_HAND, hotbarSlot);
             return;
         }
 
@@ -343,7 +341,7 @@ public class TargetPearl extends Module {
         NotificationManager.send("Жемчуг эндера не найден!", NotificationManager.Type.WARNING, getCategory().getIcon());
     }
 
-    private void startLegitUse(Hand hand, int hotbarSlot) {
+    private void startLegitUse(InteractionHand hand, int hotbarSlot) {
         activeHand = hand;
         activeInventorySlot = -1;
         activeHotbarSlot = hotbarSlot;
@@ -353,7 +351,7 @@ public class TargetPearl extends Module {
     }
 
     private void startLegitUseFromInventory(int inventorySlot, int tempSlot) {
-        activeHand = Hand.MAIN_HAND;
+        activeHand = InteractionHand.MAIN_HAND;
         activeInventorySlot = inventorySlot;
         activeHotbarSlot = tempSlot;
         activePreviousSlot = mc.player.getInventory().getSelectedSlot();
@@ -362,7 +360,7 @@ public class TargetPearl extends Module {
     }
 
     private void processLegitUse() {
-        if (mc.player == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.gameMode == null) {
             resetState();
             return;
         }
@@ -372,15 +370,15 @@ public class TargetPearl extends Module {
 
             Rotation rotation = new Rotation(targetYaw, targetPitch);
             RotationProcess.update(rotation, 360f, 360f, 5, 20);
-            mc.player.setYaw(targetYaw);
-            mc.player.setPitch(targetPitch);
+            mc.player.setYRot(targetYaw);
+            mc.player.setXRot(targetPitch);
 
             if (activeInventorySlot != -1) {
-                mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-                mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+                mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+                mc.player.connection.send(new ServerboundContainerClosePacket(0));
             }
 
-            if (activeHand == Hand.MAIN_HAND && activeHotbarSlot != -1) {
+            if (activeHand == InteractionHand.MAIN_HAND && activeHotbarSlot != -1) {
                 selectHotbarSlot(activeHotbarSlot);
             }
 
@@ -393,11 +391,11 @@ public class TargetPearl extends Module {
 
             Rotation rotation = new Rotation(targetYaw, targetPitch);
             RotationProcess.update(rotation, 360f, 360f, 5, 20);
-            mc.player.setYaw(targetYaw);
-            mc.player.setPitch(targetPitch);
+            mc.player.setYRot(targetYaw);
+            mc.player.setXRot(targetPitch);
 
-            mc.interactionManager.interactItem(mc.player, activeHand);
-            mc.player.swingHand(activeHand);
+            mc.gameMode.useItem(mc.player, activeHand);
+            mc.player.swing(activeHand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             NotificationManager.send("TargetPearl: Кинул жемчуг по траектории цели!", NotificationManager.Type.INFO, getCategory().getIcon());
 
             activeStage = 3;
@@ -422,13 +420,13 @@ public class TargetPearl extends Module {
     private void restoreLegitUseState() {
         if (mc.player == null) return;
 
-        if (activeHand == Hand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
+        if (activeHand == InteractionHand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
             selectHotbarSlot(activePreviousSlot);
         }
 
-        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.interactionManager != null) {
-            mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.gameMode != null) {
+            mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
     }
 
@@ -443,27 +441,27 @@ public class TargetPearl extends Module {
     private void beginLegitUsePause() {
         slowingTicks = Math.max(slowingTicks, 2);
 
-        if (mc.player == null || mc.player.networkHandler == null) return;
+        if (mc.player == null || mc.player.connection == null) return;
 
-        mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
+        mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
 
         if (mc.player.isSprinting()) {
             mc.player.setSprinting(false);
-            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
         }
     }
 
     private void restoreMovementInput() {
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 
     private void selectHotbarSlot(int slot) {
-        if (slot < 0 || slot > 8 || mc.player == null || mc.player.networkHandler == null) return;
+        if (slot < 0 || slot > 8 || mc.player == null || mc.player.connection == null) return;
 
         mc.player.getInventory().setSelectedSlot(slot);
-        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
     }
 
     private int findTemporaryHotbarSlot() {
@@ -472,10 +470,10 @@ public class TargetPearl extends Module {
         for (int slot = 0; slot < 9; slot++) {
             if (slot == mc.player.getInventory().getSelectedSlot()) continue;
 
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (stack.isEmpty()) return slot;
 
-            if (stack.getUseAction() == UseAction.NONE) {
+            if (stack.getUseAnimation() == ItemUseAnimation.NONE) {
                 fallback = slot;
             }
         }

@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -10,22 +11,22 @@ layout(std140) uniform Projection {
     mat4 ProjMat;
 };
 
-in vec3 Position;
-in vec4 Color;      // rgb = цвет-примесь стекла (tint), a = альфа панели (fade)
-in vec2 UV0;        // локальная координата квада 0..1
-in ivec2 UV1;       // x = радиус угла (знак = squircle), y = доля примеси tint * PARAM_SCALE
-in ivec2 UV2;       // x = суммарная сила тени * PARAM_SCALE
-in vec3 Normal;     // rgb цвета тени (нормализован в [0,1])
-in float LineWidth; // spread тени в пикселях устройства
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;      // rgb = цвет-примесь стекла (tint), a = альфа панели (fade)
+layout(location = 2) in vec2 UV0;        // локальная координата квада 0..1
+layout(location = 3) in ivec2 UV1;       // x = радиус угла (знак = squircle), y = доля примеси tint * PARAM_SCALE
+layout(location = 4) in ivec2 UV2;       // x = суммарная сила тени * PARAM_SCALE
+layout(location = 5) in vec3 Normal;     // rgb цвета тени (нормализован в [0,1])
+layout(location = 6) in float LineWidth; // spread тени в пикселях устройства
 
-out vec4 tintColor;
-out vec2 quadCoord;
-out float radiusData;
-out float tintAmount;
-out vec3 shadowColor;
-out float shadowStrength;
-out float spreadPx;
-out vec2 screenUv;
+layout(location = 0) out vec4 tintColor;
+layout(location = 1) out vec2 quadCoord;
+layout(location = 2) out float radiusData;
+layout(location = 3) out float tintAmount;
+layout(location = 4) out vec3 shadowColor;
+layout(location = 5) out float shadowStrength;
+layout(location = 6) out float spreadPx;
+layout(location = 7) out vec2 screenUv;
 
 const float RADIUS_SCALE = 16.0;
 const float PARAM_SCALE = 8192.0;

@@ -24,17 +24,16 @@ import dev.pulse.cosmetics.CosmeticCatalog;
 import dev.pulse.cosmetics.CosmeticCategory;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.CosmeticSelection;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.text.Text;
 import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.*;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 
 public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
 
@@ -169,7 +168,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     public CosmeticsGuiScreen(Screen parent) {
-        super(Text.literal("Cosmetics Menu"));
+        super(Component.literal("Cosmetics Menu"));
         this.parent = parent;
     }
 
@@ -196,19 +195,19 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     @Override
-    public void render(DrawContext context, int rawMouseX, int rawMouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int rawMouseX, int rawMouseY, float delta) {
         closeCheck();
         globalAnim.update();
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float mouseX = (float) (rawMouseX / scaleFix);
         float mouseY = (float) (rawMouseY / scaleFix);
@@ -232,7 +231,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
         }
     }
 
-    private void renderGUI(DrawContext context, float mouseX, float mouseY, float delta, int screenWidth, int screenHeight, float globalAlpha) {
+    private void renderGUI(GuiGraphicsExtractor context, float mouseX, float mouseY, float delta, int screenWidth, int screenHeight, float globalAlpha) {
         int numPanels = panels.size();
 
         float panelWidth = 105.0f * S;
@@ -377,7 +376,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean bl) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean bl) {
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
 
@@ -406,16 +405,16 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         int key = input.key();
 
         if (searchActive) {
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
+            if (key == InputCodes.KEY_ENTER || key == InputCodes.KEY_ESCAPE) {
                 searchActive = false;
                 GuiSounds.editCommit();
                 return true;
             }
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !searchQuery.isEmpty()) {
+            if (key == InputCodes.KEY_BACKSPACE && !searchQuery.isEmpty()) {
                 searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
                 searchChanged();
                 GuiSounds.erase();
@@ -425,7 +424,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
         }
 
         boolean isControl = (input.modifiers() & 2) != 0 || (input.modifiers() & 8) != 0;
-        if (key == GLFW.GLFW_KEY_F && isControl) {
+        if (key == InputCodes.KEY_F && isControl) {
             searchActive = !searchActive;
             if (searchActive) {
                 searchTypeTime = System.currentTimeMillis();
@@ -436,7 +435,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputCodes.KEY_ESCAPE) {
             shouldCloseOnEsc();
             return true;
         }
@@ -445,10 +444,10 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
+    public boolean charTyped(CharacterEvent input) {
         if (searchActive) {
-            if (input.isValidChar() && searchQuery.length() < SEARCH_LIMIT) {
-                searchQuery += input.asString();
+            if (input.isAllowedChatCharacter() && searchQuery.length() < SEARCH_LIMIT) {
+                searchQuery += input.codepointAsString();
                 searchChanged();
                 GuiSounds.type();
             }
@@ -458,7 +457,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -474,9 +473,9 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
 
     private void closeCheck() {
         if (exit && globalAnim.isFinished()) {
-            super.close();
-            if (client != null) {
-                client.setScreen(parent);
+            super.onClose();
+            if (minecraft != null) {
+                minecraft.gui.setScreen(parent);
             }
             exit = false;
         }
@@ -554,7 +553,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
             return map.computeIfAbsent(id, k -> new EaseInOutQuad(220, 1));
         }
 
-        public void render(DrawContext context, float mouseX, float mouseY, float delta, float globalAlpha, float scale) {
+        public void render(GuiGraphicsExtractor context, float mouseX, float mouseY, float delta, float globalAlpha, float scale) {
             openAnimation.update();
             float openProgress = (float) openAnimation.get();
             float alpha = globalAlpha * openProgress;
@@ -603,7 +602,7 @@ public final class CosmeticsGuiScreen extends Screen implements IMinecraft {
             );
         }
 
-        private void renderEntries(DrawContext context, float mouseX, float mouseY, float delta, float alpha, float scale, int hudColor) {
+        private void renderEntries(GuiGraphicsExtractor context, float mouseX, float mouseY, float delta, float alpha, float scale, int hudColor) {
             float listStartY = bounds.y + 26.0f * scale;
             float listHeight = bounds.w - 33.0f * scale;
             float listBottom = listStartY + listHeight;

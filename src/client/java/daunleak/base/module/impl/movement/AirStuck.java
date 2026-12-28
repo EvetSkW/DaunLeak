@@ -21,24 +21,23 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.experimental.FieldDefaults;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.MaceItem;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
+import net.minecraft.world.phys.Vec3;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -65,8 +64,8 @@ public class AirStuck extends Module {
     final BooleanSetting antiTeleport = new BooleanSetting(this, "Анти-телепорт (20с)", true);
     final BooleanSetting restoreSlot = new BooleanSetting(this, "Возврат слота", true);
 
-    Vec3d initialPosition = Vec3d.ZERO;
-    Vec3d savedVelocity = Vec3d.ZERO;
+    Vec3 initialPosition = Vec3.ZERO;
+    Vec3 savedVelocity = Vec3.ZERO;
     int originalSlot = -1;
     boolean maceEquipped = false;
     long lastAttackTime = 0L;
@@ -80,10 +79,10 @@ public class AirStuck extends Module {
     }
 
     private void sendSilentPacket(Packet<?> packet) {
-        if (mc.getNetworkHandler() == null || packet == null) return;
+        if (mc.getConnection() == null || packet == null) return;
         isSilent = true;
         try {
-            mc.getNetworkHandler().sendPacket(packet);
+            mc.getConnection().send(packet);
         } finally {
             isSilent = false;
         }
@@ -98,9 +97,9 @@ public class AirStuck extends Module {
     public void onAttack(AttackEvent event) {
         if (!isEnabled() || mc.player == null) return;
         // Перед отправкой удара высылаем серверу актуальные углы прицела
-        sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                mc.player.getYaw(),
-                mc.player.getPitch(),
+        sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                mc.player.getYRot(),
+                mc.player.getXRot(),
                 false,
                 mc.player.horizontalCollision
         ));
@@ -108,15 +107,15 @@ public class AirStuck extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         ticksAlive++;
 
         // 1. Полная физическая фиксация персонажа
-        if (initialPosition != null && initialPosition != Vec3d.ZERO) {
-            mc.player.setPos(initialPosition.x, initialPosition.y, initialPosition.z);
+        if (initialPosition != null && initialPosition != Vec3.ZERO) {
+            mc.player.setPosRaw(initialPosition.x, initialPosition.y, initialPosition.z);
         }
-        mc.player.setVelocity(0.0, 0.0, 0.0);
+        mc.player.setDeltaMovement(0.0, 0.0, 0.0);
         mc.player.setNoGravity(true);
 
         // 2. Гарантированные серверные критические удары
@@ -135,7 +134,7 @@ public class AirStuck extends Module {
                     originalSlot = mc.player.getInventory().getSelectedSlot();
                 }
                 mc.player.getInventory().setSelectedSlot(maceSlot);
-                sendSilentPacket(new UpdateSelectedSlotC2SPacket(maceSlot));
+                sendSilentPacket(new ServerboundSetCarriedItemPacket(maceSlot));
                 maceEquipped = true;
             }
         }
@@ -146,11 +145,11 @@ public class AirStuck extends Module {
         }
 
         // 5. Heartbeat пульс ротаций для поддержания транзакций на сервере
-        if (antiTeleport.getValue() && mc.getNetworkHandler() != null) {
+        if (antiTeleport.getValue() && mc.getConnection() != null) {
             if (ticksAlive % 5 == 0) {
-                sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                        mc.player.getYaw(),
-                        mc.player.getPitch(),
+                sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                        mc.player.getYRot(),
+                        mc.player.getXRot(),
                         false,
                         mc.player.horizontalCollision
                 ));
@@ -159,25 +158,25 @@ public class AirStuck extends Module {
     }
 
     private void handleMaceAttack() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (AttackAura.get() != null && AttackAura.get().isEnabled() && AttackAura.target != null) {
             return;
         }
 
         if (System.currentTimeMillis() - lastAttackTime < 380L) return;
-        if (mc.player.getAttackCooldownProgress(0.5F) < 0.9F) return;
+        if (mc.player.getAttackStrengthScale(0.5F) < 0.9F) return;
 
         LivingEntity target = findTarget();
         if (target != null && mc.player.distanceTo(target) <= 3.2) {
             // Точный поворот взгляда к цели перед ударом для прохождения Raytrace/Reach проверки
-            Vec3d eyePos = mc.player.getEyePos();
-            Vec3d targetCenter = target.getBoundingBox().getCenter();
-            Vec3d diff = targetCenter.subtract(eyePos);
+            Vec3 eyePos = mc.player.getEyePosition();
+            Vec3 targetCenter = target.getBoundingBox().getCenter();
+            Vec3 diff = targetCenter.subtract(eyePos);
             double distH = Math.hypot(diff.x, diff.z);
             float targetYaw = (float) Math.toDegrees(Math.atan2(-diff.x, diff.z));
-            float targetPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(diff.y, distH)), -90F, 90F);
+            float targetPitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(diff.y, distH)), -90F, 90F);
 
-            sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+            sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
                     targetYaw,
                     targetPitch,
                     false,
@@ -187,11 +186,11 @@ public class AirStuck extends Module {
             boolean wasSprinting = mc.player.isSprinting();
             if (wasSprinting) {
                 mc.player.setSprinting(false);
-                sendSilentPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+                sendSilentPacket(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
             }
 
-            mc.interactionManager.attackEntity(mc.player, target);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.gameMode.attack(mc.player, target);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             lastAttackTime = System.currentTimeMillis();
 
             if (wasSprinting) {
@@ -208,12 +207,12 @@ public class AirStuck extends Module {
         LivingEntity best = null;
         double bestDistSq = 10.24; // 3.2 blocks max
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)) continue;
             if (living == mc.player || !living.isAlive()) continue;
             if (!isValidTarget(living)) continue;
 
-            double distSq = mc.player.squaredDistanceTo(living);
+            double distSq = mc.player.distanceToSqr(living);
             if (distSq <= bestDistSq) {
                 bestDistSq = distSq;
                 best = living;
@@ -225,31 +224,31 @@ public class AirStuck extends Module {
 
     private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || !entity.isAlive() || entity == mc.player) return false;
-        if (entity instanceof PlayerEntity player) {
+        if (entity instanceof Player player) {
             if (player.isCreative() || player.isSpectator()) return false;
-            if (AntiBot.BOT_LIST.contains(player.getUuid())) return false;
+            if (AntiBot.BOT_LIST.contains(player.getUUID())) return false;
             if (Client.get().friendManager().isFriend(player.getName().getString())) return false;
             return true;
         }
-        return entity instanceof Monster || entity instanceof MobEntity;
+        return entity instanceof Enemy || entity instanceof Mob;
     }
 
     private boolean isHoldingMace() {
         if (mc.player == null) return false;
-        ItemStack stack = mc.player.getMainHandStack();
+        ItemStack stack = mc.player.getMainHandItem();
         if (stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
     private int findMaceSlot() {
         if (mc.player == null) return -1;
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (stack.isEmpty()) continue;
-            if (stack.isOf(Items.MACE) || stack.getItem() instanceof MaceItem) return i;
-            String name = stack.getName().getString().toLowerCase();
+            if (stack.is(Items.MACE) || stack.getItem() instanceof MaceItem) return i;
+            String name = stack.getHoverName().getString().toLowerCase();
             if (name.contains("булава") || name.contains("mace")) return i;
         }
         return -1;
@@ -261,13 +260,13 @@ public class AirStuck extends Module {
 
         // Перехват входящих пакетов отката (GrimAC / SpookyTime 20-sec setback bypass)
         if (event.getType() == EventPacket.Type.RECEIVE) {
-            if (event.getPacket() instanceof PlayerPositionLookS2CPacket lookPacket) {
+            if (event.getPacket() instanceof ClientboundPlayerPositionPacket lookPacket) {
                 if (antiTeleport.getValue() && (mode.is("SpookyTime") || mode.is("Grim"))) {
                     event.cancel();
-                    sendSilentPacket(new TeleportConfirmC2SPacket(lookPacket.teleportId()));
-                    sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                            mc.player.getYaw(),
-                            mc.player.getPitch(),
+                    sendSilentPacket(new ServerboundAcceptTeleportationPacket(lookPacket.id(), lookPacket.change().position().x, lookPacket.change().position().y, lookPacket.change().position().z, lookPacket.change().yRot(), lookPacket.change().xRot()));
+                    sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                            mc.player.getYRot(),
+                            mc.player.getXRot(),
                             false,
                             mc.player.horizontalCollision
                     ));
@@ -281,44 +280,44 @@ public class AirStuck extends Module {
             Packet<?> packet = event.getPacket();
 
             if (mode.is("SpookyTime") || mode.is("Grim")) {
-                if (packet instanceof PlayerMoveC2SPacket.Full full) {
+                if (packet instanceof ServerboundMovePlayerPacket.PosRot full) {
                     event.cancel();
-                    sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                            full.getYaw(mc.player.getYaw()),
-                            full.getPitch(mc.player.getPitch()),
+                    sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                            full.getYRot(mc.player.getYRot()),
+                            full.getXRot(mc.player.getXRot()),
                             false,
                             full.horizontalCollision()
                     ));
-                } else if (packet instanceof PlayerMoveC2SPacket.PositionAndOnGround) {
+                } else if (packet instanceof ServerboundMovePlayerPacket.Pos) {
                     event.cancel();
-                    sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                            mc.player.getYaw(),
-                            mc.player.getPitch(),
+                    sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                            mc.player.getYRot(),
+                            mc.player.getXRot(),
                             false,
                             mc.player.horizontalCollision
                     ));
-                } else if (packet instanceof PlayerMoveC2SPacket.OnGroundOnly) {
+                } else if (packet instanceof ServerboundMovePlayerPacket.StatusOnly) {
                     event.cancel();
-                    sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                            mc.player.getYaw(),
-                            mc.player.getPitch(),
+                    sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                            mc.player.getYRot(),
+                            mc.player.getXRot(),
                             false,
                             mc.player.horizontalCollision
                     ));
-                } else if (packet instanceof PlayerMoveC2SPacket.LookAndOnGround look) {
+                } else if (packet instanceof ServerboundMovePlayerPacket.Rot look) {
                     // Всегда удерживаем onGround = false для гарантированных критов
                     if (look.isOnGround()) {
                         event.cancel();
-                        sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                                look.getYaw(mc.player.getYaw()),
-                                look.getPitch(mc.player.getPitch()),
+                        sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                                look.getYRot(mc.player.getYRot()),
+                                look.getXRot(mc.player.getXRot()),
                                 false,
                                 look.horizontalCollision()
                         ));
                     }
                 }
             } else if (mode.is("FunTime")) {
-                if (packet instanceof PlayerMoveC2SPacket) {
+                if (packet instanceof ServerboundMovePlayerPacket) {
                     event.cancel();
                 } else {
                     packets.add(packet);
@@ -331,8 +330,8 @@ public class AirStuck extends Module {
     @EventHandler
     public void onMove(MoveEvent event) {
         if (!isEnabled() || mc.player == null) return;
-        event.setMovement(Vec3d.ZERO);
-        mc.player.setVelocity(Vec3d.ZERO);
+        event.setMovement(Vec3.ZERO);
+        mc.player.setDeltaMovement(Vec3.ZERO);
     }
 
     @EventHandler
@@ -358,10 +357,10 @@ public class AirStuck extends Module {
         isSilent = false;
 
         if (mc.player != null) {
-            initialPosition = new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ());
-            savedVelocity = mc.player.getVelocity();
+            initialPosition = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+            savedVelocity = mc.player.getDeltaMovement();
             mc.player.setNoGravity(true);
-            mc.player.setVelocity(0.0, 0.0, 0.0);
+            mc.player.setDeltaMovement(0.0, 0.0, 0.0);
 
             if (alwaysCrit.getValue()) {
                 mc.player.setOnGround(false);
@@ -373,7 +372,7 @@ public class AirStuck extends Module {
                 if (maceSlot != -1) {
                     originalSlot = mc.player.getInventory().getSelectedSlot();
                     mc.player.getInventory().setSelectedSlot(maceSlot);
-                    sendSilentPacket(new UpdateSelectedSlotC2SPacket(maceSlot));
+                    sendSilentPacket(new ServerboundSetCarriedItemPacket(maceSlot));
                     maceEquipped = true;
                 }
             }
@@ -395,18 +394,18 @@ public class AirStuck extends Module {
         if (mc.player != null) {
             mc.player.setNoGravity(false);
             if (savedVelocity != null) {
-                mc.player.setVelocity(savedVelocity);
+                mc.player.setDeltaMovement(savedVelocity);
             }
 
             if (restoreSlot.getValue() && maceEquipped && originalSlot != -1 && originalSlot < 9) {
                 mc.player.getInventory().setSelectedSlot(originalSlot);
-                sendSilentPacket(new UpdateSelectedSlotC2SPacket(originalSlot));
+                sendSilentPacket(new ServerboundSetCarriedItemPacket(originalSlot));
             }
         }
 
         maceEquipped = false;
         originalSlot = -1;
-        initialPosition = Vec3d.ZERO;
+        initialPosition = Vec3.ZERO;
         isSilent = false;
     }
 }

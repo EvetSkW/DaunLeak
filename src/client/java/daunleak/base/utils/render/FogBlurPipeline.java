@@ -1,45 +1,46 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public final class FogBlurPipeline {
 
     private static final int UNIFORM_SIZE = 256;
     private static final float NEAR = 0.05F;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/fog_blur"))
-                    .withVertexShader(Identifier.of("client", "core/fog_blur"))
-                    .withFragmentShader(Identifier.of("client", "core/fog_blur"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/fog_blur"))
+                    .withVertexShader(Identifier.fromNamespaceAndPath("client", "core/fog_blur"))
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/fog_blur"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("FogData", UniformType.UNIFORM_BUFFER)
                     .withSampler("DepthTex")
                     .withSampler("MinecraftTex")
                     .withSampler("BlurTex")
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -51,7 +52,7 @@ public final class FogBlurPipeline {
 
     private static GpuTexture colorCopy;
     private static GpuTextureView colorCopyView;
-    private static SimpleFramebuffer depthCopy;
+    private static TextureTarget depthCopy;
     private static KawaseBlurPipeline kawaseBlur;
 
     private static int lastWidth = -1;
@@ -63,32 +64,32 @@ public final class FogBlurPipeline {
                                int color1, int color2, int color3, int color4) {
         if (!ensureBuffers()) return false;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.getFramebuffer() == null || mc.getFramebuffer().getColorAttachment() == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || daunleak.base.utils.render.RenderTargets.main(mc) == null || daunleak.base.utils.render.RenderTargets.main(mc).getColorTexture() == null) {
             return false;
         }
 
-        Framebuffer fb = mc.getFramebuffer();
-        int fbW = fb.textureWidth;
-        int fbH = fb.textureHeight;
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(mc);
+        int fbW = fb.width;
+        int fbH = fb.height;
         ensureTextures(fbW, fbH);
 
-        if (colorCopy == null || depthCopy == null || fb.getDepthAttachment() == null
-                || depthCopy.getDepthAttachment() == null) {
+        if (colorCopy == null || depthCopy == null || fb.getDepthTexture() == null
+                || depthCopy.getDepthTexture() == null) {
             return false;
         }
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(fb.getColorAttachment(), colorCopy, 0, 0, 0, 0, 0, fbW, fbH);
-        encoder.copyTextureToTexture(fb.getDepthAttachment(), depthCopy.getDepthAttachment(), 0, 0, 0, 0, 0, fbW, fbH);
+        encoder.copyTextureToTexture(fb.getColorTexture(), colorCopy, 0, 0, 0, 0, 0, fbW, fbH);
+        encoder.copyTextureToTexture(fb.getDepthTexture(), depthCopy.getDepthTexture(), 0, 0, 0, 0, 0, fbW, fbH);
 
-        GpuTextureView depthView = depthCopy.getDepthAttachmentView();
+        GpuTextureView depthView = depthCopy.getDepthTextureView();
         if (depthView == null) return false;
 
         GpuTextureView blurredView = kawaseBlur.blur(colorCopy, colorCopyView, fbW, fbH, 3, 2.5f);
         if (blurredView == null) blurredView = colorCopyView;
 
-        float far = mc.options.getViewDistance().getValue() * 16.0F;
+        float far = mc.options.renderDistance().get() * 16.0F;
         writeUniforms(NEAR, far, distance, saturation, clientColor, color1, color2, color3, color4);
 
         GpuBufferSlice slice = uniformBuffer.slice(0L, UNIFORM_SIZE);
@@ -96,16 +97,16 @@ public final class FogBlurPipeline {
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "client:fog_blur",
-                fb.getColorAttachmentView(),
-                OptionalInt.empty()
+                fb.getColorTextureView(),
+                Optional.empty()
         )) {
-            pass.setPipeline(PIPELINE);
-            pass.setVertexBuffer(0, dummyVertexBuffer);
-            pass.bindTexture("DepthTex", depthView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
-            pass.bindTexture("MinecraftTex", colorCopyView, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
-            pass.bindTexture("BlurTex", blurredView, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
+            pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            pass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            pass.setUniform("DepthTex", depthView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.setUniform("MinecraftTex", colorCopyView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.setUniform("BlurTex", blurredView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.setUniform("FogData", slice);
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
             return true;
         } catch (Exception e) {
             return false;
@@ -150,11 +151,11 @@ public final class FogBlurPipeline {
         colorCopy = RenderSystem.getDevice().createTexture(
                 () -> "client:fog_blur_color",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                TextureFormat.RGBA8,
+                GpuFormat.RGBA8_UNORM,
                 width, height, 1, 1
         );
         colorCopyView = RenderSystem.getDevice().createTextureView(colorCopy);
-        depthCopy = new SimpleFramebuffer("client_fog_blur_depth", width, height, true);
+        depthCopy = new TextureTarget("client_fog_blur_depth", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
         lastWidth = width;
         lastHeight = height;
     }

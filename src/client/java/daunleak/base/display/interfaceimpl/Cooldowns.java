@@ -1,13 +1,5 @@
 package daunleak.base.display.interfaceimpl;
 
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.entity.player.ItemCooldownManager;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.module.api.settings.impl.DragSetting;
 import daunleak.base.display.InterFace;
@@ -24,6 +16,14 @@ import daunleak.base.utils.render.font.Fonts;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemCooldowns;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class Cooldowns implements IMinecraft {
 
@@ -35,7 +35,7 @@ public class Cooldowns implements IMinecraft {
 
         displayedCooldowns.values().forEach(data -> data.active = false);
 
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
 
         // 1. Собираем актуальные кулдауны
         collectCooldowns();
@@ -192,8 +192,8 @@ public class Cooldowns implements IMinecraft {
     }
 
     private void setupPreviewData() {
-        addPreview("preview_notch", Items.ENCHANTED_GOLDEN_APPLE.getDefaultStack(), "\u0447\u0430\u0440\u043a\u0430", 0xFF26C6DA, "1m 42s");
-        addPreview("preview_gepple", Items.GOLDEN_APPLE.getDefaultStack(), "\u0433\u0435\u043f\u043b", 0xFFFFD700, "28s");
+        addPreview("preview_notch", Items.ENCHANTED_GOLDEN_APPLE.getDefaultInstance(), "\u0447\u0430\u0440\u043a\u0430", 0xFF26C6DA, "1m 42s");
+        addPreview("preview_gepple", Items.GOLDEN_APPLE.getDefaultInstance(), "\u0433\u0435\u043f\u043b", 0xFFFFD700, "28s");
     }
 
     private void addPreview(String key, ItemStack stack, String name, int color, String timeStr) {
@@ -209,26 +209,26 @@ public class Cooldowns implements IMinecraft {
     private void collectCooldowns() {
         if (mc.player == null) return;
 
-        ItemCooldownManager manager = mc.player.getItemCooldownManager();
-        if (manager == null || manager.entries == null || manager.entries.isEmpty()) return;
+        ItemCooldowns manager = mc.player.getCooldowns();
+        if (manager == null || manager.cooldowns == null || manager.cooldowns.isEmpty()) return;
 
-        int currentTick = manager.tick;
+        int currentTick = manager.tickCount;
 
-        for (Map.Entry<Identifier, ItemCooldownManager.Entry> entry : manager.entries.entrySet()) {
+        for (Map.Entry<Identifier, ItemCooldowns.CooldownInstance> entry : manager.cooldowns.entrySet()) {
             Identifier id = entry.getKey();
-            ItemCooldownManager.Entry cdEntry = entry.getValue();
+            ItemCooldowns.CooldownInstance cdEntry = entry.getValue();
             if (id == null || cdEntry == null) continue;
 
-            int remainingTicks = cdEntry.endTick - currentTick;
+            int remainingTicks = cdEntry.endTime - currentTick;
             if (remainingTicks > 0) {
-                Item item = Registries.ITEM.get(id);
+                Item item = BuiltInRegistries.ITEM.getValue(id);
                 if (item == null) continue;
 
                 boolean hasInInventory = false;
                 ItemStack foundStack = ItemStack.EMPTY;
 
                 for (int i = 0; i < 36; i++) {
-                    ItemStack stack = mc.player.getInventory().getStack(i);
+                    ItemStack stack = mc.player.getInventory().getItem(i);
                     if (!stack.isEmpty() && stack.getItem() == item) {
                         hasInInventory = true;
                         foundStack = stack;
@@ -237,7 +237,7 @@ public class Cooldowns implements IMinecraft {
                 }
 
                 if (!hasInInventory) {
-                    ItemStack offhand = mc.player.getOffHandStack();
+                    ItemStack offhand = mc.player.getOffhandItem();
                     if (!offhand.isEmpty() && offhand.getItem() == item) {
                         hasInInventory = true;
                         foundStack = offhand;
@@ -247,7 +247,7 @@ public class Cooldowns implements IMinecraft {
                 float seconds = remainingTicks / 20.0F;
                 String timeStr = formatTime(seconds);
 
-                ItemStack stack = !foundStack.isEmpty() ? foundStack : item.getDefaultStack();
+                ItemStack stack = !foundStack.isEmpty() ? foundStack : item.getDefaultInstance();
                 ItemInfo info = getItemInfo(stack);
 
                 String key = id.toString();
@@ -275,42 +275,42 @@ public class Cooldowns implements IMinecraft {
     }
 
     private ItemInfo getItemInfo(ItemStack stack) {
-        if (stack.contains(net.minecraft.component.DataComponentTypes.CUSTOM_NAME)) {
-            Text custom = stack.getName();
+        if (stack.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) {
+            Component custom = stack.getHoverName();
             int color = 0xFFF5F5FA;
             if (custom.getStyle() != null && custom.getStyle().getColor() != null) {
-                color = custom.getStyle().getColor().getRgb() | 0xFF000000;
+                color = custom.getStyle().getColor().getValue() | 0xFF000000;
             }
             return new ItemInfo(custom.getString(), color);
         }
-        if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE)) {
+        if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) {
             return new ItemInfo("\u0447\u0430\u0440\u043a\u0430", 0xFF26C6DA);
         }
-        if (stack.isOf(Items.GOLDEN_APPLE)) {
+        if (stack.is(Items.GOLDEN_APPLE)) {
             return new ItemInfo("\u0433\u0435\u043f\u043b", 0xFFFFD700);
         }
-        if (stack.isOf(Items.TOTEM_OF_UNDYING)) {
+        if (stack.is(Items.TOTEM_OF_UNDYING)) {
             return new ItemInfo("\u0422\u043e\u0442\u0435\u043c \u0431\u0435\u0441\u0441\u043c\u0435\u0440\u0442\u0438\u044f", 0xFFF5F5FA);
         }
-        if (stack.isOf(Items.FIREWORK_ROCKET)) {
+        if (stack.is(Items.FIREWORK_ROCKET)) {
             return new ItemInfo("\u0424\u0435\u0439\u0435\u0440\u0432\u0435\u0440\u043a", 0xFFF5F5FA);
         }
-        if (stack.isOf(Items.CHORUS_FRUIT)) {
+        if (stack.is(Items.CHORUS_FRUIT)) {
             return new ItemInfo("\u0445\u043e\u0440\u0443\u0441", 0xFFCE93D8);
         }
-        if (stack.isOf(Items.ENDER_PEARL)) {
+        if (stack.is(Items.ENDER_PEARL)) {
             return new ItemInfo("\u043f\u0435\u0440\u043b", 0xFF80CBC4);
         }
-        if (stack.isOf(Items.WIND_CHARGE)) {
+        if (stack.is(Items.WIND_CHARGE)) {
             return new ItemInfo("\u0431\u0440\u0438\u0437", 0xFF81D4FA);
         }
-        if (stack.isOf(Items.DRIED_KELP)) {
+        if (stack.is(Items.DRIED_KELP)) {
             return new ItemInfo("\u043f\u043b\u0430\u0441\u0442", 0xFF81C784);
         }
-        if (stack.isOf(Items.NETHERITE_SCRAP)) {
+        if (stack.is(Items.NETHERITE_SCRAP)) {
             return new ItemInfo("\u0442\u0440\u0430\u043f\u043a\u0430", 0xFFBCAAA4);
         }
-        return new ItemInfo(stack.getName().getString(), 0xFFF5F5FA);
+        return new ItemInfo(stack.getHoverName().getString(), 0xFFF5F5FA);
     }
 
     private String formatTime(float remainingSeconds) {

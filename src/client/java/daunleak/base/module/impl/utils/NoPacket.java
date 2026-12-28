@@ -6,12 +6,12 @@ import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 
 @ModuleInfo(
         name = "NoPacket",
@@ -29,11 +29,11 @@ public class NoPacket extends Module {
         if (!event.isSend()) return;
 
         Packet<?> packet = event.getPacket();
-        if (packet instanceof PlayerMoveC2SPacket
-                || packet instanceof PlayerInteractEntityC2SPacket
-                || packet instanceof PlayerInteractBlockC2SPacket
-                || packet instanceof PlayerInteractItemC2SPacket
-                || packet instanceof PlayerActionC2SPacket) {
+        if (packet instanceof ServerboundMovePlayerPacket
+                || packet instanceof ServerboundInteractPacket
+                || packet instanceof ServerboundUseItemOnPacket
+                || packet instanceof ServerboundUseItemPacket
+                || packet instanceof ServerboundPlayerActionPacket) {
             event.cancel();
         }
     }

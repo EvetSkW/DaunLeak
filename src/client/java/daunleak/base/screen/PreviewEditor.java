@@ -1,13 +1,7 @@
 package daunleak.base.screen;
 
 import com.mojang.authlib.GameProfile;
-import net.minecraft.client.network.OtherClientPlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import daunleak.base.Client;
 import daunleak.base.lang.Lang;
 import daunleak.base.module.api.Module;
@@ -27,6 +21,12 @@ import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
 
 import java.util.UUID;
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 import static daunleak.base.screen.editor.EditorTheme.PANEL_W;
 import static daunleak.base.screen.editor.EditorTheme.ROW_H;
@@ -52,7 +52,7 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
     private ModulePreview preview;
     private boolean restoreEnabled;
 
-    private OtherClientPlayerEntity dummy;
+    private RemotePlayer dummy;
     private long nextSpawnAt;
 
     private boolean freeCamera;
@@ -61,7 +61,7 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
     private float lastCameraMouseX;
     private float lastCameraMouseY;
 
-    private Vec3d frozenOrigin;
+    private Vec3 frozenOrigin;
     private double frozenForwardX;
     private double frozenForwardZ;
     private float frozenFacingYaw;
@@ -145,21 +145,21 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
     }
 
     private void spawnDummy() {
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         removeDummy();
 
-        OtherClientPlayerEntity entity =
-                new OtherClientPlayerEntity(mc.world, new GameProfile(DUMMY_UUID, DUMMY_NAME));
+        RemotePlayer entity =
+                new RemotePlayer(mc.level, new GameProfile(DUMMY_UUID, DUMMY_NAME));
 
-        Vec3d anchor = context.anchor();
-        entity.refreshPositionAndAngles(anchor.x, anchor.y, anchor.z, facingYaw(), 0F);
-        entity.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.NETHERITE_SWORD));
-        entity.setStackInHand(Hand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        Vec3 anchor = context.anchor();
+        entity.snapTo(anchor.x, anchor.y, anchor.z, facingYaw(), 0F);
+        entity.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.NETHERITE_SWORD));
+        entity.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
         entity.setHealth(20F);
         entity.setAbsorptionAmount(0F);
 
-        mc.world.addEntity(entity);
+        mc.level.addEntity(entity);
         dummy = entity;
         context.setDummy(entity);
     }
@@ -174,7 +174,7 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
 
     private float facingYaw() {
         if (frozenOrigin != null) return frozenFacingYaw;
-        return mc.player == null ? 0F : MathHelper.wrapDegrees(mc.player.getYaw() + 180F);
+        return mc.player == null ? 0F : Mth.wrapDegrees(mc.player.getYRot() + 180F);
     }
 
     private void updateAnchor() {
@@ -184,7 +184,7 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
         float distance = settings.distance(4F);
         float height = settings.height(0F);
 
-        Vec3d origin = frozenOrigin != null ? frozenOrigin : mc.player.getEntityPos();
+        Vec3 origin = frozenOrigin != null ? frozenOrigin : mc.player.position();
         double forwardX;
         double forwardZ;
 
@@ -192,14 +192,14 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
             forwardX = frozenForwardX;
             forwardZ = frozenForwardZ;
         } else {
-            double rad = Math.toRadians(mc.player.getYaw());
+            double rad = Math.toRadians(mc.player.getYRot());
             forwardX = -Math.sin(rad);
             forwardZ = Math.cos(rad);
         }
 
         context.setDistance(distance);
         context.setHeight(height);
-        context.setAnchor(new Vec3d(
+        context.setAnchor(new Vec3(
                 origin.x + forwardX * distance,
                 origin.y + height,
                 origin.z + forwardZ * distance
@@ -215,11 +215,11 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
             return;
         }
 
-        double rad = Math.toRadians(mc.player.getYaw());
-        frozenOrigin = mc.player.getEntityPos();
+        double rad = Math.toRadians(mc.player.getYRot());
+        frozenOrigin = mc.player.position();
         frozenForwardX = -Math.sin(rad);
         frozenForwardZ = Math.cos(rad);
-        frozenFacingYaw = MathHelper.wrapDegrees(mc.player.getYaw() + 180F);
+        frozenFacingYaw = Mth.wrapDegrees(mc.player.getYRot() + 180F);
     }
 
     private void rotateCamera(float mouseX, float mouseY) {
@@ -230,19 +230,19 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
         lastCameraMouseX = mouseX;
         lastCameraMouseY = mouseY;
 
-        float yaw = mc.player.getYaw() + dx;
-        float pitch = MathHelper.clamp(mc.player.getPitch() + dy, -90F, 90F);
+        float yaw = mc.player.getYRot() + dx;
+        float pitch = Mth.clamp(mc.player.getXRot() + dy, -90F, 90F);
 
-        mc.player.setYaw(yaw);
-        mc.player.setPitch(pitch);
-        mc.player.lastYaw = yaw;
-        mc.player.lastPitch = pitch;
-        mc.player.setHeadYaw(yaw);
+        mc.player.setYRot(yaw);
+        mc.player.setXRot(pitch);
+        mc.player.yRotO = yaw;
+        mc.player.xRotO = pitch;
+        mc.player.setYHeadRot(yaw);
     }
 
     private void updatePreview() {
         if (!active || preview == null) return;
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         updateAnchor();
 
@@ -250,14 +250,14 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
             if (dummy == null || dummy.isRemoved()) {
                 spawnDummy();
             } else if (!preview.previewControlsDummy()) {
-                Vec3d anchor = context.anchor();
+                Vec3 anchor = context.anchor();
 
-                dummy.setPosition(anchor.x, anchor.y, anchor.z);
+                dummy.setPos(anchor.x, anchor.y, anchor.z);
                 float yaw = facingYaw();
-                dummy.setYaw(yaw);
-                dummy.setBodyYaw(yaw);
-                dummy.setHeadYaw(yaw);
-                dummy.setPitch(0F);
+                dummy.setYRot(yaw);
+                dummy.setYBodyRot(yaw);
+                dummy.setYHeadRot(yaw);
+                dummy.setXRot(0F);
             }
         }
 
@@ -341,11 +341,11 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
     public boolean mouseClicked(float mouseX, float mouseY, int button) {
         if (!active) return false;
 
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+        if (button == InputCodes.MOUSE_BUTTON_LEFT || button == InputCodes.MOUSE_BUTTON_RIGHT) {
             if (panel.handleClick(mouseX, mouseY, button)) return true;
         }
 
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        if (button == InputCodes.MOUSE_BUTTON_LEFT) {
             if (freeCameraBounds.contains(mouseX, mouseY)) {
                 setFreeCamera(!freeCamera);
             } else if (saveButton.contains(mouseX, mouseY)) {
@@ -379,7 +379,7 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
     @Override
     public boolean mouseReleased(int button) {
         if (!active) return false;
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        if (button == InputCodes.MOUSE_BUTTON_LEFT) {
             panel.releaseDrag();
             draggingCamera = false;
         }
@@ -398,14 +398,14 @@ public final class PreviewEditor implements OverlayEditor, IMinecraft {
         if (!active) return;
 
         if (!pressed) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                 panel.releaseDrag();
                 draggingCamera = false;
             }
             return;
         }
 
-        if (freeCamera && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !overControls(mouseX, mouseY)) {
+        if (freeCamera && button == InputCodes.MOUSE_BUTTON_LEFT && !overControls(mouseX, mouseY)) {
             draggingCamera = true;
             lastCameraMouseX = mouseX;
             lastCameraMouseY = mouseY;

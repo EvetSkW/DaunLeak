@@ -18,10 +18,9 @@ import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.*;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Mth;
 
 public class CsModulesRenderer {
 
@@ -67,7 +66,7 @@ public class CsModulesRenderer {
         return numStr;
     }
 
-    public void render(DrawContext context, float startX, float startY, float width, float height,
+    public void render(GuiGraphicsExtractor context, float startX, float startY, float width, float height,
                        float scrollOffset, Category category, String searchQuery,
                        double mouseX, double mouseY, float delta, float globalAlpha, float scale) {
 
@@ -198,7 +197,7 @@ public class CsModulesRenderer {
         return headerH + settingsH;
     }
 
-    private void renderCard(DrawContext context, Module module, float x, float y, float w, float h,
+    private void renderCard(GuiGraphicsExtractor context, Module module, float x, float y, float w, float h,
                             float mouseX, float mouseY, float globalAlpha, float scale, int hudColor) {
 
         float cardRadius = 6.0f * scale;
@@ -384,7 +383,7 @@ public class CsModulesRenderer {
         float trackRadius = trackH / 2.0f;
 
         setting.getAnimation().update();
-        float percent = MathHelper.clamp((setting.getValue() - setting.min) / (setting.max - setting.min), 0.0f, 1.0f);
+        float percent = Mth.clamp((setting.getValue() - setting.min) / (setting.max - setting.min), 0.0f, 1.0f);
         setting.getAnimation().run(percent, 0.08f, Easings.LINEAR);
         float prog = (float) setting.getAnimation().get();
 
@@ -842,12 +841,12 @@ public class CsModulesRenderer {
                             MenuScreen.draggingSlider = sliderSetting;
                             MenuScreen.sliderTrackX = cardX + 6.0f * scale;
                             MenuScreen.sliderTrackW = cardW - 12.0f * scale;
-                            float percent = MathHelper.clamp((mouseX - MenuScreen.sliderTrackX) / MenuScreen.sliderTrackW, 0, 1);
+                            float percent = Mth.clamp((mouseX - MenuScreen.sliderTrackX) / MenuScreen.sliderTrackW, 0, 1);
                             float val = sliderSetting.min + (sliderSetting.max - sliderSetting.min) * percent;
                             if (sliderSetting.increment > 0) {
                                 val = Math.round(val / sliderSetting.increment) * sliderSetting.increment;
                             }
-                            sliderSetting.set(MathHelper.clamp(val, sliderSetting.min, sliderSetting.max));
+                            sliderSetting.set(Mth.clamp(val, sliderSetting.min, sliderSetting.max));
                             GuiSounds.sliderGrab();
                             return true;
                         }
@@ -888,7 +887,7 @@ public class CsModulesRenderer {
                             float barW = cardW - 12.0f * scale;
                             float barH = 4.0f * scale;
                             if (MathUtil.isHovered(mouseX, mouseY, cardX + 6.0f * scale, barY, barW, barH)) {
-                                float hue = MathHelper.clamp((mouseX - (cardX + 6.0f * scale)) / barW, 0, 1);
+                                float hue = Mth.clamp((mouseX - (cardX + 6.0f * scale)) / barW, 0, 1);
                                 colorSetting.setHue(hue);
                                 colorSetting.set(colorSetting.getColor());
                                 return true;

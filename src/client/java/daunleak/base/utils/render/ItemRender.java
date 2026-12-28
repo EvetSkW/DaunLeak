@@ -1,24 +1,24 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.item.ItemRenderState;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.math.random.Random;
 import org.joml.Matrix3x2fStack;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class ItemRender {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
     private static final Map<String, CachedSprite> SPRITE_CACHE = new ConcurrentHashMap<>();
     private static final int FORCED_GUI_SCALE = 2;
-    private static final Random RANDOM = Random.create();
+    private static final RandomSource RANDOM = RandomSource.create();
 
     public static void flushGui() {
         if (mc != null && mc.gameRenderer instanceof IGameRenderer gr) {
@@ -27,9 +27,9 @@ public class ItemRender {
     }
 
     private static int getCurrentGuiScale() {
-        int scale = mc.options.getGuiScale().getValue();
+        int scale = mc.options.guiScale().get();
         if (scale == 0) {
-            scale = mc.getWindow().calculateScaleFactor(0, mc.forcesUnicodeFont());
+            scale = mc.getWindow().calculateScale(0, mc.isEnforceUnicode());
         }
         return scale;
     }
@@ -50,7 +50,7 @@ public class ItemRender {
     }
 
     public static boolean hasGlint(ItemStack stack) {
-        return stack.hasGlint();
+        return stack.hasFoil();
     }
 
     public static boolean needsContextRender(ItemStack stack) {
@@ -62,7 +62,7 @@ public class ItemRender {
 
         int tintColor = 0xFFFFFFFF;
         if (isPotionItem(stack)) {
-            net.minecraft.component.type.PotionContentsComponent contents = stack.get(net.minecraft.component.DataComponentTypes.POTION_CONTENTS);
+            net.minecraft.world.item.alchemy.PotionContents contents = stack.get(net.minecraft.core.component.DataComponents.POTION_CONTENTS);
             if (contents != null && contents.getColor() != -1) {
                 tintColor = 0xFF000000 | contents.getColor();
             }
@@ -73,7 +73,7 @@ public class ItemRender {
     public static void drawItem(ItemStack stack, float x, float y, float scale, float alpha, int tintColor) {
         if (stack.isEmpty() || alpha <= 0.01f) return;
 
-        Sprite sprite = getSpriteForStack(stack);
+        TextureAtlasSprite sprite = getSpriteForStack(stack);
         if (sprite != null) {
             int color = applyAlpha(tintColor, alpha);
             float size = 16 * scale;
@@ -81,11 +81,11 @@ public class ItemRender {
         }
     }
 
-    public static void drawBlockItem(DrawContext context, ItemStack stack, float x, float y, float scale, float alpha) {
+    public static void drawBlockItem(GuiGraphicsExtractor context, ItemStack stack, float x, float y, float scale, float alpha) {
         drawItemWithContext(context, stack, x, y, scale, alpha);
     }
 
-    public static void drawItemWithContext(DrawContext context, ItemStack stack, float x, float y, float scale, float alpha) {
+    public static void drawItemWithContext(GuiGraphicsExtractor context, ItemStack stack, float x, float y, float scale, float alpha) {
         float size = 16 * scale;
         float centerX = x + size / 2f;
         float centerY = y + size / 2f;
@@ -99,79 +99,79 @@ public class ItemRender {
         drawItem(stack, x, y, scale, alpha);
     }
 
-    public static void drawItemCenteredWithContext(DrawContext context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
+    public static void drawItemCenteredWithContext(GuiGraphicsExtractor context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
         if (stack.isEmpty() || alpha <= 0.01f || context == null) return;
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
         float finalScale = (size / 16F) * scaleFix;
 
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(centerX * scaleFix, centerY * scaleFix);
         matrices.scale(finalScale, finalScale);
-        context.drawItem(stack, -8, -8);
+        context.item(stack, -8, -8);
         matrices.popMatrix();
     }
 
-    public static void drawItemWithOverlay(DrawContext context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
+    public static void drawItemWithOverlay(GuiGraphicsExtractor context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
         if (stack.isEmpty() || alpha <= 0.01f || context == null) return;
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
         float finalScale = (size / 16F) * scaleFix;
 
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(centerX * scaleFix, centerY * scaleFix);
         matrices.scale(finalScale, finalScale);
-        context.drawItem(stack, -8, -8);
-        context.drawStackOverlay(mc.textRenderer, stack, -8, -8);
+        context.item(stack, -8, -8);
+        context.itemDecorations(mc.font, stack, -8, -8);
         matrices.popMatrix();
     }
 
-    public static void drawItemCenteredNoOverlay(DrawContext context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
+    public static void drawItemCenteredNoOverlay(GuiGraphicsExtractor context, ItemStack stack, float centerX, float centerY, float size, float alpha) {
         if (stack.isEmpty() || alpha <= 0.01f || context == null) return;
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
         float finalScale = (size / 16F) * scaleFix;
 
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(centerX * scaleFix, centerY * scaleFix);
         matrices.scale(finalScale, finalScale);
-        context.drawItem(stack, -8, -8);
+        context.item(stack, -8, -8);
         matrices.popMatrix();
     }
 
-    public static void drawItemWithCount(DrawContext context, ItemStack stack, float centerX, float centerY, float size, float alpha, int count) {
+    public static void drawItemWithCount(GuiGraphicsExtractor context, ItemStack stack, float centerX, float centerY, float size, float alpha, int count) {
         if (stack.isEmpty() || alpha <= 0.01f || context == null) return;
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
         float finalScale = (size / 16F) * scaleFix;
 
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(centerX * scaleFix, centerY * scaleFix);
         matrices.scale(finalScale, finalScale);
-        context.drawItem(stack, -8, -8);
+        context.item(stack, -8, -8);
         if (count > 1) {
-            context.drawStackOverlay(mc.textRenderer, stack, -8, -8, String.valueOf(count));
+            context.itemDecorations(mc.font, stack, -8, -8, String.valueOf(count));
         }
         matrices.popMatrix();
     }
 
-    public static Sprite getSpriteForStack(ItemStack stack) {
+    public static TextureAtlasSprite getSpriteForStack(ItemStack stack) {
         String cacheKey = getCacheKey(stack);
 
         CachedSprite cached = SPRITE_CACHE.get(cacheKey);
@@ -180,10 +180,10 @@ public class ItemRender {
         }
 
         try {
-            ItemRenderState state = new ItemRenderState();
-            mc.getItemModelManager().clearAndUpdate(state, stack, ItemDisplayContext.GUI, mc.world, null, 0);
+            ItemStackRenderState state = new ItemStackRenderState();
+            mc.getItemModelResolver().updateForTopItem(state, stack, ItemDisplayContext.GUI, mc.level, null, 0);
 
-            Sprite sprite = state.getParticleSprite(RANDOM);
+            TextureAtlasSprite sprite = state.pickParticleMaterial(RANDOM) == null ? null : state.pickParticleMaterial(RANDOM).sprite();
             if (sprite != null) {
                 SPRITE_CACHE.put(cacheKey, new CachedSprite(sprite));
                 return sprite;
@@ -208,5 +208,5 @@ public class ItemRender {
         SPRITE_CACHE.clear();
     }
 
-    private record CachedSprite(Sprite sprite) {}
+    private record CachedSprite(TextureAtlasSprite sprite) {}
 }

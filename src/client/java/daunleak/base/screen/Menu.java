@@ -2,9 +2,6 @@ package daunleak.base.screen;
 
 import daunleak.base.utils.animation.satoshi.Animation;
 import daunleak.base.utils.render.*;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
 import daunleak.base.Client;
 
 import daunleak.base.manager.Theme;
@@ -20,8 +17,6 @@ import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.MultiBooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.api.settings.impl.StringSetting;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
 import daunleak.base.screen.editor.OverlayEditor;
 import daunleak.base.screen.editor.OverlayEditors;
 import daunleak.base.utils.animation.Easings;
@@ -33,12 +28,6 @@ import daunleak.base.utils.math.Keyboard;
 import daunleak.base.utils.math.MathUtil;
 import daunleak.base.utils.other.GuiMusicPlayer;
 import daunleak.base.utils.other.GuiSounds;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.text.Text;
-
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
 
@@ -46,13 +35,21 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
 public class Menu extends Screen implements IMinecraft {
 
     public static float S = 1.0F;
 
     public Menu() {
-        super(Text.literal("MenuNight"));
+        super(Component.literal("MenuNight"));
     }
 
     boolean exit = false;
@@ -267,16 +264,16 @@ public class Menu extends Screen implements IMinecraft {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     private GifTexture gif;
 
     private void loadGif() {
         if (gif != null) return;
         try {
-            var res = mc.getResourceManager().getResource(Identifier.of("client", "textures/gui.gif"));
+            var res = mc.getResourceManager().getResource(Identifier.fromNamespaceAndPath("client", "textures/gui.gif"));
             if (res.isPresent()) {
-                try (InputStream in = res.get().getInputStream()) {
+                try (InputStream in = res.get().open()) {
                     gif = new GifTexture(in);
                 }
             }
@@ -286,7 +283,7 @@ public class Menu extends Screen implements IMinecraft {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         closeCheck();
         glomalAnim.update();
         mouseX = (int) (mouseX / scaleFix);
@@ -295,27 +292,27 @@ public class Menu extends Screen implements IMinecraft {
         lastMouseY = mouseY;
     }
 
-    public void renderOverlay(DrawContext context, RenderTickCounter tickCounter) {
+    public void renderOverlay(GuiGraphicsExtractor context) {
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        int screenWidth  = (int) (mc.getWindow().getScaledWidth()  / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth  = (int) (mc.getWindow().getGuiScaledWidth()  / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float globalAnim = glomalAnim.get();
 
         final float scissorScale = currentScale;
 
-        if (context != null) context.getMatrices().pushMatrix();
+        if (context != null) context.pose().pushMatrix();
 
         OverlayEditor editor = OverlayEditors.active();
         if (editor != null) {
-            float editorMouseX = (float) (mc.mouse.getScaledX(mc.getWindow()) / scaleFix);
-            float editorMouseY = (float) (mc.mouse.getScaledY(mc.getWindow()) / scaleFix);
+            float editorMouseX = (float) (mc.mouseHandler.getScaledXPos(mc.getWindow()) / scaleFix);
+            float editorMouseY = (float) (mc.mouseHandler.getScaledYPos(mc.getWindow()) / scaleFix);
             editor.render(screenWidth, screenHeight, editorMouseX, editorMouseY, globalAnim);
             Render2D.endOverlay();
-            if (context != null) context.getMatrices().popMatrix();
+            if (context != null) context.pose().popMatrix();
             return;
         }
 
@@ -325,11 +322,11 @@ public class Menu extends Screen implements IMinecraft {
             RenderUtil.Blur.blur(0, 0, screenWidth, screenHeight, globalAnim, 0, ColorUtil.getColor(0, 0));
         }
         if (effect("Затемнять фон")) {
-            RenderUtil.Images.texture(Identifier.of("client","textures/frame/background.png"), 0, 0, screenWidth, screenHeight, ColorUtil.multAlpha(ColorUtil.client(), globalAnim));
+            RenderUtil.Images.texture(Identifier.fromNamespaceAndPath("client","textures/frame/background.png"), 0, 0, screenWidth, screenHeight, ColorUtil.multAlpha(ColorUtil.client(), globalAnim));
         }
 
-        float shaderMouseX = (float) (mc.mouse.getScaledX(mc.getWindow()) / scaleFix);
-        float shaderMouseY = (float) (mc.mouse.getScaledY(mc.getWindow()) / scaleFix);
+        float shaderMouseX = (float) (mc.mouseHandler.getScaledXPos(mc.getWindow()) / scaleFix);
+        float shaderMouseY = (float) (mc.mouseHandler.getScaledYPos(mc.getWindow()) / scaleFix);
 
         if (effect("Шейдер")) {
             int rayBase = ColorUtil.client();
@@ -359,7 +356,7 @@ public class Menu extends Screen implements IMinecraft {
 
         RenderUtil.Render2D.glow(xt, yt, wt, ht - 0.5F * S, ColorUtil.getColor(0, 0.15F * globalAnim), 7.5F * S, 15, 1);
         RenderUtil.Blur.blur(xt, yt, wt, ht, globalAnim, 7.5F * S, ColorUtil.multAlpha(ColorUtil.multDark(ColorUtil.background(), 0.6F), globalAnim));
-        RenderUtil.Images.texture(Identifier.of("client","textures/frame/rectthemegui.png"), xt, yt, wt, ht, ColorUtil.multAlpha(ColorUtil.client(), globalAnim));
+        RenderUtil.Images.texture(Identifier.fromNamespaceAndPath("client","textures/frame/rectthemegui.png"), xt, yt, wt, ht, ColorUtil.multAlpha(ColorUtil.client(), globalAnim));
 
         float xtd = x + 12.5F * S;
         float ytd = yt + 6F * S;
@@ -467,7 +464,7 @@ public class Menu extends Screen implements IMinecraft {
             draw.drawCentered("Ничего не найдено", xEmpty, yEmpty + 14 * S, 7 * S, ColorUtil.getColor(255, globalAnim * emptyAnim * 0.5F));
         }
         Render2D.endOverlay();
-        if (context != null) context.getMatrices().popMatrix();
+        if (context != null) context.pose().popMatrix();
     }
 
     private float calculateSettingsHeight(Module f, float width) {
@@ -582,7 +579,7 @@ public class Menu extends Screen implements IMinecraft {
                 float settingH = 18 * S * vis;
                 boolean onScreen = yST + settingH >= listTop && yST <= listBottom;
 
-                float percent = MathHelper.clamp((s.getValue() - s.min) / (s.max - s.min), 0, 1);
+                float percent = Mth.clamp((s.getValue() - s.min) / (s.max - s.min), 0, 1);
                 s.getAnimation().update();
                 s.getAnimation().run(percent, 0.06F, Easings.LINEAR);
 
@@ -851,10 +848,10 @@ public class Menu extends Screen implements IMinecraft {
     public void openCrosshairEditor() { }
     private void beforeEditorOpen() { exit = false; glomalAnim.run(1, 0.2F, Easings.QUAD_OUT); }
     @Override public void removed() { OverlayEditors.closeAll(); super.removed(); }
-    private void closeCheck() { if (exit && glomalAnim.isFinished()) { close(); GuiMusicPlayer.stop(); exit = false; } }
+    private void closeCheck() { if (exit && glomalAnim.isFinished()) { onClose(); GuiMusicPlayer.stop(); exit = false; } }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         float mouseX = (int) (click.x() / scaleFix);
         float mouseY = (int) (click.y() / scaleFix);
 
@@ -871,8 +868,8 @@ public class Menu extends Screen implements IMinecraft {
 
         if (activeString != null) { activeString.set(stringBuffer); activeString = null; GuiSounds.editCommit(); }
 
-        int screenWidth  = (int) (mc.getWindow().getScaledWidth()  / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth  = (int) (mc.getWindow().getGuiScaledWidth()  / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float ht = 20 * S;
         float wt = 105 * S;
@@ -924,14 +921,14 @@ public class Menu extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         OverlayEditor editor = OverlayEditors.active();
         if (editor != null) { return editor.mouseDragged((float) (deltaX / scaleFix), (float) (deltaY / scaleFix)); }
         return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         OverlayEditor editor = OverlayEditors.active();
         if (editor != null) { return editor.mouseReleased(click.button()); }
         if (draggingSlider != null || draggingColor != null) GuiSounds.sliderRelease();
@@ -940,7 +937,7 @@ public class Menu extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         int key = input.key();
         OverlayEditor editor = OverlayEditors.active();
         if (editor != null) { if (key == 256) editor.saveAndExit(); return true; }
@@ -975,14 +972,14 @@ public class Menu extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
+    public boolean charTyped(CharacterEvent input) {
         if (searchActive) {
-            if (input.isValidChar() && searchQuery.length() < SEARCH_LIMIT) { searchQuery += input.asString(); searchChanged(); GuiSounds.type(); }
+            if (input.isAllowedChatCharacter() && searchQuery.length() < SEARCH_LIMIT) { searchQuery += input.codepointAsString(); searchChanged(); GuiSounds.type(); }
             return true;
         }
         if (activeString != null) {
-            if (input.isValidChar()) {
-                String str = input.asString();
+            if (input.isAllowedChatCharacter()) {
+                String str = input.codepointAsString();
                 if (!activeString.isOnlyNumber() || str.matches("[0-9.,-]+")) { stringBuffer += str; GuiSounds.type(); }
             }
             return true;
@@ -1007,7 +1004,7 @@ public class Menu extends Screen implements IMinecraft {
         return super.mouseScrolled(mouseXRaw, mouseYRaw, horizontalAmount, verticalAmount);
     }
 
-    @Override public boolean shouldPause() { return false; }
+    @Override public boolean isPauseScreen() { return false; }
     @Override public boolean shouldCloseOnEsc() {
         OverlayEditor editor = OverlayEditors.active();
         if (editor != null) { editor.saveAndExit(); return false; }

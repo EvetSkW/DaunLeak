@@ -3,54 +3,53 @@ package daunleak.base.utils.math;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.colors.ColorUtil;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import java.awt.*;
 
 @UtilityClass
 public class ChatUtils implements IMinecraft {
 
     public void addChatMessage(String text) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        if (!mc.isOnThread()) {
+        if (!mc.isSameThread()) {
             mc.execute(() -> addChatMessage(text));
             return;
         }
 
-        if (mc.inGameHud == null || mc.inGameHud.getChatHud() == null) {
+        if (mc.gui == null || mc.gui.hud.getChat() == null) {
             System.out.println("[Exclusive] " + text);
             return;
         }
 
-        Text message = Text.literal("").append(gradientText("Exclusive", new Color(ColorUtil.fade(90)),new Color(ColorUtil.fade(180))).copy().formatted(Formatting.BOLD)).append(Text.literal(" » ").formatted(Formatting.GRAY)).append(Text.literal(text).formatted(Formatting.WHITE));
+        Component message = Component.literal("").append(gradientText("Exclusive", new Color(ColorUtil.fade(90)),new Color(ColorUtil.fade(180))).copy().withStyle(ChatFormatting.BOLD)).append(Component.literal(" » ").withStyle(ChatFormatting.GRAY)).append(Component.literal(text).withStyle(ChatFormatting.WHITE));
 
-        mc.inGameHud.getChatHud().addMessage(message);
+        mc.gui.hud.getChat().addClientSystemMessage(message);
     }
 
     public void addChatMessageDev(String text) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        if (!mc.isOnThread()) {
+        if (!mc.isSameThread()) {
             mc.execute(() -> addChatMessageDev(text));
             return;
         }
 
-        if (mc.inGameHud == null || mc.inGameHud.getChatHud() == null) {
+        if (mc.gui == null || mc.gui.hud.getChat() == null) {
             System.out.println("[Exclusive] " + text);
             return;
         }
 
-        Text message = Text.literal("").append(gradientText("Exclusive [Dev]", new Color(ColorUtil.fade(90)),new Color(ColorUtil.fade(180))).copy().formatted(Formatting.BOLD)).append(Text.literal(" » ").formatted(Formatting.GRAY)).append(Text.literal(text).formatted(Formatting.WHITE));
+        Component message = Component.literal("").append(gradientText("Exclusive [Dev]", new Color(ColorUtil.fade(90)),new Color(ColorUtil.fade(180))).copy().withStyle(ChatFormatting.BOLD)).append(Component.literal(" » ").withStyle(ChatFormatting.GRAY)).append(Component.literal(text).withStyle(ChatFormatting.WHITE));
 
-        mc.inGameHud.getChatHud().addMessage(message);
+        mc.gui.hud.getChat().addClientSystemMessage(message);
     }
 
-    public Text gradientText(String text, Color start, Color end) {
-        Text result = Text.empty();
+    public Component gradientText(String text, Color start, Color end) {
+        Component result = Component.empty();
         int length = text.length();
 
         for (int i = 0; i < length; i++) {
@@ -61,19 +60,19 @@ public class ChatUtils implements IMinecraft {
 
             TextColor mcColor = TextColor.fromRgb((r << 16) | (g << 8) | b);
 
-            Text charText = Text.literal(String.valueOf(text.charAt(i)))
+            Component charText = Component.literal(String.valueOf(text.charAt(i)))
                     .copy()
-                    .styled(style -> style.withColor(mcColor));
+                    .withStyle(style -> style.withColor(mcColor));
 
             result = result.copy().append(charText);
         }
         return result;
     }
 
-    public static Text solidText(String text, int color) {
+    public static Component solidText(String text, int color) {
         TextColor mcColor = TextColor.fromRgb(color);
-        return Text.literal(text)
-                .styled(style -> style.withColor(mcColor));
+        return Component.literal(text)
+                .withStyle(style -> style.withColor(mcColor));
     }
 
 }

@@ -7,15 +7,14 @@ import daunleak.base.utils.player.SimulatedPlayer;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.UtilityClass;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import java.util.function.Predicate;
 
 @Setter
@@ -26,53 +25,53 @@ public class AttackUtility implements IMinecraft {
     private int count = 0;
 
     public void attackEntity(Entity entity) {
-        mc.interactionManager.attackEntity(mc.player, entity);
-        mc.player.swingHand(Hand.MAIN_HAND);
+        mc.gameMode.attack(mc.player, entity);
+        mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
         count++;
 
     }
 
     public boolean hasMovementRestrictions() {
-        return mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
-                || mc.player.hasStatusEffect(StatusEffects.LEVITATION)
+        return mc.player.hasEffect(MobEffects.BLINDNESS)
+                || mc.player.hasEffect(MobEffects.LEVITATION)
                 || isPlayerInBlock(Blocks.COBWEB)
-                || mc.player.isSubmergedInWater()
+                || mc.player.isUnderWater()
                 || mc.player.isInLava()
-                || mc.player.isClimbing()
-                || !canChangeIntoPose(EntityPose.STANDING) && mc.player.isInSneakingPose()
+                || mc.player.onClimbable()
+                || !canChangeIntoPose(Pose.STANDING) && mc.player.isCrouching()
                 || mc.player.getAbilities().flying
                 || (daunleak.base.module.impl.movement.AirStuck.getInstance() != null && daunleak.base.module.impl.movement.AirStuck.getInstance().isEnabled());
     }
 
     public boolean hasPreMovementRestrictions(SimulatedPlayer simulatedPlayer) {
-        return simulatedPlayer.hasStatusEffect(StatusEffects.BLINDNESS)
-                || simulatedPlayer.hasStatusEffect(StatusEffects.LEVITATION)
+        return simulatedPlayer.hasStatusEffect(MobEffects.BLINDNESS)
+                || simulatedPlayer.hasStatusEffect(MobEffects.LEVITATION)
                 || isBoxInBlock(simulatedPlayer.boundingBox, Blocks.COBWEB)
                 || simulatedPlayer.isSubmergedInWater()
                 || simulatedPlayer.isInLava()
                 || simulatedPlayer.isClimbing()
-                || !canChangeIntoPose(EntityPose.STANDING) && mc.player.isInSneakingPose()
+                || !canChangeIntoPose(Pose.STANDING) && mc.player.isCrouching()
                 || mc.player.getAbilities().flying;
     }
 
-    public boolean canChangeIntoPose(EntityPose pose) {
-        return mc.player.getEntityWorld().isSpaceEmpty(mc.player, mc.player.getDimensions(pose).getBoxAt(mc.player.getEntityPos()).contract(1.0E-7));
+    public boolean canChangeIntoPose(Pose pose) {
+        return mc.player.level().noCollision(mc.player, mc.player.getDimensions(pose).makeBoundingBox(mc.player.position()).deflate(1.0E-7));
     }
 
     public boolean isPlayerInBlock(Block block) {
-        return isBoxInBlock(mc.player.getBoundingBox().expand(-1e-3), block);
+        return isBoxInBlock(mc.player.getBoundingBox().inflate(-1e-3), block);
     }
-    public boolean isBoxInBlock(Box box, Block block) {
-        return isBox(box,pos -> mc.world.getBlockState(pos).getBlock().equals(block));
-    }    public boolean isBox(Box box, Predicate<BlockPos> pos) {
-        return BlockPos.stream(box).anyMatch(pos);
+    public boolean isBoxInBlock(AABB box, Block block) {
+        return isBox(box,pos -> mc.level.getBlockState(pos).getBlock().equals(block));
+    }    public boolean isBox(AABB box, Predicate<BlockPos> pos) {
+        return BlockPos.betweenClosedStream(box).anyMatch(pos);
     }
 
     public boolean isPlayerInCriticalState() {
         boolean crit = mc.player.fallDistance > ((ServerUtil.isCopyTime() || ServerUtil.isFunTime())
                 ? MathUtil.random(0.01F,0.08F) : 0) && (mc.player.fallDistance < 0.08 || !SimulatedPlayer.simulateLocalPlayer(1).onGround);
-        return !mc.player.isOnGround() && (crit );
+        return !mc.player.onGround() && (crit );
     }
 
     public boolean isPrePlayerInCriticalState(  SimulatedPlayer simulatedPlayer) {

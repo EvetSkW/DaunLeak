@@ -18,24 +18,24 @@ import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.Render2D;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.network.OtherClientPlayerEntity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class EspNameTagCustomizerScreen extends Screen {
 
@@ -45,7 +45,7 @@ public class EspNameTagCustomizerScreen extends Screen {
     private static final String[] TABS = {"Игроки", "Боксы", "Мобы", "Предметы", "Все"};
     private int activeTab = 0;
 
-    private OtherClientPlayerEntity dummyPlayer;
+    private RemotePlayer dummyPlayer;
     private float playerYaw = 0f;
     private boolean draggingPlayer = false;
     private float lastDragMouseX = 0f;
@@ -56,7 +56,7 @@ public class EspNameTagCustomizerScreen extends Screen {
     private float sliderTrackW = 0f;
 
     public EspNameTagCustomizerScreen(Screen parent) {
-        super(Text.literal("NameTag Settings"));
+        super(Component.literal("NameTag Settings"));
         this.parent = parent;
     }
 
@@ -68,10 +68,10 @@ public class EspNameTagCustomizerScreen extends Screen {
     }
 
     private void createDummy() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
         try {
-            dummyPlayer = new OtherClientPlayerEntity(mc.world, new GameProfile(PREVIEW_UUID, "Preview"));
+            dummyPlayer = new RemotePlayer(mc.level, new GameProfile(PREVIEW_UUID, "Preview"));
             dummyPlayer.setHealth(20f);
             syncDummyEquipment();
         } catch (Exception ignored) {}
@@ -84,40 +84,40 @@ public class EspNameTagCustomizerScreen extends Screen {
         boolean hasHands = nameTag != null && nameTag.handItems.getValue();
 
         if (hasArmor) {
-            dummyPlayer.equipStack(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
-            dummyPlayer.equipStack(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
-            dummyPlayer.equipStack(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
-            dummyPlayer.equipStack(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
+            dummyPlayer.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
+            dummyPlayer.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+            dummyPlayer.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
+            dummyPlayer.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
         } else {
-            dummyPlayer.equipStack(EquipmentSlot.HEAD, ItemStack.EMPTY);
-            dummyPlayer.equipStack(EquipmentSlot.CHEST, ItemStack.EMPTY);
-            dummyPlayer.equipStack(EquipmentSlot.LEGS, ItemStack.EMPTY);
-            dummyPlayer.equipStack(EquipmentSlot.FEET, ItemStack.EMPTY);
+            dummyPlayer.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            dummyPlayer.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+            dummyPlayer.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
+            dummyPlayer.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
         }
 
         if (hasHands) {
-            dummyPlayer.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.NETHERITE_SWORD));
-            dummyPlayer.setStackInHand(Hand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            dummyPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.NETHERITE_SWORD));
+            dummyPlayer.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
         } else {
-            dummyPlayer.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
-            dummyPlayer.setStackInHand(Hand.OFF_HAND, ItemStack.EMPTY);
+            dummyPlayer.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            dummyPlayer.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         }
     }
 
     @Override
-    public void close() {
-        if (client != null) {
-            client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) {
+            minecraft.gui.setScreen(parent);
         }
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
 
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         openAnim.update();
         float alpha = (float) openAnim.get();
         if (alpha <= 0.001f) return;
@@ -149,10 +149,10 @@ public class EspNameTagCustomizerScreen extends Screen {
             Render2D.endOverlay();
         }
 
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
-    private void renderLeftPanel(DrawContext context, float x, float y, float w, float h,
+    private void renderLeftPanel(GuiGraphicsExtractor context, float x, float y, float w, float h,
                                  int mouseX, int mouseY, float scale, float alpha) {
         float rad = 10f * scale;
         int panelBg = ThemeColor.getHudBg(0.85f * alpha);
@@ -302,7 +302,7 @@ public class EspNameTagCustomizerScreen extends Screen {
 
         RenderUtil.Render2D.rect(barX, barY, barW, barH, ColorUtil.getColor(255, 255, 255, (int) (35 * alpha)), 1.5f * scale);
 
-        float pct = MathHelper.clamp((val - min) / (max - min), 0f, 1f);
+        float pct = Mth.clamp((val - min) / (max - min), 0f, 1f);
         float filledW = barW * pct;
         if (filledW > 0) {
             RenderUtil.Render2D.rect(barX, barY, filledW, barH, ThemeColor.getAccent(alpha), 1.5f * scale);
@@ -314,7 +314,7 @@ public class EspNameTagCustomizerScreen extends Screen {
         RenderUtil.Render2D.rect(knobX, knobY, knobSize, knobSize, 0xFFFFFFFF, knobSize / 2f);
     }
 
-    private void renderRightPreview(DrawContext context, float x, float y, float w, float h,
+    private void renderRightPreview(GuiGraphicsExtractor context, float x, float y, float w, float h,
                                     int mouseX, int mouseY, float scale, float alpha) {
         float rad = 10f * scale;
         int panelBg = ThemeColor.getHudBg(0.85f * alpha);
@@ -458,8 +458,8 @@ public class EspNameTagCustomizerScreen extends Screen {
         draw3DPlayerModel(context, (int) previewCenterX, (int) playerEntityY, (int) playerSize, mouseX, mouseY);
     }
 
-    private void draw3DPlayerModel(DrawContext context, int x, int y, int size, int mouseX, int mouseY) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    private void draw3DPlayerModel(GuiGraphicsExtractor context, int x, int y, int size, int mouseX, int mouseY) {
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
         LivingEntity entityToDraw = (dummyPlayer != null) ? dummyPlayer : mc.player;
@@ -468,14 +468,14 @@ public class EspNameTagCustomizerScreen extends Screen {
             int y1 = y - size * 2;
             int x2 = x + size / 2;
             int y2 = y;
-            InventoryScreen.drawEntity(context, x1, y1, x2, y2, size, 0.0625f, (float) mouseX, (float) mouseY, entityToDraw);
+            InventoryScreen.extractEntityInInventoryFollowsMouse(context, x1, y1, x2, y2, size, 0.0625f, (float) mouseX, (float) mouseY, entityToDraw);
         } catch (Throwable t) {
             t.printStackTrace();
         }
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean bl) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean bl) {
         double mouseX = click.x();
         double mouseY = click.y();
 
@@ -494,7 +494,7 @@ public class EspNameTagCustomizerScreen extends Screen {
         float closeBtnX = leftX + leftW - 16f * scale;
         float closeBtnY = startY + 8f * scale;
         if (MathUtil.isHovered((float) mouseX, (float) mouseY, closeBtnX - 3f * scale, closeBtnY - 3f * scale, 12f * scale, 12f * scale)) {
-            close();
+            onClose();
             GuiSounds.button();
             return true;
         }
@@ -592,7 +592,7 @@ public class EspNameTagCustomizerScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         if (draggingSlider != null) {
             draggingSlider = null;
             GuiSounds.sliderRelease();
@@ -602,7 +602,7 @@ public class EspNameTagCustomizerScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         double mouseX = click.x();
 
         if (draggingSlider != null) {
@@ -611,9 +611,9 @@ public class EspNameTagCustomizerScreen extends Screen {
         }
         if (draggingPlayer && dummyPlayer != null) {
             playerYaw += (float) deltaX * 1.5f;
-            dummyPlayer.setYaw(playerYaw);
-            dummyPlayer.setBodyYaw(playerYaw);
-            dummyPlayer.setHeadYaw(playerYaw);
+            dummyPlayer.setYRot(playerYaw);
+            dummyPlayer.setYBodyRot(playerYaw);
+            dummyPlayer.setYHeadRot(playerYaw);
             return true;
         }
 
@@ -621,28 +621,28 @@ public class EspNameTagCustomizerScreen extends Screen {
     }
 
     private void updateSlider(double mouseX, float barX, float barW, SliderSetting slider) {
-        float pct = MathHelper.clamp((float) (mouseX - barX) / barW, 0f, 1f);
+        float pct = Mth.clamp((float) (mouseX - barX) / barW, 0f, 1f);
         float range = slider.max - slider.min;
         float val = slider.min + pct * range;
         float step = slider.increment;
         if (step > 0) {
             val = Math.round(val / step) * step;
         }
-        slider.set(MathHelper.clamp(val, slider.min, slider.max));
+        slider.set(Mth.clamp(val, slider.min, slider.max));
         GuiSounds.sliderTick(pct);
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
-        if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
-            close();
+    public boolean keyPressed(KeyEvent input) {
+        if (input.key() == InputCodes.KEY_ESCAPE) {
+            onClose();
             return true;
         }
         return super.keyPressed(input);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 

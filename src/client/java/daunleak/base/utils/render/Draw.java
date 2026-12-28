@@ -1,9 +1,9 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.util.Identifier;
 import daunleak.base.Client;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.colors.ColorUtil;
+import net.minecraft.resources.Identifier;
 
 public final class Draw {
 

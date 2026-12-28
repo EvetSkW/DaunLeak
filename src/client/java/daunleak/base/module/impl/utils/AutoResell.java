@@ -1,17 +1,17 @@
 package daunleak.base.module.impl.utils;
 
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.GenericContainerScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "Auto Resell",
@@ -51,7 +51,7 @@ public class AutoResell extends Module {
 
     @EventHandler
     public void onTick(EventTick event) {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
             return;
         }
 
@@ -82,8 +82,8 @@ public class AutoResell extends Module {
             state = State.IDLE;
             return;
         }
-        if (mc.currentScreen != null) {
-            mc.player.closeHandledScreen();
+        if (mc.gui.screen() != null) {
+            mc.player.closeContainer();
         }
         sendCommand("ah");
         state = State.OPEN_AH;
@@ -92,7 +92,7 @@ public class AutoResell extends Module {
     }
 
     private void tickOpenAh() {
-        if (mc.currentScreen instanceof GenericContainerScreen) {
+        if (mc.gui.screen() instanceof ContainerScreen) {
             noScreenTicks = 0;
             state = State.CLICK_STORAGE;
             waitTicks = 2;
@@ -109,13 +109,13 @@ public class AutoResell extends Module {
     }
 
     private void tickClickStorage() {
-        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
             state = State.OPEN_AH;
             waitTicks = TICK_DELAY;
             return;
         }
 
-        GenericContainerScreenHandler handler = screen.getScreenHandler();
+        ChestMenu handler = screen.getMenu();
         if (findRelistSlot(handler) >= 0) {
             state = State.CLICK_RELIST;
             waitTicks = 2;
@@ -128,33 +128,33 @@ public class AutoResell extends Module {
             return;
         }
 
-        mc.interactionManager.clickSlot(handler.syncId, storage, 0, SlotActionType.PICKUP, mc.player);
+        mc.gameMode.handleContainerInput(handler.containerId, storage, 0, ContainerInput.PICKUP, mc.player);
         state = State.CLICK_RELIST;
         waitTicks = 8;
     }
 
     private void tickClickRelist() {
-        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
             state = State.OPEN_AH;
             waitTicks = TICK_DELAY;
             return;
         }
 
-        GenericContainerScreenHandler handler = screen.getScreenHandler();
+        ChestMenu handler = screen.getMenu();
         int relist = findRelistSlot(handler);
         if (relist < 0) {
             waitTicks = TICK_DELAY;
             return;
         }
 
-        mc.interactionManager.clickSlot(handler.syncId, relist, 0, SlotActionType.PICKUP, mc.player);
+        mc.gameMode.handleContainerInput(handler.containerId, relist, 0, ContainerInput.PICKUP, mc.player);
         state = State.CLOSE;
         waitTicks = 6;
     }
 
     private void finishCycle() {
-        if (mc.currentScreen != null) {
-            mc.player.closeHandledScreen();
+        if (mc.gui.screen() != null) {
+            mc.player.closeContainer();
         }
         state = State.IDLE;
         cooldownTicks = PERIOD_TICKS;
@@ -162,23 +162,23 @@ public class AutoResell extends Module {
         noScreenTicks = 0;
     }
 
-    private int findStorageSlot(GenericContainerScreenHandler handler) {
-        int containerSlots = handler.getRows() * 9;
+    private int findStorageSlot(ChestMenu handler) {
+        int containerSlots = handler.getRowCount() * 9;
         for (int i = 0; i < containerSlots; i++) {
             Slot slot = handler.getSlot(i);
-            if (slot.hasStack() && slot.getStack().getItem() == Items.ENDER_CHEST) {
+            if (slot.hasItem() && slot.getItem().getItem() == Items.ENDER_CHEST) {
                 return i;
             }
         }
         return findTextSlot(handler, "хранилище");
     }
 
-    private int findRelistSlot(GenericContainerScreenHandler handler) {
-        int containerSlots = handler.getRows() * 9;
+    private int findRelistSlot(ChestMenu handler) {
+        int containerSlots = handler.getRowCount() * 9;
         for (int i = 0; i < containerSlots; i++) {
             Slot slot = handler.getSlot(i);
-            if (!slot.hasStack()) continue;
-            ItemStack stack = slot.getStack();
+            if (!slot.hasItem()) continue;
+            ItemStack stack = slot.getItem();
             String text = stackText(stack);
             if (stack.getItem() == Items.CLOCK && text.contains("перевыстав")) {
                 return i;
@@ -187,11 +187,11 @@ public class AutoResell extends Module {
         return findTextSlot(handler, "перевыставить предметы");
     }
 
-    private int findTextSlot(GenericContainerScreenHandler handler, String needle) {
-        int containerSlots = handler.getRows() * 9;
+    private int findTextSlot(ChestMenu handler, String needle) {
+        int containerSlots = handler.getRowCount() * 9;
         for (int i = 0; i < containerSlots; i++) {
             Slot slot = handler.getSlot(i);
-            if (slot.hasStack() && stackText(slot.getStack()).contains(needle)) {
+            if (slot.hasItem() && stackText(slot.getItem()).contains(needle)) {
                 return i;
             }
         }
@@ -199,10 +199,10 @@ public class AutoResell extends Module {
     }
 
     private String stackText(ItemStack stack) {
-        StringBuilder text = new StringBuilder(clean(stack.getName().getString()));
-        var lore = stack.getComponents().get(net.minecraft.component.DataComponentTypes.LORE);
+        StringBuilder text = new StringBuilder(clean(stack.getHoverName().getString()));
+        var lore = stack.getComponents().get(net.minecraft.core.component.DataComponents.LORE);
         if (lore != null) {
-            for (Text line : lore.lines()) {
+            for (Component line : lore.lines()) {
                 text.append(' ').append(clean(line.getString()));
             }
         }
@@ -214,6 +214,6 @@ public class AutoResell extends Module {
     }
 
     private void sendCommand(String command) {
-        mc.player.networkHandler.sendChatCommand(command.startsWith("/") ? command.substring(1) : command);
+        mc.player.connection.sendCommand(command.startsWith("/") ? command.substring(1) : command);
     }
 }

@@ -1,5 +1,6 @@
 package daunleak.base.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.Client;
 import daunleak.base.display.ClickGui;
 import daunleak.base.lang.Lang;
@@ -23,26 +24,25 @@ import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.ScreenBlur;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.*;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
 public class MenuScreen extends Screen {
 
     public static float S = 1.0F;
 
-    private static final Identifier STRELOCHKA_TEX = Identifier.of("client", "textures/strelochka.png");
+    private static final Identifier STRELOCHKA_TEX = Identifier.fromNamespaceAndPath("client", "textures/strelochka.png");
 
     private final GuiBackgroundRenderer backgroundRenderer = new GuiBackgroundRenderer();
     private final daunleak.base.utils.animation.Animation globalAnim = new daunleak.base.utils.animation.Animation();
@@ -113,7 +113,7 @@ public class MenuScreen extends Screen {
     }
 
     public MenuScreen() {
-        super(Text.literal("ClickGUI"));
+        super(Component.literal("ClickGUI"));
     }
 
     @Override
@@ -142,21 +142,21 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         closeCheck();
         globalAnim.update();
         updateMovementKeys();
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float scaledMouseX = (float) (mouseX / scaleFix);
         float scaledMouseY = (float) (mouseY / scaleFix);
@@ -176,7 +176,7 @@ public class MenuScreen extends Screen {
 
         ScreenBlur.capture(2);
 
-        if (context != null) context.getMatrices().pushMatrix();
+        if (context != null) context.pose().pushMatrix();
         Render2D.beginOverlay();
         try {
             renderFigmaColumns(context, screenWidth, screenHeight, scaledMouseX, scaledMouseY, delta, globalAlpha);
@@ -186,18 +186,18 @@ public class MenuScreen extends Screen {
             Scissor.reset();
             Client.get().render2D().flushAll();
             Render2D.endOverlay();
-            if (context != null) context.getMatrices().popMatrix();
+            if (context != null) context.pose().popMatrix();
         }
     }
 
-    private void renderFigmaColumns(DrawContext context, int screenWidth, int screenHeight,
+    private void renderFigmaColumns(GuiGraphicsExtractor context, int screenWidth, int screenHeight,
                                     float mouseX, float mouseY, float delta, float globalAlpha) {
 
         long now = System.currentTimeMillis();
         if (lastFrameTime == 0) lastFrameTime = now;
         float dt = (now - lastFrameTime) / 1000.0f;
         lastFrameTime = now;
-        dt = MathHelper.clamp(dt, 0.001f, 0.05f);
+        dt = Mth.clamp(dt, 0.001f, 0.05f);
 
         // Window offset interpolation
         float winFactor = 1.0f - (float) Math.exp(-18.0f * dt);
@@ -699,7 +699,7 @@ public class MenuScreen extends Screen {
         float trackH = 1.4f * scale;
 
         float percent = (slider.getValue() - slider.min) / (slider.max - slider.min);
-        percent = MathHelper.clamp(percent, 0.0f, 1.0f);
+        percent = Mth.clamp(percent, 0.0f, 1.0f);
 
         // Knob dimensions: compact, delicate ring matching reference image
         float knobD = 2.6f * scale;
@@ -1128,13 +1128,13 @@ public class MenuScreen extends Screen {
     // --- Mouse & Keyboard Input Handling ---
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        Minecraft mc = Minecraft.getInstance();
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         // Handle Active Keybinding
         if (activeBind != null) {
@@ -1393,12 +1393,12 @@ public class MenuScreen extends Screen {
                     draggingSlider = slider;
                     sliderTrackX = x + knobR;
                     sliderTrackW = usableW;
-                    float percent = MathHelper.clamp((mouseX - sliderTrackX) / sliderTrackW, 0.0f, 1.0f);
+                    float percent = Mth.clamp((mouseX - sliderTrackX) / sliderTrackW, 0.0f, 1.0f);
                     float val = slider.min + (slider.max - slider.min) * percent;
                     if (slider.increment > 0) {
                         val = Math.round(val / slider.increment) * slider.increment;
                     }
-                    slider.set(MathHelper.clamp(val, slider.min, slider.max));
+                    slider.set(Mth.clamp(val, slider.min, slider.max));
                     GuiSounds.sliderGrab();
                     return true;
                 }
@@ -1447,7 +1447,7 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         if (draggingSlider != null) {
             GuiSounds.sliderRelease();
         }
@@ -1458,17 +1458,17 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
 
         if (draggingSlider != null && sliderTrackW > 0) {
-            float percent = MathHelper.clamp((mouseX - sliderTrackX) / sliderTrackW, 0.0f, 1.0f);
+            float percent = Mth.clamp((mouseX - sliderTrackX) / sliderTrackW, 0.0f, 1.0f);
             float newValue = draggingSlider.min + (draggingSlider.max - draggingSlider.min) * percent;
             if (draggingSlider.increment > 0) {
                 newValue = Math.round(newValue / draggingSlider.increment) * draggingSlider.increment;
             }
-            draggingSlider.set(MathHelper.clamp(newValue, draggingSlider.min, draggingSlider.max));
+            draggingSlider.set(Mth.clamp(newValue, draggingSlider.min, draggingSlider.max));
             GuiSounds.sliderTick(percent);
             return true;
         }
@@ -1487,9 +1487,9 @@ public class MenuScreen extends Screen {
         float mouseX = (float) (mouseXRaw / scaleFix);
         float mouseY = (float) (mouseYRaw / scaleFix);
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        Minecraft mc = Minecraft.getInstance();
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
         float colW = 96.0f * S;
         float colGap = 9.0f * S;
@@ -1501,7 +1501,7 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < 5; i++) {
             float cx = startX + i * (colW + colGap);
             if (mouseX >= cx && mouseX <= cx + colW && mouseY >= colY && mouseY <= colY + colH) {
-                scrollTargets[i] = MathHelper.clamp(scrollTargets[i] - (float) verticalAmount * 24.0f * S, 0.0f, maxScrolls[i]);
+                scrollTargets[i] = Mth.clamp(scrollTargets[i] - (float) verticalAmount * 24.0f * S, 0.0f, maxScrolls[i]);
                 GuiSounds.scroll();
                 return true;
             }
@@ -1518,7 +1518,7 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         int key = input.key();
 
         // Handle Active Module Bind
@@ -1605,7 +1605,7 @@ public class MenuScreen extends Screen {
         }
 
         // Esc close
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputCodes.KEY_ESCAPE) {
             shouldCloseOnEsc();
             return true;
         }
@@ -1614,18 +1614,18 @@ public class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
+    public boolean charTyped(CharacterEvent input) {
         if (activeStringSetting != null) {
-            if (input.isValidChar()) {
-                stringEditBuffer += input.asString();
+            if (input.isAllowedChatCharacter()) {
+                stringEditBuffer += input.codepointAsString();
                 GuiSounds.type();
             }
             return true;
         }
 
         if (searchActive) {
-            if (input.isValidChar() && searchQuery.length() < SEARCH_LIMIT) {
-                searchQuery += input.asString();
+            if (input.isAllowedChatCharacter() && searchQuery.length() < SEARCH_LIMIT) {
+                searchQuery += input.codepointAsString();
                 resetScrolls();
                 GuiSounds.type();
             }
@@ -1636,29 +1636,29 @@ public class MenuScreen extends Screen {
     }
 
     private void updateMovementKeys() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.getWindow() == null || mc.options == null) return;
 
-        KeyBinding[] movementKeys = {
-                mc.options.forwardKey,
-                mc.options.backKey,
-                mc.options.leftKey,
-                mc.options.rightKey,
-                mc.options.jumpKey,
-                mc.options.sprintKey,
-                mc.options.sneakKey
+        KeyMapping[] movementKeys = {
+                mc.options.keyUp,
+                mc.options.keyDown,
+                mc.options.keyLeft,
+                mc.options.keyRight,
+                mc.options.keyJump,
+                mc.options.keySprint,
+                mc.options.keyShift
         };
 
         boolean canMove = !isTyping();
-        for (KeyBinding keyBinding : movementKeys) {
+        for (KeyMapping keyBinding : movementKeys) {
             if (keyBinding == null) continue;
-            boolean isPhysicalPressed = canMove && InputUtil.isKeyPressed(mc.getWindow(), keyBinding.getDefaultKey().getCode());
-            keyBinding.setPressed(isPhysicalPressed);
+            boolean isPhysicalPressed = canMove && InputConstants.isKeyDown(keyBinding.getDefaultKey().getValue());
+            keyBinding.setDown(isPhysicalPressed);
         }
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -1677,14 +1677,14 @@ public class MenuScreen extends Screen {
 
     private void closeCheck() {
         if (exit && globalAnim.isFinished()) {
-            close();
+            onClose();
             exit = false;
         }
     }
 
     @Override
-    public void close() {
-        super.close();
+    public void onClose() {
+        super.onClose();
         activeBind = null;
         activeModuleBind = null;
         activeStringSetting = null;
@@ -1693,20 +1693,20 @@ public class MenuScreen extends Screen {
         draggingSlider = null;
         draggingWindow = false;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && mc.options != null) {
-            KeyBinding[] movementKeys = {
-                    mc.options.forwardKey,
-                    mc.options.backKey,
-                    mc.options.leftKey,
-                    mc.options.rightKey,
-                    mc.options.jumpKey,
-                    mc.options.sprintKey,
-                    mc.options.sneakKey
+            KeyMapping[] movementKeys = {
+                    mc.options.keyUp,
+                    mc.options.keyDown,
+                    mc.options.keyLeft,
+                    mc.options.keyRight,
+                    mc.options.keyJump,
+                    mc.options.keySprint,
+                    mc.options.keyShift
             };
-            for (KeyBinding keyBinding : movementKeys) {
+            for (KeyMapping keyBinding : movementKeys) {
                 if (keyBinding != null) {
-                    keyBinding.setPressed(false);
+                    keyBinding.setDown(false);
                 }
             }
         }

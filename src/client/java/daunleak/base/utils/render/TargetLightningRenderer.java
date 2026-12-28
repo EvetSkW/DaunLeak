@@ -1,54 +1,54 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.utils.animation.Animation;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import net.minecraft.client.Minecraft;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public final class TargetLightningRenderer {
 
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
     private static final int MAX_STRANDS = 16;
     private static final int SEGMENTS_PER_STRAND = 20;
     private static final int WHITE = 0xFFFFFFFF;
 
-    public static final RenderPipeline LIGHTNING_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/aura_target_lightning"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    public static final RenderPipeline LIGHTNING_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/aura_target_lightning"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    public static final RenderLayer LIGHTNING_LAYER = RenderLayer.of(
+    public static final RenderType LIGHTNING_LAYER = RenderType.create(
             "aura_target_lightning",
             RenderSetup.builder(LIGHTNING_PIPELINE)
-                    .translucent()
-                    .expectedBufferSize(1 << 16)
-                    .build()
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 
     private final Animation appear = new Animation();
@@ -59,7 +59,7 @@ public final class TargetLightningRenderer {
     private boolean strandsInitialized = false;
 
     private LivingEntity lastTarget;
-    private Vec3d lastTargetPos;
+    private Vec3 lastTargetPos;
     private float lastTargetWidth = 0.6F;
     private float lastTargetHeight = 1.8F;
     private boolean animationTarget;
@@ -82,11 +82,11 @@ public final class TargetLightningRenderer {
     }
 
     public void render(EventRender3D event, LivingEntity activeTarget, float alphaProgress, float tickDelta,
-                       VertexConsumerProvider.Immediate immediate,
+                       MultiBufferSource.BufferSource immediate,
                        float lengthFactor, float thickness, float radius, float speed,
                        boolean enableGlow, boolean colorOnHit, int hitColor,
                        String colorMode, int customColor) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             reset();
             return;
         }
@@ -100,9 +100,9 @@ public final class TargetLightningRenderer {
         boolean present = valid(activeTarget);
         if (present) {
             this.lastTarget = activeTarget;
-            this.lastTargetPos = activeTarget.getLerpedPos(tickDelta);
-            this.lastTargetWidth = activeTarget.getWidth();
-            this.lastTargetHeight = activeTarget.getHeight();
+            this.lastTargetPos = activeTarget.getPosition(tickDelta);
+            this.lastTargetWidth = activeTarget.getBbWidth();
+            this.lastTargetHeight = activeTarget.getBbHeight();
         }
 
         if (dead(this.lastTarget)) {
@@ -123,13 +123,13 @@ public final class TargetLightningRenderer {
         }
 
         LivingEntity renderTarget = present ? activeTarget : this.lastTarget;
-        Vec3d basePos;
+        Vec3 basePos;
         float width;
         float height;
         if (renderTarget != null && renderTarget.isAlive()) {
-            basePos = renderTarget.getLerpedPos(tickDelta);
-            width = renderTarget.getWidth();
-            height = renderTarget.getHeight();
+            basePos = renderTarget.getPosition(tickDelta);
+            width = renderTarget.getBbWidth();
+            height = renderTarget.getBbHeight();
             this.lastTargetPos = basePos;
             this.lastTargetWidth = width;
             this.lastTargetHeight = height;
@@ -153,7 +153,7 @@ public final class TargetLightningRenderer {
 
         this.lineList.clear();
 
-        int activeStrands = MathHelper.clamp((int) (6 * Math.max(0.4F, lengthFactor)), 3, MAX_STRANDS);
+        int activeStrands = Mth.clamp((int) (6 * Math.max(0.4F, lengthFactor)), 3, MAX_STRANDS);
         long electricStep = (long) (nowMillis / 40L);
 
         for (int i = 0; i < activeStrands; i++) {
@@ -169,7 +169,7 @@ public final class TargetLightningRenderer {
             }
 
             float life = (float) (nowMillis - strand.spawnTime) / (float) strand.lifetimeMs;
-            life = MathHelper.clamp(life, 0.0F, 1.0F);
+            life = Mth.clamp(life, 0.0F, 1.0F);
 
             float lifeFade;
             if (life < 0.15F) {
@@ -179,7 +179,7 @@ public final class TargetLightningRenderer {
             } else {
                 lifeFade = 1.0F;
             }
-            lifeFade = MathHelper.clamp(lifeFade, 0.0F, 1.0F);
+            lifeFade = Mth.clamp(lifeFade, 0.0F, 1.0F);
 
             float flicker = 0.90F + 0.10F * (float) Math.sin((nowMillis * 0.024D) + i * 4.3D);
             float strandAlpha = totalAlpha * lifeFade * flicker;
@@ -190,7 +190,7 @@ public final class TargetLightningRenderer {
             double elapsedSec = (nowMillis - strand.spawnTime) / 1000.0D;
             double curOrbit = strand.baseAngle + elapsedSec * strand.rotSpeed * spd;
 
-            Vec3d[] points = new Vec3d[SEGMENTS_PER_STRAND + 1];
+            Vec3[] points = new Vec3[SEGMENTS_PER_STRAND + 1];
             int[] segColors = new int[SEGMENTS_PER_STRAND + 1];
 
             for (int seg = 0; seg <= SEGMENTS_PER_STRAND; seg++) {
@@ -213,7 +213,7 @@ public final class TargetLightningRenderer {
                 double crackleY = Math.cos(randSeed * 22578.1459D) * 0.03D;
                 double crackleZ = Math.sin(randSeed * 63145.8912D) * 0.05D;
 
-                int jitterIdx = MathHelper.clamp((int) (t * (strand.jitter.length - 1)), 0, strand.jitter.length - 1);
+                int jitterIdx = Mth.clamp((int) (t * (strand.jitter.length - 1)), 0, strand.jitter.length - 1);
                 double jx = (strand.jitter[jitterIdx].x * 0.6D + waveX + crackleX) * envTaper;
                 double jy = (strand.jitter[jitterIdx].y * 0.6D + waveY + crackleY) * envTaper;
                 double jz = (strand.jitter[jitterIdx].z * 0.6D + waveZ + crackleZ) * envTaper;
@@ -234,8 +234,8 @@ public final class TargetLightningRenderer {
             float coreHalfThick = 0.006F * thickness;
 
             for (int seg = 0; seg < SEGMENTS_PER_STRAND; seg++) {
-                Vec3d p1 = points[seg];
-                Vec3d p2 = points[seg + 1];
+                Vec3 p1 = points[seg];
+                Vec3 p2 = points[seg + 1];
 
                 double segT = (seg + 0.5D) / SEGMENTS_PER_STRAND;
                 double segEnv = Math.pow(Math.max(0.0D, Math.sin(Math.PI * segT)), 0.5D);
@@ -264,8 +264,8 @@ public final class TargetLightningRenderer {
             }
         }
 
-        Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
-        Matrix4f matrix = event.getMatrixStack().peek().getPositionMatrix();
+        Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
+        Matrix4f matrix = event.getMatrixStack().last().pose();
 
         // Render pure lightning lines
         if (!this.lineList.isEmpty()) {
@@ -276,7 +276,7 @@ public final class TargetLightningRenderer {
                         (float) line.end.x, (float) line.end.y, (float) line.end.z,
                         line.halfThickness, line.color1, line.color2);
             }
-            immediate.draw(LIGHTNING_LAYER);
+            immediate.endBatch(LIGHTNING_LAYER);
         }
     }
 
@@ -291,7 +291,7 @@ public final class TargetLightningRenderer {
 
         strand.yStartNorm = 0.06D + random.nextDouble() * 0.76D;
         double heightDelta = (0.22D + random.nextDouble() * 0.46D) * (random.nextBoolean() ? 1.0D : -1.0D);
-        strand.yEndNorm = MathHelper.clamp(strand.yStartNorm + heightDelta, 0.05D, 0.95D);
+        strand.yEndNorm = Mth.clamp(strand.yStartNorm + heightDelta, 0.05D, 0.95D);
 
         strand.radiusMult = 0.94D + random.nextDouble() * 0.26D;
         strand.rotSpeed = (0.35D + random.nextDouble() * 0.50D) * (random.nextBoolean() ? 1.0D : -1.0D);
@@ -301,7 +301,7 @@ public final class TargetLightningRenderer {
             double jx = (random.nextDouble() - 0.5D) * 2.0D * jitterAmp;
             double jy = (random.nextDouble() - 0.5D) * 2.0D * jitterAmp;
             double jz = (random.nextDouble() - 0.5D) * 2.0D * jitterAmp;
-            strand.jitter[i] = new Vec3d(jx, jy, jz);
+            strand.jitter[i] = new Vec3(jx, jy, jz);
         }
     }
 
@@ -348,10 +348,10 @@ public final class TargetLightningRenderer {
     }
 
     private static boolean dead(LivingEntity entity) {
-        return entity != null && (entity.isDead() || entity.deathTime > 0 || entity.getHealth() <= 0.0F);
+        return entity != null && (entity.isDeadOrDying() || entity.deathTime > 0 || entity.getHealth() <= 0.0F);
     }
 
-    private void drawBillboardQuad(VertexConsumer consumer, Matrix4f matrix, Vec3d cameraPos,
+    private void drawBillboardQuad(VertexConsumer consumer, Matrix4f matrix, Vec3 cameraPos,
                                    float x1, float y1, float z1,
                                    float x2, float y2, float z2,
                                    float halfThickness, int color1, int color2) {
@@ -391,18 +391,18 @@ public final class TargetLightningRenderer {
             nz *= inv;
         }
 
-        consumer.vertex(matrix, ax - nx, ay - ny, az - nz).color(color1);
-        consumer.vertex(matrix, ax + nx, ay + ny, az + nz).color(color1);
-        consumer.vertex(matrix, bx + nx, by + ny, bz + nz).color(color2);
-        consumer.vertex(matrix, bx - nx, by - ny, bz - nz).color(color2);
+        consumer.addVertex(matrix, ax - nx, ay - ny, az - nz).setColor(color1);
+        consumer.addVertex(matrix, ax + nx, ay + ny, az + nz).setColor(color1);
+        consumer.addVertex(matrix, bx + nx, by + ny, bz + nz).setColor(color2);
+        consumer.addVertex(matrix, bx - nx, by - ny, bz - nz).setColor(color2);
     }
 
     private static int replaceAlpha(int color, int alpha) {
-        return (MathHelper.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
+        return (Mth.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
     }
 
     private static int blendColor(int first, int second, float factor) {
-        float f = MathHelper.clamp(factor, 0.0F, 1.0F);
+        float f = Mth.clamp(factor, 0.0F, 1.0F);
         int r1 = (first >> 16) & 0xFF, g1 = (first >> 8) & 0xFF, b1 = first & 0xFF;
         int r2 = (second >> 16) & 0xFF, g2 = (second >> 8) & 0xFF, b2 = second & 0xFF;
 
@@ -423,17 +423,17 @@ public final class TargetLightningRenderer {
         double yEndNorm;
         double radiusMult;
         double rotSpeed;
-        final Vec3d[] jitter = new Vec3d[16];
+        final Vec3[] jitter = new Vec3[16];
     }
 
     private static final class LineSegment {
-        final Vec3d start;
-        final Vec3d end;
+        final Vec3 start;
+        final Vec3 end;
         final int color1;
         final int color2;
         final float halfThickness;
 
-        LineSegment(Vec3d start, Vec3d end, int color1, int color2, float halfThickness) {
+        LineSegment(Vec3 start, Vec3 end, int color1, int color2, float halfThickness) {
             this.start = start;
             this.end = end;
             this.color1 = color1;

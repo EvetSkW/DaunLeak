@@ -1,7 +1,5 @@
 package daunleak.base.module.impl.render;
 
-import net.minecraft.client.render.Camera;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -15,6 +13,8 @@ import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.render.shader.WetWorldPipeline;
 
 import java.awt.Color;
+import net.minecraft.client.Camera;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Wet World",
@@ -42,31 +42,31 @@ public class WetWorld extends Module {
     @EventHandler
     public void onRender3D(EventRender3D event) {
         if (!isEnabled()) return;
-        if (mc.world == null || mc.player == null || mc.gameRenderer == null || mc.options == null) return;
+        if (mc.level == null || mc.player == null || mc.gameRenderer == null || mc.options == null) return;
 
         float tickDelta = event.getTickDelta();
 
         // World#getRainGradient существует в 1.21.11 (проверено по yarn).
-        float rainGradient = mc.world.getRainGradient(tickDelta);
+        float rainGradient = mc.level.getRainLevel(tickDelta);
 
         if (rainOnly.getValue() && rainGradient <= 0.01f) {
             return;
         }
 
-        Camera camera = mc.gameRenderer.getCamera();
+        Camera camera = mc.gameRenderer.mainCamera();
         if (camera == null) return;
 
-        Vec3d camPos = camera.getCameraPos();
+        Vec3 camPos = camera.position();
 
         // GameRenderer#getFov приватный в 1.21.11 — берём FOV из настроек,
         // как это делают ScanWorld и Projection в этом же проекте.
-        float fov = mc.options.getFov().getValue().floatValue();
+        float fov = mc.options.fov().get().floatValue();
 
-        Matrix4f proj = mc.gameRenderer.getBasicProjectionMatrix(fov);
+        Matrix4f proj = daunleak.base.utils.render.RenderProjections.withFov(mc, fov);
         if (proj == null) return;
 
         Matrix4f invProj = new Matrix4f(proj).invert();
-        Matrix4f viewRot = new Matrix4f().rotation(camera.getRotation());
+        Matrix4f viewRot = new Matrix4f().rotation(camera.rotation());
 
         float effectiveStrength = reflectionStrength.getValue();
         if (rainOnly.getValue()) {
@@ -104,7 +104,7 @@ public class WetWorld extends Module {
             fogColor = new Color(r, g, b, Math.clamp(a, 0, 255));
             fogActive = 1.0f;
         } else {
-            int viewDist = mc.options.getClampedViewDistance();
+            int viewDist = mc.options.getEffectiveRenderDistance();
             fogEnd = viewDist * 16.0f;
             fogStart = fogEnd * 0.75f;
         }

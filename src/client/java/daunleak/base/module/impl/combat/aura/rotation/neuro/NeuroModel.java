@@ -6,8 +6,7 @@ import com.google.gson.JsonParser;
 import lombok.Getter;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-
+import net.minecraft.client.Minecraft;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -81,8 +80,8 @@ public final class NeuroModel {
     }
 
     public static Path getNeuroDir() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        Path runDir = mc != null && mc.runDirectory != null ? mc.runDirectory.toPath() : Path.of(".");
+        Minecraft mc = Minecraft.getInstance();
+        Path runDir = mc != null && mc.gameDirectory != null ? mc.gameDirectory.toPath() : Path.of(".");
         return runDir.resolve("Exclusive").resolve("neuro");
     }
 

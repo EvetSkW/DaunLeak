@@ -1,55 +1,55 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.platform.DestFactor;
-import com.mojang.blaze3d.platform.SourceFactor;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.BlendFactor;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class MaskDiffPipeline {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/mask_diff");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/mask_diff");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/mask_diff");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/mask_diff");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/mask_diff");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/mask_diff");
 
     private static final BlendFunction REPLACE_BLEND = new BlendFunction(
-            SourceFactor.ONE, DestFactor.ZERO,
-            SourceFactor.ONE, DestFactor.ZERO
+            BlendFactor.ONE, BlendFactor.ZERO,
+            BlendFactor.ONE, BlendFactor.ZERO
     );
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("MaskData", UniformType.UNIFORM_BUFFER)
                     .withSampler("BeforeSampler")
                     .withSampler("AfterSampler")
                     .withSampler("DepthBeforeSampler")
                     .withSampler("DepthAfterSampler")
                     .withBlend(REPLACE_BLEND)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -100,32 +100,32 @@ public class MaskDiffPipeline {
         ensureInitialized();
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
-        GpuSampler nearestSampler = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 
         prepareUniformData(width, height);
         encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "minecraft:mask_diff_pass",
                 targetView,
-                OptionalInt.of(0x00000000))) {
+                Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
 
-            renderPass.setPipeline(PIPELINE);
-            renderPass.setVertexBuffer(0, dummyVertexBuffer);
-            renderPass.bindTexture("BeforeSampler", beforeView, sampler);
-            renderPass.bindTexture("AfterSampler", afterView, sampler);
-            renderPass.bindTexture("DepthBeforeSampler", depthBeforeView, nearestSampler);
-            renderPass.bindTexture("DepthAfterSampler", depthAfterView, nearestSampler);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            renderPass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            renderPass.setUniform("BeforeSampler", beforeView, sampler);
+            renderPass.setUniform("AfterSampler", afterView, sampler);
+            renderPass.setUniform("DepthBeforeSampler", depthBeforeView, nearestSampler);
+            renderPass.setUniform("DepthAfterSampler", depthAfterView, nearestSampler);
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("MaskData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            renderPass.draw(0, 6, 0, 1);
         }
     }
 

@@ -3,8 +3,8 @@ package daunleak.base.manager.rotation;
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import org.joml.Vector2f;
 
 public class Rotation implements IMinecraft {
@@ -14,8 +14,8 @@ public class Rotation implements IMinecraft {
     public float yaw, pitch;
 
     public Rotation(Entity entity) {
-        yaw = entity.getYaw();
-        pitch = entity.getPitch();
+        yaw = entity.getYRot();
+        pitch = entity.getXRot();
     }
     public Rotation(float yawN, float pitchN) {
         yaw = yawN;
@@ -23,14 +23,14 @@ public class Rotation implements IMinecraft {
     }
 
     public float getDelta(Rotation target) {
-        float yawDelta = MathHelper.wrapDegrees(target.yaw - this.yaw);
+        float yawDelta = Mth.wrapDegrees(target.yaw - this.yaw);
         float pitchDelta = target.pitch - this.pitch;
         return (float) Math.hypot(Math.abs(yawDelta), Math.abs(pitchDelta));
     }
 
     public double getDeltaDouble(Rotation target) {
-        double yawDelta = MathHelper.wrapDegrees(target.yaw - yaw);
-        double pitchDelta = MathHelper.wrapDegrees(target.pitch - pitch);
+        double yawDelta = Mth.wrapDegrees(target.yaw - yaw);
+        double pitchDelta = Mth.wrapDegrees(target.pitch - pitch);
         return Math.hypot(yawDelta, pitchDelta);
     }
 
@@ -39,11 +39,11 @@ public class Rotation implements IMinecraft {
     }
 
     public static float cameraYaw() {
-        return MathHelper.wrapDegrees(mc.gameRenderer.getCamera().getYaw() + (mc.options.getPerspective().isFrontView() ? 180 : 0));
+        return Mth.wrapDegrees(mc.gameRenderer.mainCamera().yRot() + (mc.options.getCameraType().isMirrored() ? 180 : 0));
     }
 
     public static float cameraPitch() {
-        return (mc.options.getPerspective().isFrontView() ? -1 : 1) * mc.gameRenderer.getCamera().getPitch();
+        return (mc.options.getCameraType().isMirrored() ? -1 : 1) * mc.gameRenderer.mainCamera().xRot();
     }
 
 }

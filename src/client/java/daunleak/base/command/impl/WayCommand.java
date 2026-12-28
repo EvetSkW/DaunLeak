@@ -1,7 +1,6 @@
 package daunleak.base.command.impl;
 
 import com.google.gson.*;
-import net.minecraft.util.math.Vec3d;
 import daunleak.base.Client;
 import daunleak.base.command.Command;
 import daunleak.base.manager.event_impl.EventDisplay;
@@ -23,13 +22,14 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
+import net.minecraft.world.phys.Vec3;
 
 public class WayCommand extends Command implements IMinecraft {
 
     private static final Path FILE = Path.of("C:/Exclsuive/client1_21_11/waypoints.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private record Waypoint(String name, Vec3d pos) {}
+    private record Waypoint(String name, Vec3 pos) {}
 
     private final Map<String, Waypoint> waypoints = new ConcurrentHashMap<>();
 
@@ -50,10 +50,10 @@ public class WayCommand extends Command implements IMinecraft {
                     return;
                 }
                 String name = args[1];
-                Vec3d pos;
+                Vec3 pos;
                 if (args.length >= 5) {
                     try {
-                        pos = new Vec3d(
+                        pos = new Vec3(
                                 Double.parseDouble(args[2]),
                                 Double.parseDouble(args[3]),
                                 Double.parseDouble(args[4]));
@@ -66,7 +66,7 @@ public class WayCommand extends Command implements IMinecraft {
                         ChatUtils.addChatMessage("§cИгрок не найден в мире!");
                         return;
                     }
-                    pos = mc.player.getEntityPos();
+                    pos = mc.player.position();
                 }
 
                 boolean replaced = waypoints.put(name.toLowerCase(), new Waypoint(name, pos)) != null;
@@ -125,26 +125,26 @@ public class WayCommand extends Command implements IMinecraft {
 
     @EventHandler
     public void onDisplay(EventDisplay e) {
-        if (mc.player == null || mc.world == null || waypoints.isEmpty()) return;
-        if (mc.options.hudHidden) return;
+        if (mc.player == null || mc.level == null || waypoints.isEmpty()) return;
+        if (mc.gui.hud.isHidden()) return;
 
         Font font = Fonts.sf_medium;
         float fontSize = 8;
 
-        Vec3d camPos = mc.gameRenderer.getCamera().getCameraPos();
+        Vec3 camPos = mc.gameRenderer.mainCamera().position();
 
-        float maxRenderDist = Math.max(64, mc.options.getViewDistance().getValue() * 16 - 16);
+        float maxRenderDist = Math.max(64, mc.options.renderDistance().get() * 16 - 16);
 
         for (Waypoint w : waypoints.values()) {
             float dist = (float) camPos.distanceTo(w.pos());
 
-            Vec3d renderPos = w.pos();
+            Vec3 renderPos = w.pos();
             boolean clamped = dist > maxRenderDist;
             if (clamped) {
-                renderPos = camPos.add(w.pos().subtract(camPos).normalize().multiply(maxRenderDist));
+                renderPos = camPos.add(w.pos().subtract(camPos).normalize().scale(maxRenderDist));
             }
 
-            Vec3d screen = Projection.worldSpaceToScreenSpace(renderPos);
+            Vec3 screen = Projection.worldSpaceToScreenSpace(renderPos);
             if (screen.z <= 0 || screen.z >= 1) continue;
 
             String text = w.name().replace('_', ' ') + " " + ColorFormatting.getColor(ThemeColor.getDarkTextColor(1)) + (int) dist + "м";
@@ -194,7 +194,7 @@ public class WayCommand extends Command implements IMinecraft {
             for (JsonElement el : arr) {
                 JsonObject obj = el.getAsJsonObject();
                 String name = obj.get("name").getAsString();
-                Vec3d pos = new Vec3d(
+                Vec3 pos = new Vec3(
                         obj.get("x").getAsDouble(),
                         obj.get("y").getAsDouble(),
                         obj.get("z").getAsDouble());
@@ -205,7 +205,7 @@ public class WayCommand extends Command implements IMinecraft {
         }
     }
 
-    public static void addWaypoint(String name, Vec3d pos) {
+    public static void addWaypoint(String name, Vec3 pos) {
         if (Client.get() == null || Client.get().commandManager() == null) return;
         WayCommand wayCmd = Client.get().commandManager().get(WayCommand.class);
         if (wayCmd != null) {

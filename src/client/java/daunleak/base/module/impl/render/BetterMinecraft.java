@@ -8,9 +8,9 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.PlayerInfo;
 
 @ModuleInfo(
         name = "Better Minecraft",
@@ -31,12 +31,12 @@ public class BetterMinecraft extends Module {
     public final BooleanSetting customChatBackground = new BooleanSetting(this, "Задний фон в чате", true);
     public final BooleanSetting chatAnimation = new BooleanSetting(this, "Анимация чата", true);
 
-    public boolean renderTabBackground(DrawContext context, int x1, int y1, int x2, int y2, PlayerListEntry entry) {
+    public boolean renderTabBackground(GuiGraphicsExtractor context, int x1, int y1, int x2, int y2, PlayerInfo entry) {
         if (!this.isEnabled() || !this.customTab.getValue()) {
             return false;
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || entry == null || entry.getProfile() == null) {
             return false;
         }

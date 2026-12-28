@@ -20,15 +20,14 @@ import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class ItemHud implements IMinecraft {
 
@@ -50,7 +49,7 @@ public class ItemHud implements IMinecraft {
         float blurValue = interFace.itemHudBlurValue;
         float alphaValue = interFace.itemHudAlphaValue;
 
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
 
         List<DisplayItem> items = new ArrayList<>();
 
@@ -146,7 +145,7 @@ public class ItemHud implements IMinecraft {
             if (ItemRender.needsContextRender(item.stack)) {
                 ItemRender.drawItemCenteredNoOverlay(eventDisplay.getDrawContext(), item.stack, iconCenterX, iconCenterY, ICON_SIZE, cardAlpha);
             } else {
-                net.minecraft.client.texture.Sprite sprite = ItemRender.getSpriteForStack(item.stack);
+                net.minecraft.client.renderer.texture.TextureAtlasSprite sprite = ItemRender.getSpriteForStack(item.stack);
                 if (sprite != null) {
                     ItemRender.drawItemCentered(item.stack, iconCenterX, iconCenterY, ICON_SIZE / 16F, cardAlpha);
                 } else {

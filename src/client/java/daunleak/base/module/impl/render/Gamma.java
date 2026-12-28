@@ -5,7 +5,7 @@ import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
-import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.world.effect.MobEffects;
 
 @ModuleInfo(
         name = "Gamma",
@@ -18,17 +18,17 @@ public class Gamma extends Module {
     @Override
     public void onEnable() {
         super.onEnable();
-        if (mc.worldRenderer != null) mc.worldRenderer.reload();
+        daunleak.base.utils.render.RenderTargets.invalidateChunks(mc);
     }
 
     @Override
     public void onDisable() {
         super.onDisable();
-        if (mc.worldRenderer != null) mc.worldRenderer.reload();
+        daunleak.base.utils.render.RenderTargets.invalidateChunks(mc);
     }
     @EventHandler
     public void onUpdate(EventUpdate e) {
         if (mc.player == null) return;
-        mc.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
+        mc.player.removeEffect(MobEffects.NIGHT_VISION);
     }
 }

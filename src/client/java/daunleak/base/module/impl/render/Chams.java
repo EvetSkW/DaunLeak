@@ -1,9 +1,14 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -18,28 +23,24 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.option.Perspective;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.PlayerEntityRenderer;
-import net.minecraft.client.render.entity.model.BipedEntityModel;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 import java.awt.Color;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Chams",
@@ -99,54 +100,54 @@ public class Chams extends Module {
     private final long startTime = System.currentTimeMillis();
     private boolean outlineAssistReady;
     private long nextOutlineRetryAt;
-    private final BufferAllocator allocator = new BufferAllocator(1 << 16);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 16);
 
-    private static final RenderPipeline CHAMS_FILL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/chams_fill"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline CHAMS_FILL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/chams_fill"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer CHAMS_FILL_LAYER = RenderLayer.of(
+    private static final RenderType CHAMS_FILL_LAYER = RenderType.create(
             "chams_fill",
-            RenderSetup.builder(CHAMS_FILL_PIPELINE).translucent().expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(CHAMS_FILL_PIPELINE).sortOnUpload().createRenderSetup()
     );
 
-    private static final RenderPipeline CHAMS_LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/chams_lines"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline CHAMS_LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/chams_lines"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer CHAMS_LINE_LAYER = RenderLayer.of(
+    private static final RenderType CHAMS_LINE_LAYER = RenderType.create(
             "chams_lines",
-            RenderSetup.builder(CHAMS_LINE_PIPELINE).translucent().expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(CHAMS_LINE_PIPELINE).sortOnUpload().createRenderSetup()
     );
 
-    private static final RenderPipeline CHAMS_GLOW_LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/chams_glow_lines"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline CHAMS_GLOW_LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/chams_glow_lines"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer CHAMS_GLOW_LINE_LAYER = RenderLayer.of(
+    private static final RenderType CHAMS_GLOW_LINE_LAYER = RenderType.create(
             "chams_glow_lines",
-            RenderSetup.builder(CHAMS_GLOW_LINE_PIPELINE).translucent().expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(CHAMS_GLOW_LINE_PIPELINE).sortOnUpload().createRenderSetup()
     );
 
     public Chams() {
@@ -170,7 +171,7 @@ public class Chams extends Module {
 
     @EventHandler
     public void onRender3D(EventRender3D event) {
-        if (!isEnabled() || mc.world == null || mc.player == null) {
+        if (!isEnabled() || mc.level == null || mc.player == null) {
             return;
         }
 
@@ -178,39 +179,39 @@ public class Chams extends Module {
             tryEnsureOutlineProcessor();
         }
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
 
-        for (PlayerEntity player : mc.world.getPlayers()) {
+        for (Player player : mc.level.players()) {
             if (!affects(player)) {
                 continue;
             }
-            if (player == mc.player && mc.options.getPerspective() == Perspective.FIRST_PERSON) {
+            if (player == mc.player && mc.options.getCameraType() == CameraType.FIRST_PERSON) {
                 continue;
             }
             renderManualPlayer(event, player, immediate);
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
-    private void renderManualPlayer(EventRender3D event, PlayerEntity player, VertexConsumerProvider.Immediate immediate) {
-        if (!(player instanceof AbstractClientPlayerEntity clientPlayer)) {
+    private void renderManualPlayer(EventRender3D event, Player player, MultiBufferSource.BufferSource immediate) {
+        if (!(player instanceof AbstractClientPlayer clientPlayer)) {
             return;
         }
 
         EntityRenderer<?, ?> rawRenderer = mc.getEntityRenderDispatcher().getRenderer(player);
-        if (!(rawRenderer instanceof PlayerEntityRenderer renderer)) {
+        if (!(rawRenderer instanceof AvatarRenderer renderer)) {
             return;
         }
 
-        PlayerEntityRenderState state = renderer.createRenderState();
-        renderer.updateRenderState(clientPlayer, state, event.getTickDelta());
-        PlayerEntityModel model = (PlayerEntityModel) renderer.getModel();
-        model.setAngles(state);
+        AvatarRenderState state = renderer.createRenderState();
+        renderer.extractRenderState(clientPlayer, state, event.getTickDelta());
+        PlayerModel model = (PlayerModel) renderer.getModel();
+        model.setupAnim(state);
 
-        MatrixStack matrices = event.getMatrixStack();
-        matrices.push();
-        setupModelMatrix(matrices, state, renderer, mc.gameRenderer.getCamera().getCameraPos(), player, event.getTickDelta());
+        PoseStack matrices = event.getMatrixStack();
+        matrices.pushPose();
+        setupModelMatrix(matrices, state, renderer, mc.gameRenderer.mainCamera().position(), player, event.getTickDelta());
 
         int fillColor = resolveFillColor(player);
         int outlineColor = resolveOutlineColor(player);
@@ -224,31 +225,31 @@ public class Chams extends Module {
 
         renderOutlineModel(matrices, immediate, model, 0.0f, outlineColor);
 
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private void setupModelMatrix(MatrixStack matrices, PlayerEntityRenderState state, PlayerEntityRenderer renderer, Vec3d cameraPos, PlayerEntity player, float tickDelta) {
-        Vec3d pos = player.getLerpedPos(tickDelta);
+    private void setupModelMatrix(PoseStack matrices, AvatarRenderState state, AvatarRenderer renderer, Vec3 cameraPos, Player player, float tickDelta) {
+        Vec3 pos = player.getPosition(tickDelta);
         double x = pos.x - cameraPos.x;
         double y = pos.y - cameraPos.y;
         double z = pos.z - cameraPos.z;
         matrices.translate(x, y, z);
 
-        if (state.sleepingDirection != null) {
-            float eyeOffset = state.standingEyeHeight - 0.1f;
-            matrices.translate(-state.sleepingDirection.getOffsetX() * eyeOffset, 0.0f, -state.sleepingDirection.getOffsetZ() * eyeOffset);
+        if (state.bedOrientation != null) {
+            float eyeOffset = state.eyeHeight - 0.1f;
+            matrices.translate(-state.bedOrientation.getStepX() * eyeOffset, 0.0f, -state.bedOrientation.getStepZ() * eyeOffset);
         }
 
-        float baseScale = state.baseScale;
+        float baseScale = state.scale;
         matrices.scale(baseScale, baseScale, baseScale);
         LivingEntityRendererAccessor accessor = (LivingEntityRendererAccessor) renderer;
-        accessor.daunleak$setupTransforms(state, matrices, state.bodyYaw, baseScale);
+        accessor.daunleak$setupTransforms(state, matrices, state.bodyRot, baseScale);
         matrices.scale(-1.0f, -1.0f, 1.0f);
         accessor.daunleak$scale(state, matrices);
         matrices.translate(0.0f, -1.501f, 0.0f);
     }
 
-    private void renderWaveFillModel(MatrixStack matrices, VertexConsumer buffer, BipedEntityModel<?> model, float expand, int color) {
+    private void renderWaveFillModel(PoseStack matrices, VertexConsumer buffer, HumanoidModel<?> model, float expand, int color) {
         var root = ((ModelAccessor) model).daunleak$getRoot();
         float time = (System.currentTimeMillis() - startTime) / 1000.0f;
         renderWaveFillPart(matrices, buffer, root, model.head, -4, -8, -4, 8, 8, 8, expand, color, time);
@@ -259,13 +260,13 @@ public class Chams extends Module {
         renderWaveFillPart(matrices, buffer, root, model.leftLeg, -2, 0, -2, 4, 12, 4, expand, color, time);
     }
 
-    private void renderWaveFillPart(MatrixStack baseStack, VertexConsumer buffer, net.minecraft.client.model.ModelPart root, net.minecraft.client.model.ModelPart part,
+    private void renderWaveFillPart(PoseStack baseStack, VertexConsumer buffer, net.minecraft.client.model.geom.ModelPart root, net.minecraft.client.model.geom.ModelPart part,
                                     float offX, float offY, float offZ, float width, float height, float depth, float expand, int color, float time) {
-        baseStack.push();
-        root.applyTransform(baseStack);
-        part.applyTransform(baseStack);
+        baseStack.pushPose();
+        root.translateAndRotate(baseStack);
+        part.translateAndRotate(baseStack);
 
-        Matrix4f matrix = baseStack.peek().getPositionMatrix();
+        Matrix4f matrix = baseStack.last().pose();
         float scale = 1f / 16f;
         float expandScale = expand * scale;
 
@@ -283,7 +284,7 @@ public class Chams extends Module {
         addWaveQuad(buffer, matrix, minX, minY, maxZ, minX, maxY, maxZ, minX, maxY, minZ, minX, minY, minZ, color, time);
         addWaveQuad(buffer, matrix, maxX, minY, minZ, maxX, maxY, minZ, maxX, maxY, maxZ, maxX, minY, maxZ, color, time);
 
-        baseStack.pop();
+        baseStack.popPose();
     }
 
     private void addWaveQuad(VertexConsumer buffer, Matrix4f matrix,
@@ -297,10 +298,10 @@ public class Chams extends Module {
         int c3 = computeWaveColor(x3, y3, z3, color, time);
         int c4 = computeWaveColor(x4, y4, z4, color, time);
 
-        buffer.vertex(matrix, x1, y1, z1).color(ColorUtil.red(c1), ColorUtil.green(c1), ColorUtil.blue(c1), ColorUtil.alpha(c1));
-        buffer.vertex(matrix, x2, y2, z2).color(ColorUtil.red(c2), ColorUtil.green(c2), ColorUtil.blue(c2), ColorUtil.alpha(c2));
-        buffer.vertex(matrix, x3, y3, z3).color(ColorUtil.red(c3), ColorUtil.green(c3), ColorUtil.blue(c3), ColorUtil.alpha(c3));
-        buffer.vertex(matrix, x4, y4, z4).color(ColorUtil.red(c4), ColorUtil.green(c4), ColorUtil.blue(c4), ColorUtil.alpha(c4));
+        buffer.addVertex(matrix, x1, y1, z1).setColor(ColorUtil.red(c1), ColorUtil.green(c1), ColorUtil.blue(c1), ColorUtil.alpha(c1));
+        buffer.addVertex(matrix, x2, y2, z2).setColor(ColorUtil.red(c2), ColorUtil.green(c2), ColorUtil.blue(c2), ColorUtil.alpha(c2));
+        buffer.addVertex(matrix, x3, y3, z3).setColor(ColorUtil.red(c3), ColorUtil.green(c3), ColorUtil.blue(c3), ColorUtil.alpha(c3));
+        buffer.addVertex(matrix, x4, y4, z4).setColor(ColorUtil.red(c4), ColorUtil.green(c4), ColorUtil.blue(c4), ColorUtil.alpha(c4));
     }
 
     private int computeWaveColor(float x, float y, float z, int baseColor, float time) {
@@ -310,14 +311,14 @@ public class Chams extends Module {
         float wave = (float) ((Math.sin(phase * Math.PI * 2.0) + 1.0) * 0.5);
         float glowFactor = 1.0f + (wave - 0.5f) * waveGlow.getValue() * 0.5f;
 
-        int r = MathHelper.clamp(Math.round(ColorUtil.red(baseColor) * glowFactor), 0, 255);
-        int g = MathHelper.clamp(Math.round(ColorUtil.green(baseColor) * glowFactor), 0, 255);
-        int b = MathHelper.clamp(Math.round(ColorUtil.blue(baseColor) * glowFactor), 0, 255);
-        int a = MathHelper.clamp(Math.round(ColorUtil.alpha(baseColor) * MathHelper.clamp(glowFactor, 0.5f, 1.5f)), 0, 255);
+        int r = Mth.clamp(Math.round(ColorUtil.red(baseColor) * glowFactor), 0, 255);
+        int g = Mth.clamp(Math.round(ColorUtil.green(baseColor) * glowFactor), 0, 255);
+        int b = Mth.clamp(Math.round(ColorUtil.blue(baseColor) * glowFactor), 0, 255);
+        int a = Mth.clamp(Math.round(ColorUtil.alpha(baseColor) * Mth.clamp(glowFactor, 0.5f, 1.5f)), 0, 255);
         return ColorUtil.getColor2(r, g, b, a);
     }
 
-    private void renderSolidFillModel(MatrixStack matrices, VertexConsumer buffer, BipedEntityModel<?> model, float expand, int color) {
+    private void renderSolidFillModel(PoseStack matrices, VertexConsumer buffer, HumanoidModel<?> model, float expand, int color) {
         var root = ((ModelAccessor) model).daunleak$getRoot();
         renderSolidFillPart(matrices, buffer, root, model.head, -4, -8, -4, 8, 8, 8, expand, color);
         renderSolidFillPart(matrices, buffer, root, model.body, -4, 0, -2, 8, 12, 4, expand, color);
@@ -327,13 +328,13 @@ public class Chams extends Module {
         renderSolidFillPart(matrices, buffer, root, model.leftLeg, -2, 0, -2, 4, 12, 4, expand, color);
     }
 
-    private void renderSolidFillPart(MatrixStack baseStack, VertexConsumer buffer, net.minecraft.client.model.ModelPart root, net.minecraft.client.model.ModelPart part,
+    private void renderSolidFillPart(PoseStack baseStack, VertexConsumer buffer, net.minecraft.client.model.geom.ModelPart root, net.minecraft.client.model.geom.ModelPart part,
                                      float offX, float offY, float offZ, float width, float height, float depth, float expand, int color) {
-        baseStack.push();
-        root.applyTransform(baseStack);
-        part.applyTransform(baseStack);
+        baseStack.pushPose();
+        root.translateAndRotate(baseStack);
+        part.translateAndRotate(baseStack);
 
-        Matrix4f matrix = baseStack.peek().getPositionMatrix();
+        Matrix4f matrix = baseStack.last().pose();
         float scale = 1f / 16f;
         float expandScale = expand * scale;
 
@@ -351,7 +352,7 @@ public class Chams extends Module {
         addSolidQuad(buffer, matrix, minX, minY, maxZ, minX, maxY, maxZ, minX, maxY, minZ, minX, minY, minZ, color);
         addSolidQuad(buffer, matrix, maxX, minY, minZ, maxX, maxY, minZ, maxX, maxY, maxZ, maxX, minY, maxZ, color);
 
-        baseStack.pop();
+        baseStack.popPose();
     }
 
     private void addSolidQuad(VertexConsumer buffer, Matrix4f matrix,
@@ -365,10 +366,10 @@ public class Chams extends Module {
         int b = ColorUtil.blue(color);
         int a = ColorUtil.alpha(color);
 
-        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a);
-        buffer.vertex(matrix, x2, y2, z2).color(r, g, b, a);
-        buffer.vertex(matrix, x3, y3, z3).color(r, g, b, a);
-        buffer.vertex(matrix, x4, y4, z4).color(r, g, b, a);
+        buffer.addVertex(matrix, x1, y1, z1).setColor(r, g, b, a);
+        buffer.addVertex(matrix, x2, y2, z2).setColor(r, g, b, a);
+        buffer.addVertex(matrix, x3, y3, z3).setColor(r, g, b, a);
+        buffer.addVertex(matrix, x4, y4, z4).setColor(r, g, b, a);
     }
 
     private float waveU(float x, float y, float z) {
@@ -379,7 +380,7 @@ public class Chams extends Module {
         return y * 1.05f - z * 0.38f + x * 0.18f;
     }
 
-    private void renderOutlineModel(MatrixStack matrices, VertexConsumerProvider.Immediate immediate, BipedEntityModel<?> model, float expand, int color) {
+    private void renderOutlineModel(PoseStack matrices, MultiBufferSource.BufferSource immediate, HumanoidModel<?> model, float expand, int color) {
         if (glow.getValue()) {
             VertexConsumer glowBuf = immediate.getBuffer(CHAMS_GLOW_LINE_LAYER);
             int layers = Math.max(1, Math.round(glowLayers.getValue()));
@@ -396,7 +397,7 @@ public class Chams extends Module {
         drawOutlineParts(matrices, lineBuf, model, expand, color);
     }
 
-    private void drawOutlineParts(MatrixStack matrices, VertexConsumer buffer, BipedEntityModel<?> model, float expand, int color) {
+    private void drawOutlineParts(PoseStack matrices, VertexConsumer buffer, HumanoidModel<?> model, float expand, int color) {
         var root = ((ModelAccessor) model).daunleak$getRoot();
         renderPartOutlineLines(matrices, buffer, root, model.head, -4, -8, -4, 8, 8, 8, expand, color);
         renderPartOutlineLines(matrices, buffer, root, model.body, -4, 0, -2, 8, 12, 4, expand, color);
@@ -406,11 +407,11 @@ public class Chams extends Module {
         renderPartOutlineLines(matrices, buffer, root, model.leftLeg, -2, 0, -2, 4, 12, 4, expand, color);
     }
 
-    private void renderPartOutlineLines(MatrixStack baseStack, VertexConsumer buffer, net.minecraft.client.model.ModelPart root, net.minecraft.client.model.ModelPart part,
+    private void renderPartOutlineLines(PoseStack baseStack, VertexConsumer buffer, net.minecraft.client.model.geom.ModelPart root, net.minecraft.client.model.geom.ModelPart part,
                                         float offX, float offY, float offZ, float width, float height, float depth, float expand, int color) {
-        baseStack.push();
-        root.applyTransform(baseStack);
-        part.applyTransform(baseStack);
+        baseStack.pushPose();
+        root.translateAndRotate(baseStack);
+        part.translateAndRotate(baseStack);
 
         float scale = 1f / 16f;
         float expandScale = expand * scale;
@@ -420,7 +421,7 @@ public class Chams extends Module {
         float maxX = (offX + width) * scale + expandScale;
         float maxY = (offY + height) * scale + expandScale;
         float maxZ = (offZ + depth) * scale + expandScale;
-        Matrix4f matrix = baseStack.peek().getPositionMatrix();
+        Matrix4f matrix = baseStack.last().pose();
 
         addLine(buffer, matrix, minX, minY, minZ, maxX, minY, minZ, color);
         addLine(buffer, matrix, maxX, minY, minZ, maxX, minY, maxZ, color);
@@ -437,7 +438,7 @@ public class Chams extends Module {
         addLine(buffer, matrix, maxX, minY, maxZ, maxX, maxY, maxZ, color);
         addLine(buffer, matrix, minX, minY, maxZ, minX, maxY, maxZ, color);
 
-        baseStack.pop();
+        baseStack.popPose();
     }
 
     private void addLine(VertexConsumer buffer, Matrix4f matrix, float x1, float y1, float z1, float x2, float y2, float z2, int color) {
@@ -446,16 +447,16 @@ public class Chams extends Module {
         int b = ColorUtil.blue(color);
         int a = ColorUtil.alpha(color);
 
-        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a);
-        buffer.vertex(matrix, x2, y2, z2).color(r, g, b, a);
+        buffer.addVertex(matrix, x1, y1, z1).setColor(r, g, b, a);
+        buffer.addVertex(matrix, x2, y2, z2).setColor(r, g, b, a);
     }
 
-    public boolean affects(PlayerEntity player) {
+    public boolean affects(Player player) {
         if (!isEnabled() || player == null || !player.isAlive()) {
             return false;
         }
         if (player == mc.player) {
-            return rendering.getValue(TARGET_SELF) && mc.options.getPerspective() != Perspective.FIRST_PERSON;
+            return rendering.getValue(TARGET_SELF) && mc.options.getCameraType() != CameraType.FIRST_PERSON;
         }
         if (isFriend(player)) {
             return rendering.getValue(TARGET_FRIENDS);
@@ -463,15 +464,15 @@ public class Chams extends Module {
         return rendering.getValue(TARGET_PLAYERS);
     }
 
-    public boolean shouldHideBaseModel(PlayerEntity player) {
+    public boolean shouldHideBaseModel(Player player) {
         return hideOriginal.getValue() && affects(player);
     }
 
-    public boolean shouldHideItemsAndCape(PlayerEntity player) {
+    public boolean shouldHideItemsAndCape(Player player) {
         return hideItemsAndCape.getValue() && affects(player);
     }
 
-    public boolean shouldUseOutlineAssist(PlayerEntity player) {
+    public boolean shouldUseOutlineAssist(Player player) {
         return affects(player);
     }
 
@@ -479,22 +480,22 @@ public class Chams extends Module {
         return isEnabled() && hasOutlineAssistTargets();
     }
 
-    public int resolveFillColor(PlayerEntity player) {
+    public int resolveFillColor(Player player) {
         return applyPulse(baseFillColor(player));
     }
 
-    public int resolveOutlineColor(PlayerEntity player) {
+    public int resolveOutlineColor(Player player) {
         return applyPulse(baseOutlineColor(player));
     }
 
-    private int baseFillColor(PlayerEntity player) {
+    private int baseFillColor(Player player) {
         if (isFriend(player)) {
             return FRIEND_FILL_COLOR;
         }
         return vividWithAlpha(ThemeColor.getAccent(), CLIENT_FILL_SATURATION, CLIENT_FILL_BRIGHTNESS, DEFAULT_FILL_ALPHA);
     }
 
-    private int baseOutlineColor(PlayerEntity player) {
+    private int baseOutlineColor(Player player) {
         if (isFriend(player)) {
             return FRIEND_OUTLINE_COLOR;
         }
@@ -513,8 +514,8 @@ public class Chams extends Module {
 
     private int vividWithAlpha(int color, float saturationBoost, float brightnessBoost, int alpha) {
         float[] hsb = Color.RGBtoHSB(ColorUtil.red(color), ColorUtil.green(color), ColorUtil.blue(color), null);
-        float saturation = MathHelper.clamp(hsb[1] * saturationBoost, 0.0f, 1.0f);
-        float brightness = MathHelper.clamp(Math.max(hsb[2], 0.8f) * brightnessBoost, 0.0f, 1.0f);
+        float saturation = Mth.clamp(hsb[1] * saturationBoost, 0.0f, 1.0f);
+        float brightness = Mth.clamp(Math.max(hsb[2], 0.8f) * brightnessBoost, 0.0f, 1.0f);
         int rgb = Color.HSBtoRGB(hsb[0], saturation, brightness);
         return ColorUtil.getColor2((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, alpha);
     }
@@ -523,18 +524,18 @@ public class Chams extends Module {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
-    private boolean isFriend(PlayerEntity player) {
+    private boolean isFriend(Player player) {
         return Client.get() != null
                 && Client.get().friendManager() != null
                 && Client.get().friendManager().isFriend(player.getName().getString());
     }
 
     private boolean hasOutlineAssistTargets() {
-        if (!isEnabled() || mc.world == null || mc.player == null) {
+        if (!isEnabled() || mc.level == null || mc.player == null) {
             return false;
         }
 
-        for (PlayerEntity player : mc.world.getPlayers()) {
+        for (Player player : mc.level.players()) {
             if (shouldUseOutlineAssist(player)) {
                 return true;
             }
@@ -543,22 +544,12 @@ public class Chams extends Module {
     }
 
     private boolean tryEnsureOutlineProcessor() {
-        if (mc.worldRenderer == null) {
+        if (mc.levelRenderer == null) {
             outlineAssistReady = false;
             return false;
         }
 
-        if (mc.worldRenderer.getEntityOutlinesFramebuffer() != null) {
-            outlineAssistReady = true;
-            return true;
-        }
-
-        try {
-            mc.worldRenderer.loadEntityOutlinePostProcessor();
-        } catch (Exception ignored) {
-        }
-
-        outlineAssistReady = mc.worldRenderer.getEntityOutlinesFramebuffer() != null;
+        outlineAssistReady = daunleak.base.utils.render.RenderTargets.entityOutline(mc) != null;
         if (!outlineAssistReady) {
             nextOutlineRetryAt = System.currentTimeMillis() + OUTLINE_RETRY_DELAY_MS;
         }

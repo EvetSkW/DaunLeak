@@ -16,14 +16,13 @@ import daunleak.base.utils.render.Draw;
 import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.TntEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "TNT Timer",
@@ -48,19 +47,19 @@ public class TNTTimer extends Module {
 
     @EventHandler
     public void onDisplay(EventDisplay event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        DrawContext context = event.getDrawContext();
+        GuiGraphicsExtractor context = event.getDrawContext();
         float fontSz = fontSize.getValue();
 
-        for (Entity entity : mc.world.getEntities()) {
-            if (entity instanceof TntEntity tnt) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity instanceof PrimedTnt tnt) {
                 float fuseSeconds = tnt.getFuse() / 20.0f;
                 if (fuseSeconds < 0.0f) continue;
 
-                Vec3d pos = Projection.interpolate(tnt, event.getPartialTicks());
-                Vec3d screenPos = Projection.worldSpaceToScreenSpace(
-                        new Vec3d(pos.x, pos.y + tnt.getHeight() + heightOffset.getValue(), pos.z)
+                Vec3 pos = Projection.interpolate(tnt, event.getPartialTicks());
+                Vec3 screenPos = Projection.worldSpaceToScreenSpace(
+                        new Vec3(pos.x, pos.y + tnt.getBbHeight() + heightOffset.getValue(), pos.z)
                 );
 
                 if (screenPos == null || screenPos.z <= 0.0 || screenPos.z >= 1.0) {
@@ -110,7 +109,7 @@ public class TNTTimer extends Module {
                 float currentX = startX + padding;
 
                 if (iconEnabled) {
-                    ItemStack tntStack = Items.TNT.getDefaultStack();
+                    ItemStack tntStack = Items.TNT.getDefaultInstance();
                     ItemRender.drawItemCenteredWithContext(
                             context,
                             tntStack,

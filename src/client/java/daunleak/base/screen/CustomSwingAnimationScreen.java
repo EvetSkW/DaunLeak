@@ -9,11 +9,11 @@ import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import org.joml.Vector4f;
 
 public class CustomSwingAnimationScreen extends Screen {
@@ -60,7 +60,7 @@ public class CustomSwingAnimationScreen extends Screen {
     private boolean closing = false;
 
     public CustomSwingAnimationScreen(Screen parent) {
-        super(Text.literal("Кастомная анимация взмаха"));
+        super(Component.literal("Кастомная анимация взмаха"));
         this.parent = parent;
         this.module = SwingAnimation.get();
 
@@ -95,7 +95,7 @@ public class CustomSwingAnimationScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
 
         RenderUtil.Render2D.rect(0, 0, width, height, ColorUtil.getColor(0, 0, 0, 120), 0);
 
@@ -103,8 +103,8 @@ public class CustomSwingAnimationScreen extends Screen {
         float progress = closing ? (float) closeAnimation.get() : (float) openAnimation.get();
 
         if (closing && progress <= 0.01f) {
-            if (client != null) {
-                client.setScreen(parent);
+            if (minecraft != null) {
+                minecraft.gui.setScreen(parent);
             }
             return;
         }
@@ -126,7 +126,7 @@ public class CustomSwingAnimationScreen extends Screen {
 
         renderContent(context, mouseX, mouseY, scale, progress);
 
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
     private void renderHeader(float scale, float alpha) {
@@ -162,7 +162,7 @@ public class CustomSwingAnimationScreen extends Screen {
             closeIconSize, ColorUtil.getColor(255, 255, 255, (int)(alpha * 200)));
     }
 
-    private void renderContent(DrawContext context, int mouseX, int mouseY, float scale, float alpha) {
+    private void renderContent(GuiGraphicsExtractor context, int mouseX, int mouseY, float scale, float alpha) {
         float contentX = windowBounds.x + 8.0f * scale;
         float contentY = windowBounds.y + 32.0f * scale;
         float contentW = windowBounds.z - 16.0f * scale;
@@ -412,7 +412,7 @@ public class CustomSwingAnimationScreen extends Screen {
     private double lastMouseY;
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
         int button = click.button();
@@ -433,7 +433,7 @@ public class CustomSwingAnimationScreen extends Screen {
             float closeBtnY = headerY + (headerH - closeBtnSize) / 2.0f;
 
             if (MathUtil.isHovered((float) mouseX, (float) mouseY, closeBtnX, closeBtnY, closeBtnSize, closeBtnSize)) {
-                close();
+                onClose();
                 return true;
             }
 
@@ -630,7 +630,7 @@ public class CustomSwingAnimationScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         draggingXOffset = false;
         draggingYOffset = false;
         draggingZOffset = false;
@@ -649,26 +649,26 @@ public class CustomSwingAnimationScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         scrollTarget -= (float) verticalAmount * 15.0f;
-        scrollTarget = MathHelper.clamp(scrollTarget, 0, maxScroll);
+        scrollTarget = Mth.clamp(scrollTarget, 0, maxScroll);
         return true;
     }
 
     private float updateSliderValue(double mouseX, float trackX, float trackW, float min, float max) {
-        float percent = MathHelper.clamp((float) ((mouseX - trackX) / trackW), 0.0f, 1.0f);
+        float percent = Mth.clamp((float) ((mouseX - trackX) / trackW), 0.0f, 1.0f);
         return min + (max - min) * percent;
     }
 
     private void updateSaturationBrightness(double mouseX, double mouseY, float x, float y, float size) {
-        saturation = MathHelper.clamp((float) ((mouseX - x) / size), 0.0f, 1.0f);
-        brightness = MathHelper.clamp(1.0f - (float) ((mouseY - y) / size), 0.0f, 1.0f);
+        saturation = Mth.clamp((float) ((mouseX - x) / size), 0.0f, 1.0f);
+        brightness = Mth.clamp(1.0f - (float) ((mouseY - y) / size), 0.0f, 1.0f);
     }
 
     private void updateHue(double mouseY, float y, float h) {
-        hue = MathHelper.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f);
+        hue = Mth.clamp((float) ((mouseY - y) / h), 0.0f, 1.0f);
     }
 
     private void updateAlpha(double mouseY, float y, float h) {
-        alpha = MathHelper.clamp(1.0f - (float) ((mouseY - y) / h), 0.0f, 1.0f);
+        alpha = Mth.clamp(1.0f - (float) ((mouseY - y) / h), 0.0f, 1.0f);
     }
 
     private void saveSettings() {
@@ -689,7 +689,7 @@ public class CustomSwingAnimationScreen extends Screen {
         module.customSettings.brightness = brightness;
         module.customSettings.alpha = alpha;
 
-        close();
+        onClose();
     }
 
     private void resetSettings() {
@@ -708,14 +708,14 @@ public class CustomSwingAnimationScreen extends Screen {
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         closing = true;
         closeAnimation.run(0, 0.2f, Easings.SINE_IN);
         GuiSounds.close();
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 }

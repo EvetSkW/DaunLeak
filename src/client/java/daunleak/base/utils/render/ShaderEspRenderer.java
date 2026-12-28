@@ -1,7 +1,7 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import net.minecraft.client.Minecraft;
 
 public class ShaderEspRenderer {
 
@@ -24,17 +24,17 @@ public class ShaderEspRenderer {
         if (outlinePipeline == null) outlinePipeline = new ShaderEspOutlinePipeline();
     }
 
-    public void renderFromFbo(Framebuffer maskFbo, int width, int height) {
+    public void renderFromFbo(RenderTarget maskFbo, int width, int height) {
         if (maskFbo == null) return;
         ensureInitialized();
 
-        var maskView = maskFbo.getColorAttachmentView();
+        var maskView = maskFbo.getColorTextureView();
         if (maskView == null) return;
 
-        Framebuffer fb = MinecraftClient.getInstance().getFramebuffer();
-        if (fb == null || fb.getColorAttachmentView() == null) return;
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(Minecraft.getInstance());
+        if (fb == null || fb.getColorTextureView() == null) return;
 
-        outlinePipeline.render(maskView, fb.getColorAttachmentView(), width, height, params);
+        outlinePipeline.render(maskView, fb.getColorTextureView(), width, height, params);
     }
 
     public void invalidate() {

@@ -1,10 +1,10 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.MinecraftClient;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
 
 public final class DrawBatcher {
 
@@ -64,8 +64,8 @@ public final class DrawBatcher {
         active.clear();
         Arrays.sort(pending, Comparator.comparingInt(Batched::batchLayer));
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getFramebuffer() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || daunleak.base.utils.render.RenderTargets.main(client) == null) {
             for (Batched batch : pending) {
                 batch.discardBatch();
             }
@@ -81,9 +81,9 @@ public final class DrawBatcher {
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "client:2d_batch",
-                client.getFramebuffer().getColorAttachmentView(),
-                OptionalInt.empty(),
-                client.getFramebuffer().getDepthAttachmentView(),
+                daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView(),
+                Optional.empty(),
+                daunleak.base.utils.render.RenderTargets.main(client).getDepthTextureView(),
                 OptionalDouble.empty())) {
 
             RenderSystem.bindDefaultUniforms(pass);
@@ -104,8 +104,8 @@ public final class DrawBatcher {
     }
 
     public static void drawImmediate(Batched owner, boolean upload) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getFramebuffer() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || daunleak.base.utils.render.RenderTargets.main(client) == null) {
             owner.discardBatch();
             return;
         }
@@ -119,9 +119,9 @@ public final class DrawBatcher {
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "client:2d_immediate",
-                client.getFramebuffer().getColorAttachmentView(),
-                OptionalInt.empty(),
-                client.getFramebuffer().getDepthAttachmentView(),
+                daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView(),
+                Optional.empty(),
+                daunleak.base.utils.render.RenderTargets.main(client).getDepthTextureView(),
                 OptionalDouble.empty())) {
 
             RenderSystem.bindDefaultUniforms(pass);
@@ -134,6 +134,6 @@ public final class DrawBatcher {
 
     private static GpuBufferSlice writeDynamicTransforms() {
         return RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
     }
 }

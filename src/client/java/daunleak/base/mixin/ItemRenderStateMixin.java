@@ -1,22 +1,22 @@
 package daunleak.base.mixin;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.item.ItemRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.api.utils.render.item.ItemRenderStateAccessor;
 import daunleak.base.module.impl.render.ItemReplacer;
+import net.minecraft.client.Minecraft;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 
-@Mixin(ItemRenderState.class)
+@Mixin(ItemStackRenderState.class)
 public class ItemRenderStateMixin implements ItemRenderStateAccessor {
 
     @Unique
@@ -55,18 +55,20 @@ public class ItemRenderStateMixin implements ItemRenderStateAccessor {
         this.itemReplacer$entity = null;
     }
 
-    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
-    private void onRender(MatrixStack matrices, OrderedRenderCommandQueue commandQueue, int light, int overlay, int seed, CallbackInfo ci) {
-        ItemRenderState self = (ItemRenderState) (Object) this;
+    @Inject(method = "submit", at = @At("HEAD"), cancellable = true)
+    private void onRender(PoseStack matrices, SubmitNodeCollector commandQueue, int light, int overlay, int seed, CallbackInfo ci) {
+        ItemStackRenderState self = (ItemStackRenderState) (Object) this;
         if (self.isEmpty() || this.itemReplacer$stack == null || this.itemReplacer$stack.isEmpty()) {
             return;
         }
         if (this.itemReplacer$transformType == ItemDisplayContext.GUI) {
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        VertexConsumerProvider bufferProvider = mc.getBufferBuilders().getEntityVertexConsumers();
-        if (ItemReplacer.renderState(this.itemReplacer$stack, this.itemReplacer$transformType, this.itemReplacer$entity, matrices, bufferProvider, light, overlay)) {
+        Minecraft mc = Minecraft.getInstance();
+        MultiBufferSource.BufferSource bufferProvider = MultiBufferSource.from(commandQueue);
+        boolean replaced = ItemReplacer.renderState(this.itemReplacer$stack, this.itemReplacer$transformType, this.itemReplacer$entity, matrices, bufferProvider, light, overlay);
+        bufferProvider.endBatch();
+        if (replaced) {
             ci.cancel();
         }
     }

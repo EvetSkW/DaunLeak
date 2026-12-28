@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 // Стили 3D-чамса по Type из UBO SadnesChams: 0 = Flat, 1 = Glass, 2 = Blur,
 // 3 = Cosmic. Sampler0 — родная текстура модели: alpha даёт cutout (прозрачные
@@ -22,13 +23,13 @@ layout(std140) uniform SadnesChams {
     float Type;
 };
 
-in vec4 vertexColor;
-in vec2 texCoord0;
-in vec3 viewPos;
-in vec3 viewNormal;
-in vec3 localPos;
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec2 texCoord0;
+layout(location = 2) in vec3 viewPos;
+layout(location = 3) in vec3 viewNormal;
+layout(location = 4) in vec3 localPos;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 345.45));

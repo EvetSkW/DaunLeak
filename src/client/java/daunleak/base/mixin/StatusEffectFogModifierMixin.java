@@ -1,12 +1,12 @@
 package daunleak.base.mixin;
 
 import daunleak.base.module.impl.render.NoRender;
-import net.minecraft.block.enums.CameraSubmersionType;
-import net.minecraft.client.render.fog.StatusEffectFogModifier;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.client.renderer.fog.environment.MobEffectFogEnvironment;
+import net.minecraft.core.Holder;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.FogType;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,24 +14,24 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(StatusEffectFogModifier.class)
+@Mixin(MobEffectFogEnvironment.class)
 public abstract class StatusEffectFogModifierMixin {
 
     @Shadow
-    public abstract RegistryEntry<StatusEffect> getStatusEffect();
+    public abstract Holder<MobEffect> getMobEffect();
 
-    @Inject(method = "shouldApply", at = @At("HEAD"), cancellable = true)
-    private void onShouldApply(@Nullable CameraSubmersionType submersionType, Entity cameraEntity, CallbackInfoReturnable<Boolean> cir) {
+    @Inject(method = "isApplicable", at = @At("HEAD"), cancellable = true)
+    private void onShouldApply(@Nullable FogType submersionType, Entity cameraEntity, CallbackInfoReturnable<Boolean> cir) {
         NoRender noRender = NoRender.getInstance();
         if (!noRender.isEnabled()) return;
 
-        RegistryEntry<StatusEffect> effect = this.getStatusEffect();
+        Holder<MobEffect> effect = this.getMobEffect();
 
-        if (noRender.ignoreZalupa.getValue() && effect == StatusEffects.BLINDNESS) {
+        if (noRender.ignoreZalupa.getValue() && effect == MobEffects.BLINDNESS) {
             cir.setReturnValue(false);
         }
 
-        if (noRender.ignoreZalupa.getValue() && effect == StatusEffects.DARKNESS) {
+        if (noRender.ignoreZalupa.getValue() && effect == MobEffects.DARKNESS) {
             cir.setReturnValue(false);
         }
     }

@@ -3,11 +3,10 @@ package daunleak.base.manager.rotation;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.utils.aura.GCD;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.Random;
+import net.minecraft.util.Mth;
 
-import static net.minecraft.util.math.MathHelper.wrapDegrees;
+import static net.minecraft.util.Mth.wrapDegrees;
 
 public class AdvancedRotationProcess extends Component {
 
@@ -129,13 +128,13 @@ public class AdvancedRotationProcess extends Component {
         float clampedYaw   = Math.min(Math.abs(yawDelta),   yawSpeed);
         float clampedPitch = Math.min(Math.abs(pitchDelta), pitchSpeed);
 
-        float moveYaw   = GCD.getSensitivity(MathHelper.clamp(yawDelta,   -clampedYaw,   clampedYaw))
+        float moveYaw   = GCD.getSensitivity(Mth.clamp(yawDelta,   -clampedYaw,   clampedYaw))
                           + sYaw;
-        float movePitch = GCD.getSensitivity(MathHelper.clamp(pitchDelta, -clampedPitch, clampedPitch))
+        float movePitch = GCD.getSensitivity(Mth.clamp(pitchDelta, -clampedPitch, clampedPitch))
                           + sPitch;
 
-        mc.player.setYaw(mc.player.headYaw += moveYaw);
-        mc.player.setPitch(MathHelper.clamp(mc.player.getPitch() + movePitch, -90f, 90f));
+        mc.player.setYRot(mc.player.yHeadRot += moveYaw);
+        mc.player.setXRot(Mth.clamp(mc.player.getXRot() + movePitch, -90f, 90f));
 
         idleTicks = 0;
         return new Rotation(mc.player).getDelta(targetRot) < 1f;

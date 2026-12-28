@@ -9,27 +9,26 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.projectile.thrown.PotionEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.*;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.AbstractThrownPotion;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "PotionTracker",
@@ -42,7 +41,7 @@ public class PotionTracker extends Module {
 
     private final BooleanSetting ignorirovatSebya = new BooleanSetting(this, "Игнорировать себя", false);
     private final Map<Integer, TrackedPotion> trackedPotions = new HashMap<>();
-    private ClientWorld observedWorld;
+    private ClientLevel observedWorld;
     private long tick;
 
     public PotionTracker() {
@@ -61,24 +60,24 @@ public class PotionTracker extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.world != null && mc.player != null) {
-            if (this.observedWorld != mc.world) {
+        if (mc.level != null && mc.player != null) {
+            if (this.observedWorld != mc.level) {
                 this.trackedPotions.clear();
-                this.observedWorld = mc.world;
+                this.observedWorld = mc.level;
                 this.tick = 0L;
             }
 
             ++this.tick;
             HashSet<Integer> currentPotions = new HashSet<>();
 
-            for (Entity entity : mc.world.getEntities()) {
-                if (entity instanceof PotionEntity potionEntity) {
-                    ItemStack stack = potionEntity.getStack();
-                    if (stack.isOf(Items.SPLASH_POTION)) {
-                        PotionContentsComponent contents = stack.getOrDefault(DataComponentTypes.POTION_CONTENTS, PotionContentsComponent.DEFAULT);
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof AbstractThrownPotion potionEntity) {
+                    ItemStack stack = potionEntity.getItem();
+                    if (stack.is(Items.SPLASH_POTION)) {
+                        PotionContents contents = stack.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
                         if (contents.hasEffects()) {
                             currentPotions.add(potionEntity.getId());
-                            this.trackedPotions.put(potionEntity.getId(), new TrackedPotion(stack.copy(), potionEntity.getEntityPos(), this.tick));
+                            this.trackedPotions.put(potionEntity.getId(), new TrackedPotion(stack.copy(), potionEntity.position(), this.tick));
                         }
                     }
                 }
@@ -117,20 +116,20 @@ public class PotionTracker extends Module {
     }
 
     private void processPotionSplash(TrackedPotion trackedPotion) {
-        PotionContentsComponent contents = trackedPotion.stack().getOrDefault(DataComponentTypes.POTION_CONTENTS, PotionContentsComponent.DEFAULT);
-        List<StatusEffectInstance> effects = new ArrayList<>();
+        PotionContents contents = trackedPotion.stack().getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
+        List<MobEffectInstance> effects = new ArrayList<>();
 
-        for (StatusEffectInstance effect : contents.getEffects()) {
-            effects.add(new StatusEffectInstance(effect));
+        for (MobEffectInstance effect : contents.getAllEffects()) {
+            effects.add(new MobEffectInstance(effect));
         }
 
-        if (!effects.isEmpty() && mc.world != null) {
-            Vec3d pos = trackedPotion.position();
-            Box box = new Box(pos.x - 4.0, pos.y - 2.0, pos.z - 4.0, pos.x + 4.0, pos.y + 2.0, pos.z + 4.0);
+        if (!effects.isEmpty() && mc.level != null) {
+            Vec3 pos = trackedPotion.position();
+            AABB box = new AABB(pos.x - 4.0, pos.y - 2.0, pos.z - 4.0, pos.x + 4.0, pos.y + 2.0, pos.z + 4.0);
 
-            for (LivingEntity living : mc.world.getEntitiesByClass(LivingEntity.class, box, LivingEntity::isAlive)) {
-                double distSq = living.squaredDistanceTo(pos);
-                if (!(distSq >= 16.0) && (!this.ignorirovatSebya.getValue() || !(living instanceof PlayerEntity) || living != mc.player)) {
+            for (LivingEntity living : mc.level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
+                double distSq = living.distanceToSqr(pos);
+                if (!(distSq >= 16.0) && (!this.ignorirovatSebya.getValue() || !(living instanceof Player) || living != mc.player)) {
                     double distanceFactor = 1.0 - Math.sqrt(distSq) / 4.0;
                     this.notifyPlayerEffects(living, trackedPotion.stack(), effects, distanceFactor);
                 }
@@ -138,11 +137,11 @@ public class PotionTracker extends Module {
         }
     }
 
-    private void notifyPlayerEffects(LivingEntity living, ItemStack stack, List<StatusEffectInstance> effects, double distanceFactor) {
+    private void notifyPlayerEffects(LivingEntity living, ItemStack stack, List<MobEffectInstance> effects, double distanceFactor) {
         int actualDurationTotal = 0;
         int maxDurationTotal = 0;
 
-        for (StatusEffectInstance effect : effects) {
+        for (MobEffectInstance effect : effects) {
             actualDurationTotal += (int) ((double) effect.getDuration() * distanceFactor);
             maxDurationTotal += effect.getDuration();
         }
@@ -150,10 +149,10 @@ public class PotionTracker extends Module {
         int actualSec = actualDurationTotal / 20;
         int maxSec = maxDurationTotal / 20;
         int percentage = maxSec > 0 ? actualSec * 100 / maxSec : 100;
-        MutableText effectsText = Text.empty();
+        MutableComponent effectsText = Component.empty();
 
         for (int i = 0; i < effects.size(); ++i) {
-            StatusEffectInstance effect = effects.get(i);
+            MobEffectInstance effect = effects.get(i);
             int actualTicks = (int) ((double) effect.getDuration() * distanceFactor);
             int minutes = actualTicks / 20 / 60;
             int seconds = actualTicks / 20 % 60;
@@ -161,28 +160,28 @@ public class PotionTracker extends Module {
                 effectsText.append("\n");
             }
 
-            MutableText effectLine = effectsText.append(Text.literal("● ").setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
-            String effectName = effect.getEffectType().value().getName().getString();
+            MutableComponent effectLine = effectsText.append(Component.literal("● ").setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
+            String effectName = effect.getEffect().value().getDisplayName().getString();
             String roman = toRoman(effect.getAmplifier() + 1);
             String effectTitle = roman.isEmpty() ? effectName : effectName + " " + roman;
 
-            effectLine.append(Text.literal(effectTitle)
+            effectLine.append(Component.literal(effectTitle)
                             .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(16733525)).withBold(true)))
-                    .append(Text.literal(String.format(" %d:%02d", minutes, seconds))
+                    .append(Component.literal(String.format(" %d:%02d", minutes, seconds))
                             .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
         }
 
-        MutableText tooltipText = this.buildTooltip(stack);
+        MutableComponent tooltipText = this.buildTooltip(stack);
         HoverEvent hoverEvent = new HoverEvent.ShowText(tooltipText);
-        MutableText message = Text.empty();
-        message.append(Text.literal(living.getName().getString())
+        MutableComponent message = Component.empty();
+        message.append(Component.literal(living.getName().getString())
                 .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(5636095)).withBold(true)));
-        message.append(Text.literal(" получил эффекты из ")
+        message.append(Component.literal(" получил эффекты из ")
                 .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
-        message.append(stack.getName().copy());
-        message.append(Text.literal("\n● Успешность ")
+        message.append(stack.getHoverName().copy());
+        message.append(Component.literal("\n● Успешность ")
                 .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
-        message.append(Text.literal(percentage + "%")
+        message.append(Component.literal(percentage + "%")
                 .setStyle(Style.EMPTY.withColor(TextColor.fromRgb(getPercentColor(percentage))).withBold(true)));
         message.append("\n");
         message.append(effectsText);
@@ -210,11 +209,11 @@ public class PotionTracker extends Module {
         }
     }
 
-    private MutableText buildTooltip(ItemStack stack) {
-        MutableText tooltip = Text.empty();
-        if (mc.world == null || mc.player == null) return tooltip;
+    private MutableComponent buildTooltip(ItemStack stack) {
+        MutableComponent tooltip = Component.empty();
+        if (mc.level == null || mc.player == null) return tooltip;
 
-        List<Text> lines = stack.getTooltip(Item.TooltipContext.create(mc.world), mc.player, TooltipType.BASIC);
+        List<Component> lines = stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, TooltipFlag.NORMAL);
 
         for (int i = 0; i < lines.size(); ++i) {
             if (i > 0) {
@@ -226,21 +225,21 @@ public class PotionTracker extends Module {
         return tooltip;
     }
 
-    private void sendNotification(MutableText message) {
+    private void sendNotification(MutableComponent message) {
         if (mc.player != null) {
-            MutableText prefix = Text.literal("");
+            MutableComponent prefix = Component.literal("");
             String displayName = this.getName();
 
             for (int i = 0; i < displayName.length(); ++i) {
                 float progress = displayName.length() <= 1 ? 0.0F : (float) i / (float) (displayName.length() - 1);
                 int color = ColorUtil.interpolateColor2(ThemeColor.getAccent(), ThemeColor.getMenuAccent2(), progress);
-                prefix.append(Text.literal(String.valueOf(displayName.charAt(i)))
+                prefix.append(Component.literal(String.valueOf(displayName.charAt(i)))
                         .setStyle(Style.EMPTY.withBold(true).withColor(TextColor.fromRgb(color & 0xFFFFFF))));
             }
 
-            prefix.append(Text.literal(" ⇨ ").setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
+            prefix.append(Component.literal(" ⇨ ").setStyle(Style.EMPTY.withColor(TextColor.fromRgb(GRAY))));
             prefix.append(message);
-            mc.player.sendMessage(prefix, false);
+            mc.player.sendSystemMessage(prefix);
         }
     }
 
@@ -250,6 +249,6 @@ public class PotionTracker extends Module {
         this.tick = 0L;
     }
 
-    private record TrackedPotion(ItemStack stack, Vec3d position, long lastSeenTick) {
+    private record TrackedPotion(ItemStack stack, Vec3 position, long lastSeenTick) {
     }
 }

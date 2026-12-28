@@ -2,7 +2,7 @@
 {
   "schemaVersion": 1,
   "id": "white",
-  "version": "1.0",
+  "version": "${version}",
   "name": "Exclusive",
   "description": "Minecraft Modification",
   "authors": [
@@ -26,9 +26,9 @@
   ],
   "accessWidener": "client.accesswidener",
   "depends": {
-    "fabricloader": ">=0.18.4",
+    "fabricloader": ">=0.20.1",
     "fabric-api": "*",
-    "minecraft": "~1.21.11",
-    "java": ">=21"
+    "minecraft": "~26.3",
+    "java": ">=25"
   }
 }

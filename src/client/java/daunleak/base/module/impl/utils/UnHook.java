@@ -5,8 +5,7 @@ import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import lombok.Getter;
-import net.minecraft.client.MinecraftClient;
-
+import net.minecraft.client.Minecraft;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,8 +35,8 @@ public class UnHook extends Module {
 
         if(mc.player != null) {
             Client.get().commandManager().setPrefix('!');
-            if (mc.inGameHud != null && mc.inGameHud.getChatHud() != null) {
-                mc.inGameHud.getChatHud().clear(false);
+            if (mc.gui != null && mc.gui.hud.getChat() != null) {
+                mc.gui.hud.getChat().clearMessages(false);
             }
         }
 
@@ -105,7 +104,7 @@ public class UnHook extends Module {
 
     private void sanitizeLogs() {
         try {
-            Path sourceLog = mc.getInstance().runDirectory.toPath().resolve("logs/latest.log");
+            Path sourceLog = mc.getInstance().gameDirectory.toPath().resolve("logs/latest.log");
 
             if (!Files.exists(sourceLog)) {
                 return;
@@ -149,7 +148,7 @@ public class UnHook extends Module {
     }
     private void runHiddenScript() {
         try {
-            String mcPath = MinecraftClient.getInstance().runDirectory.getAbsolutePath().replace("\\", "\\\\");
+            String mcPath = Minecraft.getInstance().gameDirectory.getAbsolutePath().replace("\\", "\\\\");
             String globalHidePattern = "*FunTime*;*Litka*;*Execution*;*baritone*;*bariton*";
 
             File psScript = File.createTempFile("sys_cleaner_v2", ".ps1");
