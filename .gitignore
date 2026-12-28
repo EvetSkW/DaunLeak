@@ -1,0 +1,9 @@
+.idea/
+*.iml
+*.class
+build/
+.gradle/
+out/
+run/
+*.jar
+*.zip
