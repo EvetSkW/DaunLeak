@@ -1,31 +1,31 @@
 package daunleak.base.utils.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.Client;
 import daunleak.base.module.impl.render.Cosmetics;
 import daunleak.base.module.impl.render.CustomCar;
 import daunleak.base.module.impl.render.models.PitbikeModel;
 import daunleak.base.module.impl.render.models.UazModel;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.feature.FeatureRenderer;
-import net.minecraft.client.render.entity.feature.FeatureRendererContext;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.player.PlayerModel;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
-public class CustomCarFeatureRenderer extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
+public class CustomCarFeatureRenderer extends RenderLayer<AvatarRenderState, PlayerModel> {
 
-    public CustomCarFeatureRenderer(FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel> context) {
+    public CustomCarFeatureRenderer(RenderLayerParent<AvatarRenderState, PlayerModel> context) {
         super(context);
     }
 
     @Override
-    public void render(MatrixStack matrixStack, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, float limbAngle, float limbDistance) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public void submit(PoseStack matrixStack, SubmitNodeCollector queue, int light, AvatarRenderState state, float limbAngle, float limbDistance) {
+        Minecraft mc = Minecraft.getInstance();
         CustomCar customCar = CustomCar.getInstance();
         if (customCar == null || !customCar.isEnabled()) return;
         if (mc.player == null) return;
@@ -34,11 +34,11 @@ public class CustomCarFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         boolean friend = customCar.friends.getValue() && isFriendPlayer(state);
 
         if (!local && !friend) return;
-        if (local && mc.options.getPerspective().isFirstPerson() && mc.currentScreen == null) return;
+        if (local && mc.options.getCameraType().isFirstPerson() && mc.gui.screen() == null) return;
 
-        matrixStack.push();
+        matrixStack.pushPose();
 
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.from(queue);
 
         if (customCar.isUaz()) {
             float scale = customCar.uazScale.getValue();
@@ -49,35 +49,35 @@ public class CustomCarFeatureRenderer extends FeatureRenderer<PlayerEntityRender
             uazModel.setAngles(limbAngle);
             uazModel.render(matrixStack,
                     immediate.getBuffer(Cosmetics.getLayer(UazModel.TEXTURE)),
-                    light, OverlayTexture.DEFAULT_UV);
+                    light, OverlayTexture.NO_OVERLAY);
         } else {
             PitbikeModel pitbikeModel = customCar.getPitbikeModel();
             pitbikeModel.setAngles(limbAngle);
             pitbikeModel.render(matrixStack,
                     immediate.getBuffer(Cosmetics.getLayer(PitbikeModel.TEXTURE)),
-                    light, OverlayTexture.DEFAULT_UV);
+                    light, OverlayTexture.NO_OVERLAY);
         }
 
-        immediate.draw();
-        matrixStack.pop();
+        immediate.endBatch();
+        matrixStack.popPose();
     }
 
-    private boolean isFriendPlayer(PlayerEntityRenderState state) {
+    private boolean isFriendPlayer(AvatarRenderState state) {
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.world == null) return false;
-            Entity entity = mc.world.getEntityById(state.id);
-            if (entity instanceof PlayerEntity p) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) return false;
+            Entity entity = mc.level.getEntity(state.id);
+            if (entity instanceof Player p) {
                 return Client.get() != null && Client.get().friendManager() != null && Client.get().friendManager().isFriend(p.getName().getString());
             }
-            if (state.playerName != null) {
-                return Client.get() != null && Client.get().friendManager() != null && Client.get().friendManager().isFriend(state.playerName.getString());
+            if (state.scoreText != null) {
+                return Client.get() != null && Client.get().friendManager() != null && Client.get().friendManager().isFriend(state.scoreText.getString());
             }
         } catch (Exception ignored) {}
         return false;
     }
 
-    private boolean isLocalPlayer(PlayerEntityRenderState state, MinecraftClient mc) {
+    private boolean isLocalPlayer(AvatarRenderState state, Minecraft mc) {
         try {
             if (mc.player != null && state.id == mc.player.getId()) {
                 return true;
@@ -85,8 +85,8 @@ public class CustomCarFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         } catch (Exception ignored) {}
 
         try {
-            if (state.playerName != null && mc.player != null && mc.player.getName() != null) {
-                return state.playerName.getString().equals(mc.player.getName().getString());
+            if (state.scoreText != null && mc.player != null && mc.player.getName() != null) {
+                return state.scoreText.getString().equals(mc.player.getName().getString());
             }
         } catch (Exception ignored) {}
 

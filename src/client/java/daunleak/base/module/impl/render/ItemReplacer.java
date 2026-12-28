@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import daunleak.base.Client;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
@@ -11,19 +14,6 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.util.Identifier;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
@@ -35,6 +25,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 
 @ModuleInfo(
         name = "ItemReplacer",
@@ -76,7 +75,7 @@ public class ItemReplacer extends Module {
 
     public static boolean isSword(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        return stack.isIn(ItemTags.SWORDS);
+        return stack.is(ItemTags.SWORDS);
     }
 
     public static boolean captureForRender(ItemStack stack, ItemDisplayContext transformType) {
@@ -89,10 +88,10 @@ public class ItemReplacer extends Module {
 
     private static boolean isSelf(Entity entity) {
         if (entity == null) return true;
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null) return true;
         if (entity == mc.player) return true;
-        if (entity.getUuid() != null && mc.player.getUuid() != null && entity.getUuid().equals(mc.player.getUuid())) return true;
+        if (entity.getUUID() != null && mc.player.getUUID() != null && entity.getUUID().equals(mc.player.getUUID())) return true;
         if (entity.getName() != null && mc.player.getName() != null && entity.getName().getString().equalsIgnoreCase(mc.player.getName().getString())) return true;
         return false;
     }
@@ -100,8 +99,8 @@ public class ItemReplacer extends Module {
     public static boolean renderState(ItemStack stack,
                                       ItemDisplayContext transformType,
                                       Entity entity,
-                                      MatrixStack matrixStack,
-                                      VertexConsumerProvider buffer,
+                                      PoseStack matrixStack,
+                                      MultiBufferSource buffer,
                                       int combinedLight,
                                       int combinedOverlay) {
         if (!isSword(stack)) {
@@ -114,7 +113,7 @@ public class ItemReplacer extends Module {
             if (!replacer.showForFriends.getValue()) {
                 return false;
             }
-            if (entity instanceof PlayerEntity player) {
+            if (entity instanceof Player player) {
                 String playerName = player.getName().getString();
                 boolean isFriend = Client.get() != null
                         && Client.get().friendManager() != null
@@ -244,12 +243,13 @@ public class ItemReplacer extends Module {
         private static final float MODEL_CENTER = 0.5f;
         private static final int VERTEX_STRIDE = 8;
 
-        private final MinecraftClient mc = MinecraftClient.getInstance();
+        private final Minecraft mc = Minecraft.getInstance();
         private final String modelPath;
         private final ArrayList<ModelCube> cubes = new ArrayList<>();
         private final DisplayTransform[] displayTransforms = new DisplayTransform[8];
         private Identifier textureId;
-        private RenderLayer renderLayer;
+        private RenderType renderLayer;
+        private boolean translucent;
         private float[] bakedMesh = new float[0];
         private int vertexCount;
         private boolean loaded;
@@ -270,29 +270,33 @@ public class ItemReplacer extends Module {
 
         private boolean render(ItemStack stack,
                                ItemDisplayContext transformType,
-                               MatrixStack matrixStack,
-                               VertexConsumerProvider buffer,
+                               PoseStack matrixStack,
+                               MultiBufferSource buffer,
                                int combinedLight,
                                int combinedOverlay) {
             loadIfNeeded();
             if (vertexCount == 0 || renderLayer == null) return false;
 
-            VertexConsumer consumer = stack.hasGlint()
-                    ? ItemRenderer.getItemGlintConsumer(buffer, renderLayer, true, true)
-                    : buffer.getBuffer(renderLayer);
+            RenderType layer = renderLayer;
+            if (stack.hasFoil()) {
+                layer = translucent
+                        ? net.minecraft.client.renderer.rendertype.RenderTypes.itemTranslucentGlint(textureId)
+                        : net.minecraft.client.renderer.rendertype.RenderTypes.itemCutoutGlint(textureId);
+            }
+            VertexConsumer consumer = buffer.getBuffer(layer);
 
-            matrixStack.push();
+            matrixStack.pushPose();
             applyDisplayTransform(matrixStack, transformType);
-            MatrixStack.Entry entry = matrixStack.peek();
-            drawMesh(consumer, entry.getPositionMatrix(), entry.getNormalMatrix(), combinedLight, combinedOverlay);
-            matrixStack.pop();
+            PoseStack.Pose entry = matrixStack.last();
+            drawMesh(consumer, entry.pose(), entry.normal(), combinedLight, combinedOverlay);
+            matrixStack.popPose();
             return true;
         }
 
         private void loadIfNeeded() {
             if (loaded) return;
             loaded = true;
-            try (InputStream input = mc.getResourceManager().open(Identifier.of(NAMESPACE, modelPath));
+            try (InputStream input = mc.getResourceManager().open(Identifier.fromNamespaceAndPath(NAMESPACE, modelPath));
                  Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
                 readModel(root);
@@ -317,10 +321,11 @@ public class ItemReplacer extends Module {
                     ? primaryPath.substring(primaryPath.lastIndexOf('/') + 1)
                     : primaryPath;
 
-            textureId = Identifier.of(NAMESPACE, TEXTURE_ROOT + texName + ".png");
-            renderLayer = hasPartialAlpha(textureId)
-                    ? net.minecraft.client.render.RenderLayers.itemEntityTranslucentCull(textureId)
-                    : net.minecraft.client.render.RenderLayers.entityCutoutNoCull(textureId);
+            textureId = Identifier.fromNamespaceAndPath(NAMESPACE, TEXTURE_ROOT + texName + ".png");
+            translucent = hasPartialAlpha(textureId);
+            renderLayer = translucent
+                    ? net.minecraft.client.renderer.rendertype.RenderTypes.itemTranslucent(textureId)
+                    : net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(textureId);
 
             JsonArray elements = root.getAsJsonArray("elements");
             if (elements == null) return;
@@ -405,7 +410,7 @@ public class ItemReplacer extends Module {
                  NativeImage image = NativeImage.read(input)) {
                 for (int y = 0; y < image.getHeight(); y++)
                     for (int x = 0; x < image.getWidth(); x++) {
-                        int a = (image.getColorArgb(x, y) >> 24) & 0xFF;
+                        int a = (image.getPixel(x, y) >> 24) & 0xFF;
                         if (a > 0 && a < 255) return true;
                     }
                 return false;
@@ -522,7 +527,7 @@ public class ItemReplacer extends Module {
             for (int i = 0; i < target.length && i < arr.size(); i++) target[i] = arr.get(i).getAsFloat();
         }
 
-        private void applyDisplayTransform(MatrixStack ms, ItemDisplayContext type) {
+        private void applyDisplayTransform(PoseStack ms, ItemDisplayContext type) {
             DisplayTransform dt = getDisplayTransform(type);
             if (dt == null) return;
             boolean left = type == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
@@ -554,12 +559,12 @@ public class ItemReplacer extends Module {
                 matrix.transform(pos);
                 norm.set(bakedMesh[i+5], bakedMesh[i+6], bakedMesh[i+7]);
                 normalMatrix.transform(norm);
-                vc.vertex(pos.x, pos.y, pos.z)
-                  .color(255, 255, 255, 255)
-                  .texture(bakedMesh[i+3], bakedMesh[i+4])
-                  .overlay(overlay)
-                  .light(light)
-                  .normal(norm.x, norm.y, norm.z);
+                vc.addVertex(pos.x, pos.y, pos.z)
+                  .setColor(255, 255, 255, 255)
+                  .setUv(bakedMesh[i+3], bakedMesh[i+4])
+                  .setOverlay(overlay)
+                  .setLight(light)
+                  .setNormal(norm.x, norm.y, norm.z);
             }
         }
     }
@@ -586,15 +591,15 @@ public class ItemReplacer extends Module {
             this.hasScale = scale[0] != 1 || scale[1] != 1 || scale[2] != 1;
         }
 
-        private void apply(MatrixStack ms, boolean leftHand) {
+        private void apply(PoseStack ms, boolean leftHand) {
             if (hasTrans) ms.translate(leftHand ? txM : txN, ty, tz);
             if (hasRot) {
                 float yaw   = leftHand ? -ry : ry;
                 float pitch = leftHand ? -rx : rx;
                 float roll  = rz;
-                if (yaw   != 0) ms.multiply(new org.joml.Quaternionf().rotationY(org.joml.Math.toRadians(yaw)));
-                if (pitch != 0) ms.multiply(new org.joml.Quaternionf().rotationX(org.joml.Math.toRadians(pitch)));
-                if (roll  != 0) ms.multiply(new org.joml.Quaternionf().rotationZ(org.joml.Math.toRadians(roll)));
+                if (yaw   != 0) ms.rotate(new org.joml.Quaternionf().rotationY(org.joml.Math.toRadians(yaw)));
+                if (pitch != 0) ms.rotate(new org.joml.Quaternionf().rotationX(org.joml.Math.toRadians(pitch)));
+                if (roll  != 0) ms.rotate(new org.joml.Quaternionf().rotationZ(org.joml.Math.toRadians(roll)));
             }
             if (hasScale) ms.scale(sx, sy, sz);
         }

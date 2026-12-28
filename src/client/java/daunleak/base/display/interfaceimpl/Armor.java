@@ -9,13 +9,12 @@ import daunleak.base.utils.animation.satoshi.Direction;
 import daunleak.base.utils.animation.satoshi.EaseInOutQuad;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.render.ItemRender;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class Armor implements IMinecraft {
 
@@ -45,13 +44,13 @@ public class Armor implements IMinecraft {
             // Undamaged -> no bar!
 
             ItemStack chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
-            chest.setDamage((int) (chest.getMaxDamage() * 0.20F)); // 20% damage -> green bar!
+            chest.setDamageValue((int) (chest.getMaxDamage() * 0.20F)); // 20% damage -> green bar!
 
             ItemStack legs = new ItemStack(Items.NETHERITE_LEGGINGS);
-            legs.setDamage((int) (legs.getMaxDamage() * 0.55F)); // 55% damage -> yellow bar!
+            legs.setDamageValue((int) (legs.getMaxDamage() * 0.55F)); // 55% damage -> yellow bar!
 
             ItemStack boots = new ItemStack(Items.NETHERITE_BOOTS);
-            boots.setDamage((int) (boots.getMaxDamage() * 0.85F)); // 85% damage -> red bar!
+            boots.setDamageValue((int) (boots.getMaxDamage() * 0.85F)); // 85% damage -> red bar!
 
             previewStacks.add(helm);
             previewStacks.add(chest);
@@ -64,7 +63,7 @@ public class Armor implements IMinecraft {
     private boolean isAllArmorEmpty() {
         if (mc.player == null) return true;
         for (EquipmentSlot slot : ARMOR_SLOTS) {
-            if (!mc.player.getEquippedStack(slot).isEmpty()) {
+            if (!mc.player.getItemBySlot(slot).isEmpty()) {
                 return false;
             }
         }
@@ -72,16 +71,16 @@ public class Armor implements IMinecraft {
     }
 
     public void onRender(DragSetting dragSetting, InterFace interFace, EventDisplay eventDisplay) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         float S = InterFace.getInstance().sizeHud.getValue() * 1.06F;
 
         float ITEM_SIZE = 16.0F * S;
         float ITEM_GAP = 3.5F * S;
 
-        boolean isPreviewMode = (mc.currentScreen instanceof ChatScreen) && isAllArmorEmpty();
+        boolean isPreviewMode = (mc.gui.screen() instanceof ChatScreen) && isAllArmorEmpty();
         boolean allEmpty = isAllArmorEmpty();
-        boolean closeCondition = allEmpty && !(mc.currentScreen instanceof ChatScreen);
+        boolean closeCondition = allEmpty && !(mc.gui.screen() instanceof ChatScreen);
 
         animation1.setDirection(closeCondition ? Direction.BACKWARDS : Direction.FORWARDS);
         float animAlpha = animation1.getOutput();
@@ -99,7 +98,7 @@ public class Armor implements IMinecraft {
             visibleStacks.addAll(getPreviewStacks());
         } else {
             for (EquipmentSlot slot : ARMOR_SLOTS) {
-                ItemStack stack = mc.player.getEquippedStack(slot);
+                ItemStack stack = mc.player.getItemBySlot(slot);
                 if (!stack.isEmpty()) {
                     visibleStacks.add(stack);
                 }
@@ -112,10 +111,10 @@ public class Armor implements IMinecraft {
         float totalW = count * ITEM_SIZE + (count - 1) * ITEM_GAP;
         float totalH = ITEM_SIZE;
 
-        float screenWidth = (float) mc.getWindow().getWidth() / 2.0F;
-        float screenHeight = (float) mc.getWindow().getHeight() / 2.0F;
+        float screenWidth = (float) mc.getWindow().getScreenWidth() / 2.0F;
+        float screenHeight = (float) mc.getWindow().getScreenHeight() / 2.0F;
 
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = currentScale > 0.0F ? (2.0F / currentScale) : 1.0F;
 
         // Position modes

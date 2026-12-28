@@ -1,10 +1,4 @@
 package daunleak.base.mixin;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.entity.player.PlayerSkinType;
-import net.minecraft.entity.player.SkinTextures;
-import net.minecraft.util.AssetInfo;
-import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,34 +8,40 @@ import daunleak.base.Client;
 import daunleak.base.module.impl.render.Cape;
 
 import daunleak.base.module.impl.render.CustomSkins;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.ClientAsset;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 
-@Mixin(AbstractClientPlayerEntity.class)
+@Mixin(AbstractClientPlayer.class)
 public abstract class PlayerListEntryMixin {
 
     @Unique
-    private static final Identifier CAPE_ID = Identifier.of("client", "cape");
+    private static final Identifier CAPE_ID = Identifier.fromNamespaceAndPath("client", "cape");
     @Unique
-    private static final AssetInfo.TextureAssetInfo CAPE_ASSET = new AssetInfo.TextureAssetInfo(CAPE_ID);
+    private static final ClientAsset.ResourceTexture CAPE_ASSET = new ClientAsset.ResourceTexture(CAPE_ID);
 
     @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true)
-    private void replaceSkinAndCape(CallbackInfoReturnable<SkinTextures> cir) {
+    private void replaceSkinAndCape(CallbackInfoReturnable<PlayerSkin> cir) {
         Cape capeModule = Cape.getInstance();
         if (capeModule == null || !capeModule.isEnabled()) return;
 
-        AbstractClientPlayerEntity player = (AbstractClientPlayerEntity) (Object) this;
-        MinecraftClient client = MinecraftClient.getInstance();
+        AbstractClientPlayer player = (AbstractClientPlayer) (Object) this;
+        Minecraft client = Minecraft.getInstance();
 
         if (client.player == null || cir.getReturnValue() == null) return;
 
-        boolean isLocal  = player.getUuid().equals(client.player.getUuid());
+        boolean isLocal  = player.getUUID().equals(client.player.getUUID());
         boolean isFriend = Client.get() != null && Client.get().friendManager() != null && Client.get().friendManager().isFriend(player.getName().getString());
 
         if (capeModule.shouldRenderCape(isLocal, isFriend)) {
-            SkinTextures old = cir.getReturnValue();
-            AssetInfo.TextureAsset bodyAsset = old.body();
-            PlayerSkinType model = old.model();
+            PlayerSkin old = cir.getReturnValue();
+            ClientAsset.Texture bodyAsset = old.body();
+            PlayerModelType model = old.model();
 
-            cir.setReturnValue(new SkinTextures(
+            cir.setReturnValue(new PlayerSkin(
                     bodyAsset,
                     CAPE_ASSET,
                     CAPE_ASSET,

@@ -1,16 +1,16 @@
 package daunleak.base.module.impl.player;
 
-import net.minecraft.block.ShulkerBoxBlock;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.other.Instance;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 @ModuleInfo(name = "Lock Slot",
         desc = "Блокирует случайный выброс важных предметов", category = Category.PLAYER)
@@ -52,7 +52,7 @@ public class LockSlot extends Module {
 
         if (inventorySlot < 0 || inventorySlot > 8) return false;
         return (swords.getValue() && isSword(stack))
-                || (mace.getValue() && stack.isOf(Items.MACE));
+                || (mace.getValue() && stack.is(Items.MACE));
     }
 
     private boolean isShulker(ItemStack stack) {
@@ -61,6 +61,6 @@ public class LockSlot extends Module {
     }
 
     private boolean isSword(ItemStack stack) {
-        return Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_sword");
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_sword");
     }
 }

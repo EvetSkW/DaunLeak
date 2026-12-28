@@ -1,15 +1,15 @@
 package daunleak.base.module.impl.player;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.ShulkerBoxBlock;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.component.type.LoreComponent;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.Text;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 public enum TrackedItem {
     ENDER_EYE(Items.ENDER_EYE, "Дезка", "дезка", "паучьe око", -1, -1, false),
@@ -74,30 +74,30 @@ public enum TrackedItem {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        if (this.item == Items.SHULKER_BOX ? !(Block.getBlockFromItem(stack.getItem()) instanceof ShulkerBoxBlock) : stack.getItem() != this.item) {
+        if (this.item == Items.SHULKER_BOX ? !(Block.byItem(stack.getItem()) instanceof ShulkerBoxBlock) : stack.getItem() != this.item) {
             return false;
         }
         if (this.customModelData != -1) {
-            CustomModelDataComponent cmd = stack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+            CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
             if (cmd != null && !cmd.floats().isEmpty() && (int) cmd.floats().getFirst().floatValue() == this.customModelData) {
                 return true;
             }
-            return this.nameCheck != null && containsIgnoreCase(stack.getName().getString(), this.nameCheck);
+            return this.nameCheck != null && containsIgnoreCase(stack.getHoverName().getString(), this.nameCheck);
         }
         if (this.potionColor != -1) {
-            PotionContentsComponent pcc = stack.get(DataComponentTypes.POTION_CONTENTS);
+            PotionContents pcc = stack.get(DataComponents.POTION_CONTENTS);
             if (pcc != null && pcc.customColor().isPresent() && pcc.customColor().get() == this.potionColor) {
                 return true;
             }
-            return this.nameCheck != null && containsIgnoreCase(stack.getName().getString(), this.nameCheck);
+            return this.nameCheck != null && containsIgnoreCase(stack.getHoverName().getString(), this.nameCheck);
         }
         if (this.nameCheck != null || this.loreCheck != null) {
-            LoreComponent lore;
-            if (this.nameCheck != null && containsIgnoreCase(stack.getName().getString(), this.nameCheck)) {
+            ItemLore lore;
+            if (this.nameCheck != null && containsIgnoreCase(stack.getHoverName().getString(), this.nameCheck)) {
                 return true;
             }
-            if (this.loreCheck != null && (lore = stack.get(DataComponentTypes.LORE)) != null) {
-                for (Text line : lore.lines()) {
+            if (this.loreCheck != null && (lore = stack.get(DataComponents.LORE)) != null) {
+                for (Component line : lore.lines()) {
                     if (!containsIgnoreCase(line.getString(), this.loreCheck)) continue;
                     return true;
                 }
@@ -119,24 +119,24 @@ public enum TrackedItem {
             return false;
         }
         if (stack.getItem() == Items.PLAYER_HEAD) {
-            String name = stack.getName().getString().toLowerCase();
+            String name = stack.getHoverName().getString().toLowerCase();
             if (name.contains("сфера")) {
                 return true;
             }
-            LoreComponent lore = stack.get(DataComponentTypes.LORE);
+            ItemLore lore = stack.get(DataComponents.LORE);
             if (lore != null) {
-                for (Text line : lore.lines()) {
+                for (Component line : lore.lines()) {
                     if (!containsIgnoreCase(line.getString(), "сфера")) continue;
                     return true;
                 }
             }
         }
         if (stack.getItem() == Items.TOTEM_OF_UNDYING) {
-            CustomModelDataComponent cmd = stack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+            CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
             if (cmd != null && !cmd.floats().isEmpty()) {
                 return true;
             }
-            String name = stack.getName().getString().toLowerCase();
+            String name = stack.getHoverName().getString().toLowerCase();
             if (name.contains("талисман") || name.contains("сфера")) {
                 return true;
             }
@@ -151,11 +151,11 @@ public enum TrackedItem {
         if (stack.getItem() != Items.TOTEM_OF_UNDYING) {
             return false;
         }
-        CustomModelDataComponent cmd = stack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
         if (cmd != null && !cmd.floats().isEmpty()) {
             return false;
         }
-        String name = stack.getName().getString().toLowerCase();
+        String name = stack.getHoverName().getString().toLowerCase();
         return !name.contains("талисман") && !name.contains("сфера");
     }
 }

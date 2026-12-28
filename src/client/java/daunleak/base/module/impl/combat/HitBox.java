@@ -1,9 +1,13 @@
 package daunleak.base.module.impl.combat;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
@@ -13,19 +17,16 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 @ModuleInfo(
@@ -43,15 +44,15 @@ public class HitBox extends Module {
     public BooleanSetting onlyPlayers = new BooleanSetting(this, "Только игроки", true);
     public BooleanSetting drawBox = new BooleanSetting(this, "Отрисовка бокса", true);
 
-    private final BufferAllocator allocator = new BufferAllocator(1 << 16);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 16);
 
     @EventHandler
     public void onRender3D(EventRender3D event) {
-        if (!drawBox.getValue() || mc.world == null || mc.player == null || mc.gameRenderer == null || mc.gameRenderer.getCamera() == null) return;
+        if (!drawBox.getValue() || mc.level == null || mc.player == null || mc.gameRenderer == null || mc.gameRenderer.mainCamera() == null) return;
 
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
-        Matrix4f matrix = event.getMatrixStack().peek().getPositionMatrix();
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
+        Matrix4f matrix = event.getMatrixStack().last().pose();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
         VertexConsumer buffer = immediate.getBuffer(BOX_LAYER);
 
         int color = ColorUtil.fade(1);
@@ -60,12 +61,12 @@ public class HitBox extends Module {
 
         float exp = expand.getValue();
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity == mc.player || !(entity instanceof LivingEntity living) || !living.isAlive()) continue;
-            if (onlyPlayers.getValue() && !(entity instanceof PlayerEntity)) continue;
+            if (onlyPlayers.getValue() && !(entity instanceof Player)) continue;
             if (mc.player.distanceTo(entity) > 40.0F) continue;
 
-            Box box = entity.getBoundingBox().expand(exp);
+            AABB box = entity.getBoundingBox().inflate(exp);
             float x0 = (float) (box.minX - cam.x);
             float y0 = (float) (box.minY - cam.y);
             float z0 = (float) (box.minZ - cam.z);
@@ -76,7 +77,7 @@ public class HitBox extends Module {
             drawGradientBox(buffer, matrix, x0, y0, z0, x1, y1, z1, cB, cT);
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     private static void drawGradientBox(VertexConsumer b, Matrix4f m,
@@ -84,50 +85,50 @@ public class HitBox extends Module {
                                         float x1, float y1, float z1,
                                         int cB, int cT) {
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
 
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
 
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z0).color(cT);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
 
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
     }
 
-    private static final RenderPipeline BOX_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "hitbox_box"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline BOX_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "hitbox_box"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer BOX_LAYER = RenderLayer.of(
+    private static final RenderType BOX_LAYER = RenderType.create(
             "hitbox_box",
-            RenderSetup.builder(BOX_PIPELINE).expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(BOX_PIPELINE).createRenderSetup()
     );
 }

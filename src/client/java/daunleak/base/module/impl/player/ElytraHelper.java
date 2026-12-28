@@ -14,18 +14,18 @@ import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.impl.movement.Sprint;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.notification.NotificationManager;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.consume.UseAction;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "ElytraHelper",
@@ -66,7 +66,7 @@ public class ElytraHelper extends Module {
 
     private int slowingTicks;
     private boolean activeFireworkUse;
-    private Hand activeHand;
+    private InteractionHand activeHand;
     private int activeInventorySlot = -1;
     private int activeHotbarSlot = -1;
     private int activePreviousSlot = -1;
@@ -103,8 +103,8 @@ public class ElytraHelper extends Module {
 
     @EventHandler
     public void onBinding(final EventKey event) {
-        if (mc.currentScreen != null) return;
-        if (mc.player == null || mc.world == null) return;
+        if (mc.gui.screen() != null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (elytraBind.get() != -1 && event.getKey() == elytraBind.get()) {
             swapQueued = true;
@@ -123,13 +123,13 @@ public class ElytraHelper extends Module {
             }
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         } else if (!isBypass("Обычный") && (bypassTicks > 0 || grimStage > 0)) {
             if (mc.player == null) return;
             mc.player.setSprinting(false);
             e.setForward(0);
             e.setStrafe(0);
-            e.setInput(new PlayerInput(false, false, false, false, false, false, false));
+            e.setInput(new Input(false, false, false, false, false, false, false));
         }
     }
 
@@ -144,7 +144,7 @@ public class ElytraHelper extends Module {
 
     @EventHandler
     public void onUpdate(final EventUpdate ignored) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             resetGrim();
             resetLegitUse();
             return;
@@ -157,8 +157,8 @@ public class ElytraHelper extends Module {
 
         if (isBypass("Grim+") && grimStage > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
 
             switch (grimStage) {
@@ -197,7 +197,7 @@ public class ElytraHelper extends Module {
             return;
         }
 
-        currentChest = mc.player.getEquippedStack(EquipmentSlot.CHEST);
+        currentChest = mc.player.getItemBySlot(EquipmentSlot.CHEST);
 
         if (swapQueued) {
             swapQueued = false;
@@ -209,7 +209,7 @@ public class ElytraHelper extends Module {
             requestFirework();
         }
 
-        if (autoFly.getValue() && currentChest.isOf(Items.ELYTRA)) {
+        if (autoFly.getValue() && currentChest.is(Items.ELYTRA)) {
             tryTakeoff(currentChest);
         }
 
@@ -245,15 +245,15 @@ public class ElytraHelper extends Module {
     }
 
     private void executeGrimStep1() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimTargetSlot >= 9 && grimTargetSlot <= 35) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
             grimSwappedInventory = true;
         } else if (grimTargetSlot >= 0 && grimTargetSlot <= 8) {
             if (grimTargetSlot != originalSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(grimTargetSlot);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(grimTargetSlot));
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(grimTargetSlot));
                 }
                 grimChangedSelectedSlot = true;
             }
@@ -261,25 +261,25 @@ public class ElytraHelper extends Module {
     }
 
     private void executeGrimStep2() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         int hotbarSlot = grimChangedSelectedSlot ? grimTargetSlot : originalSelectedSlot;
-        mc.interactionManager.clickSlot(0, 6, hotbarSlot, SlotActionType.SWAP, mc.player);
+        mc.gameMode.handleContainerInput(0, 6, hotbarSlot, ContainerInput.SWAP, mc.player);
     }
 
     private void executeGrimStep3() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimSwappedInventory) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
         }
     }
 
     private void executeGrimStep4() {
-        if (mc.player != null && mc.player.networkHandler != null) {
+        if (mc.player != null && mc.player.connection != null) {
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(originalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(originalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         targetSlot = -1;
         grimTargetSlot = -1;
@@ -288,15 +288,15 @@ public class ElytraHelper extends Module {
     }
 
     private void resetGrim() {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            if (grimSwappedInventory && grimStage == 2 && mc.interactionManager != null) {
-                mc.interactionManager.clickSlot(0, grimTargetSlot, originalSelectedSlot, SlotActionType.SWAP, mc.player);
+        if (mc.player != null && mc.player.connection != null) {
+            if (grimSwappedInventory && grimStage == 2 && mc.gameMode != null) {
+                mc.gameMode.handleContainerInput(0, grimTargetSlot, originalSelectedSlot, ContainerInput.SWAP, mc.player);
             }
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(originalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(originalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(originalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         grimStage = 0;
         grimTargetSlot = -1;
@@ -305,7 +305,7 @@ public class ElytraHelper extends Module {
     }
 
     private int getTargetChestSlot() {
-        if (currentChest.isOf(Items.ELYTRA)) {
+        if (currentChest.is(Items.ELYTRA)) {
             int armorSlot = findChestplateSlot();
             if (armorSlot < 0) {
                 NotificationManager.send("Нет нагрудника!", NotificationManager.Type.WARNING, 2000);
@@ -329,17 +329,17 @@ public class ElytraHelper extends Module {
     }
 
     private void moveToChestSlot(int slot) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
 
         if (slot >= 0 && slot < 9) {
-            mc.interactionManager.clickSlot(0, 6, slot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 6, slot, ContainerInput.SWAP, mc.player);
         } else {
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, 6, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 6, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
         }
-        if (mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (mc.player.connection != null) {
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
     }
 
@@ -371,24 +371,24 @@ public class ElytraHelper extends Module {
     }
 
     private boolean launchFirework() {
-        if (!mc.player.isGliding()) return false;
+        if (!mc.player.isFallFlying()) return false;
         if (!hasFirework()) return false;
 
         return useFireworkLegit();
     }
 
     private boolean useFireworkLegit() {
-        if (mc.player == null || mc.interactionManager == null) return false;
+        if (mc.player == null || mc.gameMode == null) return false;
 
-        ItemStack mainHand = mc.player.getMainHandStack();
+        ItemStack mainHand = mc.player.getMainHandItem();
         if (mainHand.getItem() == Items.FIREWORK_ROCKET) {
-            startLegitUse(Hand.MAIN_HAND);
+            startLegitUse(InteractionHand.MAIN_HAND);
             return true;
         }
 
-        ItemStack offHand = mc.player.getOffHandStack();
+        ItemStack offHand = mc.player.getOffhandItem();
         if (offHand.getItem() == Items.FIREWORK_ROCKET) {
-            startLegitUse(Hand.OFF_HAND);
+            startLegitUse(InteractionHand.OFF_HAND);
             return true;
         }
 
@@ -409,7 +409,7 @@ public class ElytraHelper extends Module {
 
     private int findFireworkSlot(int start, int end) {
         for (int slot = start; slot <= end; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (!stack.isEmpty() && stack.getItem() == Items.FIREWORK_ROCKET) {
                 return slot;
             }
@@ -417,7 +417,7 @@ public class ElytraHelper extends Module {
         return -1;
     }
 
-    private void startLegitUse(Hand hand) {
+    private void startLegitUse(InteractionHand hand) {
         activeFireworkUse = true;
         activeHand = hand;
         activeInventorySlot = -1;
@@ -429,7 +429,7 @@ public class ElytraHelper extends Module {
 
     private void startLegitUseFromHotbar(int hotbarSlot) {
         activeFireworkUse = true;
-        activeHand = Hand.MAIN_HAND;
+        activeHand = InteractionHand.MAIN_HAND;
         activeInventorySlot = -1;
         activeHotbarSlot = hotbarSlot;
         activePreviousSlot = mc.player.getInventory().getSelectedSlot();
@@ -439,7 +439,7 @@ public class ElytraHelper extends Module {
 
     private void startLegitUseFromInventory(int inventorySlot) {
         activeFireworkUse = true;
-        activeHand = Hand.MAIN_HAND;
+        activeHand = InteractionHand.MAIN_HAND;
         activeInventorySlot = inventorySlot;
         activeHotbarSlot = findTemporaryHotbarSlot();
         activePreviousSlot = mc.player.getInventory().getSelectedSlot();
@@ -448,7 +448,7 @@ public class ElytraHelper extends Module {
     }
 
     private void processLegitUse() {
-        if (mc.player == null || mc.interactionManager == null || !activeFireworkUse) {
+        if (mc.player == null || mc.gameMode == null || !activeFireworkUse) {
             resetLegitUse();
             return;
         }
@@ -457,13 +457,13 @@ public class ElytraHelper extends Module {
             beginLegitUsePause();
 
             if (activeInventorySlot != -1) {
-                mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+                mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundContainerClosePacket(0));
                 }
             }
 
-            if (activeHand == Hand.MAIN_HAND) {
+            if (activeHand == InteractionHand.MAIN_HAND) {
                 selectHotbarSlot(activeHotbarSlot);
             }
 
@@ -474,8 +474,8 @@ public class ElytraHelper extends Module {
         if (activeStage == 1) {
             beginLegitUsePause();
 
-            mc.interactionManager.interactItem(mc.player, activeHand);
-            mc.player.swingHand(activeHand);
+            mc.gameMode.useItem(mc.player, activeHand);
+            mc.player.swing(activeHand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             activeStage = 2;
             return;
         }
@@ -500,14 +500,14 @@ public class ElytraHelper extends Module {
             return;
         }
 
-        if (activeHand == Hand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
+        if (activeHand == InteractionHand.MAIN_HAND && activePreviousSlot != -1 && activeStage > 0) {
             selectHotbarSlot(activePreviousSlot);
         }
 
-        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.interactionManager != null) {
-            mc.interactionManager.clickSlot(0, activeInventorySlot, activeHotbarSlot, SlotActionType.SWAP, mc.player);
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (activeInventorySlot != -1 && activeHotbarSlot != -1 && activeStage > 0 && mc.gameMode != null) {
+            mc.gameMode.handleContainerInput(0, activeInventorySlot, activeHotbarSlot, ContainerInput.SWAP, mc.player);
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundContainerClosePacket(0));
             }
         }
     }
@@ -524,31 +524,31 @@ public class ElytraHelper extends Module {
     private void beginLegitUsePause() {
         slowingTicks = Math.max(slowingTicks, 2);
 
-        if (mc.player == null || mc.player.networkHandler == null) {
+        if (mc.player == null || mc.player.connection == null) {
             return;
         }
 
-        mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
+        mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
 
         if (mc.player.isSprinting()) {
             mc.player.setSprinting(false);
-            mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
         }
     }
 
     private void restoreMovementInput() {
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 
     private void selectHotbarSlot(int slot) {
-        if (slot < 0 || slot > 8 || mc.player == null || mc.player.networkHandler == null) {
+        if (slot < 0 || slot > 8 || mc.player == null || mc.player.connection == null) {
             return;
         }
 
         mc.player.getInventory().setSelectedSlot(slot);
-        mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
     }
 
     private int findTemporaryHotbarSlot() {
@@ -559,12 +559,12 @@ public class ElytraHelper extends Module {
                 continue;
             }
 
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (stack.isEmpty()) {
                 return slot;
             }
 
-            if (stack.getUseAction() == UseAction.NONE) {
+            if (stack.getUseAnimation() == ItemUseAnimation.NONE) {
                 fallback = slot;
             }
         }
@@ -573,8 +573,8 @@ public class ElytraHelper extends Module {
     }
 
     private boolean canWaitForFlight() {
-        return currentChest.isOf(Items.ELYTRA)
-                || (mc.player != null && mc.player.getEquippedStack(EquipmentSlot.CHEST).isOf(Items.ELYTRA));
+        return currentChest.is(Items.ELYTRA)
+                || (mc.player != null && mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA));
     }
 
     private boolean hasFirework() {
@@ -582,26 +582,26 @@ public class ElytraHelper extends Module {
     }
 
     private void tryTakeoff(ItemStack chest) {
-        if (mc.player.isTouchingWater() || mc.player.isInLava()) return;
-        if (mc.player.isOnGround()) {
-            mc.player.jump();
-        } else if (isElytraUsable(chest) && !mc.player.isGliding() && !mc.player.getAbilities().flying) {
-            mc.player.startGliding();
-            mc.player.networkHandler.sendPacket(
-                    new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING)
+        if (mc.player.isInWater() || mc.player.isInLava()) return;
+        if (mc.player.onGround()) {
+            mc.player.jumpFromGround();
+        } else if (isElytraUsable(chest) && !mc.player.isFallFlying() && !mc.player.getAbilities().flying) {
+            mc.player.startFallFlying();
+            mc.player.connection.send(
+                    new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING)
             );
         }
     }
 
     private boolean isElytraUsable(ItemStack stack) {
-        return stack.getDamage() < stack.getMaxDamage() - 1;
+        return stack.getDamageValue() < stack.getMaxDamage() - 1;
     }
 
     private int findItemSlot(Item item) {
         if (mc.player == null) return -1;
         for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
-            if (stack.isOf(item)) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (stack.is(item)) {
                 return i < 9 ? i + 36 : i;
             }
         }
@@ -611,7 +611,7 @@ public class ElytraHelper extends Module {
     private int findChestplateSlot() {
         if (mc.player == null) return -1;
         for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             Item item = stack.getItem();
             if (item == Items.LEATHER_CHESTPLATE
                     || item == Items.CHAINMAIL_CHESTPLATE
@@ -637,12 +637,12 @@ public class ElytraHelper extends Module {
 
         if (mc.player != null) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
+                mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
             }
         }
     }
@@ -651,8 +651,8 @@ public class ElytraHelper extends Module {
         if (!sprintPaused) return;
         sprintPaused = false;
         Sprint.popPause();
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 

@@ -1,17 +1,16 @@
 package daunleak.base.utils.render.shader;
 
-import com.mojang.blaze3d.shaders.ShaderType;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
-
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 public final class ShaderStore {
 
@@ -38,12 +37,12 @@ public final class ShaderStore {
                 raw = decrypt(enc);
             }
         } else {
-            Identifier resId = Identifier.of(id.getNamespace(), "shaders/" + id.getPath() + "." + ext);
+            Identifier resId = Identifier.fromNamespaceAndPath(id.getNamespace(), "shaders/" + id.getPath() + "." + ext);
             raw = readResource(resId);
             if (raw == null) return null;
         }
 
-        Identifier owner = Identifier.of(id.getNamespace(), "shaders/" + id.getPath() + "." + ext);
+        Identifier owner = Identifier.fromNamespaceAndPath(id.getNamespace(), "shaders/" + id.getPath() + "." + ext);
         String resolved = resolveImports(raw, owner, new HashSet<>());
 
         return dedupeVersion(resolved);
@@ -101,8 +100,8 @@ public final class ShaderStore {
         if (lt >= 0 && gt > lt) {
 
             String ref = line.substring(lt + 1, gt).trim();
-            Identifier id = Identifier.of(ref);
-            return Identifier.of(id.getNamespace(), INCLUDE_DIR + id.getPath());
+            Identifier id = Identifier.parse(ref);
+            return Identifier.fromNamespaceAndPath(id.getNamespace(), INCLUDE_DIR + id.getPath());
         }
         int q1 = line.indexOf('"');
         int q2 = line.lastIndexOf('"');
@@ -112,20 +111,20 @@ public final class ShaderStore {
             String ownerPath = owner.getPath();
             int slash = ownerPath.lastIndexOf('/');
             String dir = slash >= 0 ? ownerPath.substring(0, slash + 1) : "";
-            return Identifier.of(owner.getNamespace(), dir + ref);
+            return Identifier.fromNamespaceAndPath(owner.getNamespace(), dir + ref);
         }
         return null;
     }
 
     private static String readResource(Identifier id) {
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
+            Minecraft mc = Minecraft.getInstance();
             if (mc == null) return null;
             ResourceManager rm = mc.getResourceManager();
             if (rm == null) return null;
             Optional<Resource> res = rm.getResource(id);
             if (res.isEmpty()) return null;
-            try (InputStream in = res.get().getInputStream()) {
+            try (InputStream in = res.get().open()) {
                 return new String(in.readAllBytes(), StandardCharsets.UTF_8);
             }
         } catch (Exception e) {

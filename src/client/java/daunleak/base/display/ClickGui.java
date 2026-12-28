@@ -1,6 +1,6 @@
 package daunleak.base.display;
 
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventKey;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -16,7 +16,7 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
         name = "Click Gui",
         desc = "Позволяет настроить вид GUI клиента",
         category = Category.RENDER,
-        key = GLFW.GLFW_KEY_RIGHT_SHIFT,
+        key = InputCodes.KEY_RIGHT_SHIFT,
         autoEnabled = true,
         allowDisable = false
 )
@@ -38,7 +38,7 @@ public class ClickGui extends Module {
     @EventHandler
     public void onKey(EventKey event) {
         if (event.getKey() > 0 && event.getKey() == getKey()) {
-            mc.setScreen(Client.get.clickGuiScreen());
+            mc.gui.setScreen(Client.get.clickGuiScreen());
         }
     }
 }

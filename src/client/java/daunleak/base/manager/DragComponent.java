@@ -1,5 +1,8 @@
 package daunleak.base.manager;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.MousePressEvent;
 import daunleak.base.manager.event_impl.MouseReleaseEvent;
@@ -16,13 +19,10 @@ import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
 import daunleak.base.utils.taskript.Script;
-import net.minecraft.client.util.InputUtil;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.util.Window;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.client.gui.screens.ChatScreen;
 import org.joml.Matrix3x2f;
 import org.joml.Vector2f;
 
@@ -57,13 +57,13 @@ public class DragComponent extends Component implements IMinecraft {
         Window window = mc.getWindow();
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
-        int screenWidth  = (int) (mc.getWindow().getScaledWidth()  / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth  = (int) (mc.getWindow().getGuiScaledWidth()  / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
-        boolean shouldRender = mc.currentScreen instanceof ChatScreen;
+        boolean shouldRender = mc.gui.screen() instanceof ChatScreen;
         if (!shouldRender) selected = null;
 
         initModules();
@@ -80,12 +80,12 @@ public class DragComponent extends Component implements IMinecraft {
         guidesV.clear();
         guidesH.clear();
 
-        boolean freeMove = InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
-                || InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_RIGHT_ALT);
+        boolean freeMove = InputConstants.isKeyDown(InputCodes.KEY_LEFT_ALT)
+                || InputConstants.isKeyDown(InputCodes.KEY_RIGHT_ALT);
 
         if (selected != null && selected.active) {
-            float mouseX = (float) (mc.mouse.getX() /  2);
-            float mouseY = (float) (mc.mouse.getY() /  2);
+            float mouseX = (float) (mc.mouseHandler.xpos() /  2);
+            float mouseY = (float) (mc.mouseHandler.ypos() /  2);
 
             float posX = mouseX + offset.x;
             float posY = mouseY + offset.y;
@@ -259,7 +259,7 @@ public class DragComponent extends Component implements IMinecraft {
         }
     }
 
-    private void handleSnaps(MatrixStack matrices, int color) {
+    private void handleSnaps(PoseStack matrices, int color) {
         double closest;
 
         for (Line snap : lines) {
@@ -365,7 +365,7 @@ public class DragComponent extends Component implements IMinecraft {
     }
 
     public Vector2f getMouse(double mouseX, double mouseY) {
-        return new Vector2f((float) (mouseX * mc.getWindow().getScaleFactor() / 2), (float) (mouseY * mc.getWindow().getScaleFactor() / 2));
+        return new Vector2f((float) (mouseX * mc.getWindow().getGuiScale() / 2), (float) (mouseY * mc.getWindow().getGuiScale() / 2));
     }
 
     @AllArgsConstructor

@@ -3,17 +3,15 @@ package daunleak.base.mixin;
 import com.mojang.authlib.GameProfile;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.*;
-import daunleak.base.manager.event_impl.*;
-import daunleak.base.module.impl.player.LockSlot;
 import daunleak.base.module.impl.player.NoPush;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.MovementType;
-import net.minecraft.util.math.Vec2f;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,12 +19,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import static daunleak.base.utils.annotation.IMinecraft.mc;
 
-@Mixin(ClientPlayerEntity.class)
-public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity  {
+@Mixin(LocalPlayer.class)
+public abstract class ClientPlayerEntityMixin extends AbstractClientPlayer  {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void onTickHead(CallbackInfo ci) {
@@ -36,24 +33,24 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
     @Shadow
     public abstract boolean isUsingItem();
 
-    public ClientPlayerEntityMixin(ClientWorld world, GameProfile profile) {
+    public ClientPlayerEntityMixin(ClientLevel world, GameProfile profile) {
         super(world, profile);
     }
 
-    @Redirect(method = "applyMovementSpeedFactors", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/math/Vec2f;multiply(F)Lnet/minecraft/util/math/Vec2f;", ordinal = 1))
-    private Vec2f cancelItemSlowdown(Vec2f vec2f, float multiplier) {
+    @Redirect(method = "modifyInput", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec2;scale(F)Lnet/minecraft/world/phys/Vec2;", ordinal = 1))
+    private Vec2 cancelItemSlowdown(Vec2 vec2f, float multiplier) {
         UsingItemEvent event = new UsingItemEvent(EventType.ON);
         event.hook();
 
-        if (event.isCancelled() && this.isUsingItem() && !this.hasVehicle()) {
-            return vec2f.multiply(1.0F);
+        if (event.isCancelled() && this.isUsingItem() && !this.isPassenger()) {
+            return vec2f.scale(1.0F);
         }
 
-        return vec2f.multiply(multiplier);
+        return vec2f.scale(multiplier);
     }
 
     @ModifyVariable(
-            method = "sendSprintingPacket()V",
+            method = "sendIsSprintingIfNeeded()V",
             at = @At(value = "STORE", ordinal = 0),
             ordinal = 0
     )
@@ -65,54 +62,45 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         return actionEvent.isSprintState();
     }
 
-    @Shadow public float renderPitch;
-    @Shadow public float renderYaw;
-    @Shadow public float lastRenderPitch;
-    @Shadow public float lastRenderYaw;
+    @Shadow public float xBob;
+    @Shadow public float yBob;
+    @Shadow public float xBobO;
+    @Shadow public float yBobO;
 
-    @Inject(method = "tickMovementInput", at = @At("TAIL"))
+    @Inject(method = "applyInput", at = @At("TAIL"))
     private void fixCameraRenderAngles(CallbackInfo ci) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.player != (Object) this) return;
-        Camera camera = mc.gameRenderer.getCamera();
-        renderPitch = lastRenderPitch + (camera.getPitch() - lastRenderPitch) * 0.5F;
-        renderYaw   = lastRenderYaw   + (camera.getYaw()   - lastRenderYaw)   * 0.5F;
+        Camera camera = mc.gameRenderer.mainCamera();
+        xBob = xBobO + (camera.xRot() - xBobO) * 0.5F;
+        yBob   = yBobO   + (camera.yRot()   - yBobO)   * 0.5F;
     }
 
-    @Inject(method = "sendMovementPackets", at = @At(value = "HEAD"), cancellable = true)
+    @Inject(method = "sendPosition", at = @At(value = "HEAD"), cancellable = true)
     private void preMotion(CallbackInfo ci) {
-        MotionEvent event = new MotionEvent(getX(), getY(), getZ(), getYaw(1), getPitch(1), isOnGround());
+        MotionEvent event = new MotionEvent(getX(), getY(), getZ(), getViewYRot(1), getViewXRot(1), onGround());
         event.hook();
         if (event.isCancelled()) ci.cancel();
     }
 
-    @Inject(method = "pushOutOfBlocks", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "moveTowardsClosestSpace", at = @At("HEAD"), cancellable = true)
     public void pushOutOfBlocks(double x, double z, CallbackInfo ci) {
         NoPush noPush = Client.get().moduleManager().get(NoPush.class);
         if (noPush.block.getValue() && noPush.isEnabled()) ci.cancel();
     }
 
-    @Inject(method = "dropSelectedItem", at = @At("HEAD"), cancellable = true)
-    private void onDropSelectedItem(boolean entireStack, CallbackInfoReturnable<Boolean> cir) {
-        LockSlot lockSlot = Client.get().moduleManager().get(LockSlot.class);
-        if (lockSlot == null || !lockSlot.isEnabled()) return;
-        int slot = mc.player.getInventory().getSelectedSlot();
-        if (lockSlot.isSlotLocked(slot) || lockSlot.isDropProtected(mc.player.getMainHandStack(), slot)) {
-            cir.setReturnValue(false);
-        }
-    }
-
     @Shadow
-    protected abstract void autoJump(float dx, float dz);
+    protected abstract void updateAutoJump(float dx, float dz);
 
-    @Inject(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/AbstractClientPlayerEntity;move(Lnet/minecraft/entity/MovementType;Lnet/minecraft/util/math/Vec3d;)V"), cancellable = true)
-    public void onMoveHook(MovementType movementType, Vec3d movement, CallbackInfo ci) {
+    @Inject(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"), cancellable = true)
+    public void onMoveHook(MoverType movementType, Vec3 movement, CallbackInfo ci) {
         MoveEvent event = new MoveEvent(movement);
         event.hook();
         double d = this.getX();
         double e = this.getZ();
         super.move(movementType, event.getMovement());
-        this.autoJump((float) (this.getX() - d), (float) (this.getZ() - e));
+        this.updateAutoJump((float) (this.getX() - d), (float) (this.getZ() - e));
+        this.addWalkedDistance((float) Math.hypot(this.getX() - d, this.getZ() - e) * 0.6F);
         new EventPostMove(Math.hypot(this.getX() - d, this.getZ() - e)).hook();
         ci.cancel();
     }

@@ -5,12 +5,11 @@ import daunleak.base.manager.rotation.RotationProcess;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.module.impl.combat.aura.RotationAura;
 import daunleak.base.utils.aura.BestPoint;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public class LegitRotation implements RotationAura {
     private float smoothedSpeed = 0.0f;
@@ -21,8 +20,8 @@ public class LegitRotation implements RotationAura {
 
     private boolean isYawOnTarget(LivingEntity target, float currentYaw) {
         if (mc.player == null || target == null) return false;
-        Vec3d eyePos = mc.player.getEyePos();
-        Box box = target.getBoundingBox();
+        Vec3 eyePos = mc.player.getEyePosition();
+        AABB box = target.getBoundingBox();
         double minDiff = Double.MAX_VALUE;
         double maxDiff = -Double.MAX_VALUE;
         double[] xs = new double[]{box.minX, box.maxX};
@@ -31,8 +30,8 @@ public class LegitRotation implements RotationAura {
             for (double z : zs) {
                 double dx = x - eyePos.x;
                 double dz = z - eyePos.z;
-                float cornerYaw = (float) ((MathHelper.atan2(dz, dx) * 57.29577951308232) - 90.0);
-                float diff = MathHelper.wrapDegrees(cornerYaw - currentYaw);
+                float cornerYaw = (float) ((Mth.atan2(dz, dx) * 57.29577951308232) - 90.0);
+                float diff = Mth.wrapDegrees(cornerYaw - currentYaw);
                 if (diff < minDiff) {
                     minDiff = diff;
                 }
@@ -51,30 +50,30 @@ public class LegitRotation implements RotationAura {
             return;
         }
 
-        float currentYaw = mc.player.getYaw();
+        float currentYaw = mc.player.getYRot();
         boolean isOnTarget = isYawOnTarget(target, currentYaw);
-        Vec3d targetPoint = BestPoint.getMultipoint(target, 128.0);
-        if (targetPoint == null || targetPoint.equals(Vec3d.ZERO)) {
+        Vec3 targetPoint = BestPoint.getMultipoint(target, 128.0);
+        if (targetPoint == null || targetPoint.equals(Vec3.ZERO)) {
             targetPoint = target.getBoundingBox().getCenter();
         }
 
-        Vec3d eyePos = mc.player.getEyePos();
+        Vec3 eyePos = mc.player.getEyePosition();
         double deltaX = targetPoint.x - eyePos.x;
         double deltaY = targetPoint.y - eyePos.y;
         double deltaZ = targetPoint.z - eyePos.z;
         double distance = Math.hypot(deltaX, deltaZ);
-        float targetYaw = (float) ((MathHelper.atan2(deltaZ, deltaX) * 57.29577951308232) - 90.0);
-        float targetPitch = (float) ((-MathHelper.atan2(deltaY, distance)) * 57.29577951308232);
+        float targetYaw = (float) ((Mth.atan2(deltaZ, deltaX) * 57.29577951308232) - 90.0);
+        float targetPitch = (float) ((-Mth.atan2(deltaY, distance)) * 57.29577951308232);
 
-        float yawDelta = MathHelper.wrapDegrees(targetYaw - currentYaw);
+        float yawDelta = Mth.wrapDegrees(targetYaw - currentYaw);
         float absDelta = Math.abs(yawDelta);
         float targetSpeed = 0.0f;
         if (!isOnTarget) {
             float randomFactor = ThreadLocalRandom.current().nextFloat(0.07f, 0.12f);
             float randomMaxSpeed = ThreadLocalRandom.current().nextFloat(0.9f, 1.5f);
-            targetSpeed = MathHelper.clamp(absDelta * randomFactor, 0.01f, randomMaxSpeed);
+            targetSpeed = Mth.clamp(absDelta * randomFactor, 0.01f, randomMaxSpeed);
         }
-        this.smoothedSpeed = MathHelper.lerp(0.12f, this.smoothedSpeed, targetSpeed);
+        this.smoothedSpeed = Mth.lerp(0.12f, this.smoothedSpeed, targetSpeed);
         if (this.smoothedSpeed < 0.0005f) {
             this.smoothedSpeed = 0.0f;
         }

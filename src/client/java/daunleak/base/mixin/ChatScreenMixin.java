@@ -1,14 +1,7 @@
 package daunleak.base.mixin;
 
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.input.KeyInput;
 import daunleak.base.Client;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -19,12 +12,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Collections;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 @Mixin(ChatScreen.class)
 public class ChatScreenMixin {
 
     @Shadow
-    protected TextFieldWidget chatField;
+    protected EditBox input;
 
     @Unique private List<String> Exclusive$suggestions = Collections.emptyList();
     @Unique private int Exclusive$selected = 0;
@@ -32,24 +32,24 @@ public class ChatScreenMixin {
     @Unique private int Exclusive$boxX, Exclusive$boxY, Exclusive$boxW, Exclusive$boxCount;
     @Unique private static final int Exclusive_LINE_H = 12;
 
-    @Inject(method = "sendMessage", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "handleChatInput", at = @At("HEAD"), cancellable = true)
     private void interceptMessage(String message, boolean addToHistory, CallbackInfo ci) {
         if (message.isEmpty()) return;
 
         char prefix = Client.get().commandManager().getPrefix();
         if (message.charAt(0) != prefix) return;
 
-        MinecraftClient.getInstance().inGameHud.getChatHud().addToMessageHistory(message);
+        Minecraft.getInstance().gui.hud.getChat().addRecentChat(message);
 
         ci.cancel();
         Client.get().commandManager().handleMessage(message);
     }
 
-    @Inject(method = "render", at = @At("TAIL"))
-    private void Exclusive$renderSuggestions(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    private void Exclusive$renderSuggestions(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         Exclusive$boxCount = 0;
 
-        String text = chatField.getText();
+        String text = input.getValue();
         char prefix = Client.get().commandManager().getPrefix();
         if (text.isEmpty() || text.charAt(0) != prefix) {
             Exclusive$suggestions = Collections.emptyList();
@@ -61,18 +61,18 @@ public class ChatScreenMixin {
 
         if (Exclusive$selected >= Exclusive$suggestions.size()) Exclusive$selected = 0;
 
-        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
+        Font tr = Minecraft.getInstance().font;
         int count = Math.min(Exclusive$suggestions.size(), 10);
 
         int width = 0;
         for (int i = 0; i < count; i++) {
-            width = Math.max(width, tr.getWidth(Exclusive$suggestions.get(i)));
+            width = Math.max(width, tr.width(Exclusive$suggestions.get(i)));
         }
         width += 6;
 
         int boxH = count * Exclusive_LINE_H;
-        int x = chatField.getX() - 2;
-        int y = chatField.getY() - boxH - 1;
+        int x = input.getX() - 2;
+        int y = input.getY() - boxH - 1;
 
         Exclusive$boxX = x;
         Exclusive$boxY = y;
@@ -86,26 +86,26 @@ public class ChatScreenMixin {
             int ly = y + i * Exclusive_LINE_H;
             boolean sel = i == Exclusive$selected;
             if (sel) context.fill(x, ly, x + width, ly + Exclusive_LINE_H, 0x55FFFFFF);
-            context.drawText(tr, Exclusive$suggestions.get(i), x + 3, ly + 2,
+            context.text(tr, Exclusive$suggestions.get(i), x + 3, ly + 2,
                     sel ? 0xFFFFFF55 : 0xFFBBBBBB, false);
         }
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
-    private void Exclusive$keyPressed(KeyInput input, CallbackInfoReturnable<Boolean> cir) {
+    private void Exclusive$keyPressed(KeyEvent input, CallbackInfoReturnable<Boolean> cir) {
         if (Exclusive$suggestions.isEmpty()) return;
         int n = Exclusive$suggestions.size();
 
-        switch (input.getKeycode()) {
-            case GLFW.GLFW_KEY_TAB -> {
+        switch (input.input()) {
+            case InputCodes.KEY_TAB -> {
                 Exclusive$apply(Exclusive$suggestions.get(Math.min(Exclusive$selected, n - 1)));
                 cir.setReturnValue(true);
             }
-            case GLFW.GLFW_KEY_UP -> {
+            case InputCodes.KEY_UP -> {
                 Exclusive$selected = (Exclusive$selected - 1 + n) % n;
                 cir.setReturnValue(true);
             }
-            case GLFW.GLFW_KEY_DOWN -> {
+            case InputCodes.KEY_DOWN -> {
                 Exclusive$selected = (Exclusive$selected + 1) % n;
                 cir.setReturnValue(true);
             }
@@ -114,7 +114,7 @@ public class ChatScreenMixin {
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void Exclusive$mouseClicked(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
+    private void Exclusive$mouseClicked(MouseButtonEvent click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
 
         int button = click.button();
 
@@ -135,8 +135,8 @@ public class ChatScreenMixin {
 
     @Unique
     private void Exclusive$apply(String suggestion) {
-        chatField.setText(suggestion);
-        chatField.setCursorToEnd(false);
+        input.setValue(suggestion);
+        input.moveCursorToEnd(false);
         Exclusive$selected = 0;
     }
 }

@@ -8,12 +8,12 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BindSetting;
 import daunleak.base.module.impl.combat.AttackAura;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 
 @ModuleInfo(
         name = "ClickFriend",
@@ -36,14 +36,14 @@ public class ClickFriend extends Module {
     }
 
     private void handleClick() {
-        if (mc.player == null || mc.crosshairTarget == null || mc.crosshairTarget.getType() != HitResult.Type.ENTITY) {
+        if (mc.player == null || mc.hitResult == null || mc.hitResult.getType() != HitResult.Type.ENTITY) {
             return;
         }
 
-        EntityHitResult entityHit = (EntityHitResult) mc.crosshairTarget;
+        EntityHitResult entityHit = (EntityHitResult) mc.hitResult;
         Entity target = entityHit.getEntity();
 
-        if (!(target instanceof PlayerEntity player)) {
+        if (!(target instanceof Player player)) {
             return;
         }
 
@@ -55,19 +55,19 @@ public class ClickFriend extends Module {
 
         if (AttackAura.target != null) return;
 
-        HitResult hitResult = mc.crosshairTarget;
+        HitResult hitResult = mc.hitResult;
         if (hitResult == null || hitResult.getType() != HitResult.Type.ENTITY) return;
 
         Entity entity = ((EntityHitResult) hitResult).getEntity();
-        if (!(entity instanceof PlayerEntity player1)) return;
+        if (!(entity instanceof Player player1)) return;
 
         String name = player1.getName().getString();
         if (Client.get().friendManager().isFriend(name)) {
             Client.get().friendManager().remove(name);
-            mc.player.sendMessage(Text.literal("Игрок " + name + " удален из друзей").formatted(Formatting.RED), true);
+            mc.player.sendSystemMessage(Component.literal("Игрок " + name + " удален из друзей").withStyle(ChatFormatting.RED));
         } else {
             Client.get().friendManager().add(name);
-            mc.player.sendMessage(Text.literal("Игрок " + name + " добавлен в друзья").formatted(Formatting.GREEN), true);
+            mc.player.sendSystemMessage(Component.literal("Игрок " + name + " добавлен в друзья").withStyle(ChatFormatting.GREEN));
         }
     }
 }

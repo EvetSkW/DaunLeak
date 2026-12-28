@@ -503,8 +503,8 @@ public class PartyManager implements IMinecraft {
     }
 
     private String getDimension() {
-        if (mc.world == null) return "overworld";
-        return mc.world.getRegistryKey().getValue().getPath();
+        if (mc.level == null) return "overworld";
+        return mc.level.dimension().identifier().getPath();
     }
 
     private JsonObject sendRequest(String endpoint, JsonObject body) {

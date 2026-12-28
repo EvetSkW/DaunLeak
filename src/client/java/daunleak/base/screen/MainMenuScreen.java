@@ -13,15 +13,15 @@ import daunleak.base.utils.render.Render2D;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.ScreenBlur;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
-import net.minecraft.client.gui.screen.option.OptionsScreen;
-import net.minecraft.client.gui.screen.world.SelectWorldScreen;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.level.storage.LevelStorage;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.LevelSummary;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -32,11 +32,11 @@ import java.util.concurrent.CompletableFuture;
 
 public class MainMenuScreen extends Screen implements IMinecraft {
 
-    private static final Identifier BG_TEX = Identifier.of("client", "textures/mainmenu/background.png");
-    private static final Identifier SINGLEPLAYER_TEX = Identifier.of("client", "textures/mainmenu/singleplayer.png");
-    private static final Identifier MULTIPLAYER_TEX = Identifier.of("client", "textures/mainmenu/multiplayer.png");
-    private static final Identifier ACCOUNT_TEX = Identifier.of("client", "textures/mainmenu/accountmanager.png");
-    private static final Identifier LOGO_TEX = Identifier.of("client", "textures/hud/logo.png");
+    private static final Identifier BG_TEX = Identifier.fromNamespaceAndPath("client", "textures/mainmenu/background.png");
+    private static final Identifier SINGLEPLAYER_TEX = Identifier.fromNamespaceAndPath("client", "textures/mainmenu/singleplayer.png");
+    private static final Identifier MULTIPLAYER_TEX = Identifier.fromNamespaceAndPath("client", "textures/mainmenu/multiplayer.png");
+    private static final Identifier ACCOUNT_TEX = Identifier.fromNamespaceAndPath("client", "textures/mainmenu/accountmanager.png");
+    private static final Identifier LOGO_TEX = Identifier.fromNamespaceAndPath("client", "textures/hud/logo.png");
 
     public final Animation alpha = new Animation();
 
@@ -64,7 +64,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
     private boolean exit = false;
 
     public MainMenuScreen() {
-        super(Text.literal("MainMenuScreen"));
+        super(Component.literal("MainMenuScreen"));
     }
 
     @Override
@@ -93,7 +93,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
                 "k",
                 "Играть →", "Play →",
                 false,
-                () -> mc.setScreen(new SelectWorldScreen(this))
+                () -> mc.gui.setScreen(new SelectWorldScreen(this))
         );
 
         multiplayerCard = new HeroCard(
@@ -103,7 +103,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
                 "j",
                 "Играть →", "Play →",
                 true,
-                () -> mc.setScreen(new MultiplayerScreen(this))
+                () -> mc.gui.setScreen(new JoinMultiplayerScreen(this))
         );
 
         String username = getPlayerUsername();
@@ -118,7 +118,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
                 "m",
                 "Выбрать →", "Select →",
                 false,
-                () -> mc.setScreen(new AltManagerScreen(this))
+                () -> mc.gui.setScreen(new AltManagerScreen(this))
         );
 
         heroCards.add(singleplayerCard);
@@ -126,19 +126,19 @@ public class MainMenuScreen extends Screen implements IMinecraft {
         heroCards.add(accountCard);
 
         settingsPill = new BottomPill("Настройки", "Settings", "l", false,
-                () -> mc.setScreen(new OptionsScreen(this, mc.options)));
+                () -> mc.gui.setScreen(new OptionsScreen(this, mc.options)));
         bottomPills.add(settingsPill);
 
-        exitPill = new BottomPill("Выход", "Exit", "i", true, () -> mc.scheduleStop());
+        exitPill = new BottomPill("Выход", "Exit", "i", true, () -> mc.stop());
         bottomPills.add(exitPill);
     }
 
     private void loadLastWorldInfo() {
         if (mc == null) return;
         try {
-            LevelStorage storage = mc.getLevelStorage();
+            LevelStorageSource storage = mc.getLevelSource();
             if (storage == null) return;
-            LevelStorage.LevelList levelList = storage.getLevelList();
+            LevelStorageSource.LevelCandidates levelList = storage.findLevelCandidates();
             if (levelList.isEmpty()) {
                 cachedSingleplayerSubRu = "Нет миров • Создать";
                 cachedSingleplayerSubEn = "No worlds • Create";
@@ -148,15 +148,15 @@ public class MainMenuScreen extends Screen implements IMinecraft {
                 return;
             }
 
-            storage.loadSummaries(levelList).thenAccept(summaries -> {
+            storage.loadLevelSummaries(levelList).thenAccept(summaries -> {
                 if (summaries != null && !summaries.isEmpty()) {
                     List<LevelSummary> sorted = new ArrayList<>(summaries);
                     sorted.sort((a, b) -> Long.compare(b.getLastPlayed(), a.getLastPlayed()));
                     LevelSummary latest = sorted.get(0);
 
-                    String worldName = latest.getDisplayName();
+                    String worldName = latest.getLevelName();
                     if (worldName == null || worldName.trim().isEmpty()) {
-                        worldName = latest.getName();
+                        worldName = latest.getLevelId();
                     }
                     if (worldName == null || worldName.trim().isEmpty()) {
                         worldName = "Мир";
@@ -304,17 +304,17 @@ public class MainMenuScreen extends Screen implements IMinecraft {
     }
 
     private String getPlayerUsername() {
-        if (mc.getSession() != null && mc.getSession().getUsername() != null && !mc.getSession().getUsername().isEmpty()) {
-            return mc.getSession().getUsername();
+        if (mc.getUser() != null && mc.getUser().getName() != null && !mc.getUser().getName().isEmpty()) {
+            return mc.getUser().getName();
         }
         return "del1very";
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {}
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         closeCheck();
         mouseX = (int) (mouseX / scaleFix);
         mouseY = (int) (mouseY / scaleFix);
@@ -327,15 +327,15 @@ public class MainMenuScreen extends Screen implements IMinecraft {
         renderOverlay(context);
     }
 
-    public void renderOverlay(DrawContext context) {
+    public void renderOverlay(GuiGraphicsExtractor context) {
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        int screenWidth  = (int) (mc.getWindow().getScaledWidth()  / scaleFix);
-        int screenHeight = (int) (mc.getWindow().getScaledHeight() / scaleFix);
+        int screenWidth  = (int) (mc.getWindow().getGuiScaledWidth()  / scaleFix);
+        int screenHeight = (int) (mc.getWindow().getGuiScaledHeight() / scaleFix);
 
-        if (context != null) context.getMatrices().pushMatrix();
+        if (context != null) context.pose().pushMatrix();
         Render2D.beginOverlay();
 
         float alphaVal = this.alpha.get();
@@ -380,7 +380,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
         drawTopLeftBranding(alphaVal);
 
         Render2D.endOverlay();
-        if (context != null) context.getMatrices().popMatrix();
+        if (context != null) context.pose().popMatrix();
     }
 
     private void drawTopLeftBranding(float alphaVal) {
@@ -453,7 +453,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         float mouseX = (float) (click.x() / scaleFix);
         float mouseY = (float) (click.y() / scaleFix);
         int button = click.button();
@@ -490,17 +490,17 @@ public class MainMenuScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Override
-    public boolean mouseReleased(Click click) {
+    public boolean mouseReleased(MouseButtonEvent click) {
         return super.mouseReleased(click);
     }
 
     @Override
-    public boolean shouldPause() { return false; }
+    public boolean isPauseScreen() { return false; }
 
     @Override
     public boolean shouldCloseOnEsc() {
@@ -519,7 +519,7 @@ public class MainMenuScreen extends Screen implements IMinecraft {
     private void closeCheck() {
         if (exit && alpha.isFinished()) {
             MenuMusicManager.get().stop();
-            close();
+            onClose();
             alpha.run(0, 0.4F, Easings.SINE_OUT);
             exit = false;
         }

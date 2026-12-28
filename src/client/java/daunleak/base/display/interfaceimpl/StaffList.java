@@ -1,5 +1,6 @@
 package daunleak.base.display.interfaceimpl;
 
+import java.util.Optional;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.manager.event_impl.MousePressEvent;
@@ -16,17 +17,16 @@ import daunleak.base.utils.render.Draw;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.scoreboard.Team;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.GameMode;
-
 import java.util.*;
 import java.util.regex.Pattern;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.scores.PlayerTeam;
 
 public class StaffList implements IMinecraft {
 
@@ -89,7 +89,7 @@ public class StaffList implements IMinecraft {
     }
 
     public void onRender(DragSetting dragSetting, InterFace interFace, EventDisplay eventDisplay) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         float S = InterFace.getInstance().sizeHud.getValue() * 1.0F;
         float RADIUS = 4.5F * S;
@@ -110,7 +110,7 @@ public class StaffList implements IMinecraft {
             lastStaffUpdate = now;
         }
 
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
         boolean hasRealStaff = displayedStaffs.values().stream().anyMatch(d -> !d.isPreview && (d.active || d.animation.get() > 0.01f));
         boolean isPreviewMode = isChat && !hasRealStaff;
 
@@ -239,7 +239,7 @@ public class StaffList implements IMinecraft {
 
                 float headX = x + CARD_PAD_X;
                 float headY = currentItemY + (ROW_H - HEAD_SIZE) / 2.0F;
-                PlayerEntity playerEntity = getPlayerInWorld(name);
+                Player playerEntity = getPlayerInWorld(name);
                 drawPlayerHead(name, playerEntity, headX, headY, HEAD_SIZE, rowAlpha, S);
 
                 // Префикс + Никнейм
@@ -304,28 +304,28 @@ public class StaffList implements IMinecraft {
 
     private void updateStaffCache(float fontSize) {
         Set<String> activeStaff = new HashSet<>();
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         String selfName = mc.player.getName().getString();
 
         // 1. Поиск по Scoreboard Teams
-        for (Team team : mc.world.getScoreboard().getTeams()) {
-            Text prefixText = team.getPrefix();
+        for (PlayerTeam team : mc.level.getScoreboard().getPlayerTeams()) {
+            Component prefixText = team.getPlayerPrefix();
             String prefixStr = prefixText != null ? prefixText.getString() : "";
             boolean isStaffTeam = matchesStaffPrefix(prefixStr);
 
-            for (String name : team.getPlayerList()) {
+            for (String name : team.getPlayers()) {
                 if (!namePattern.matcher(name).matches() || isBot(name) || name.equalsIgnoreCase(selfName)) continue;
 
-                PlayerListEntry info = getPlayerListEntry(name);
-                PlayerEntity inWorld = getPlayerInWorld(name);
+                PlayerInfo info = getPlayerListEntry(name);
+                Player inWorld = getPlayerInWorld(name);
                 if (info == null && inWorld == null) continue;
 
                 if (isStaffTeam) {
                     activeStaff.add(name.toLowerCase());
 
                     boolean vanish = info == null;
-                    boolean isGM3 = info != null && info.getGameMode() == GameMode.SPECTATOR;
+                    boolean isGM3 = info != null && info.getGameMode() == GameType.SPECTATOR;
                     boolean isNear = isPlayerWithinRadius(name, 50.0f);
                     String status = vanish ? "VANISH" : isGM3 ? "GM3" : isNear ? "NEAR" : "ONLINE";
 
@@ -349,19 +349,19 @@ public class StaffList implements IMinecraft {
         }
 
         // 2. Поиск по TabList (PlayerListEntry DisplayName / Prefix)
-        if (mc.getNetworkHandler() != null) {
-            for (PlayerListEntry entry : mc.getNetworkHandler().getPlayerList()) {
+        if (mc.getConnection() != null) {
+            for (PlayerInfo entry : mc.getConnection().getOnlinePlayers()) {
                 String name = entry.getProfile().name();
                 if (name == null || !namePattern.matcher(name).matches() || isBot(name) || name.equalsIgnoreCase(selfName)) continue;
                 String lowerName = name.toLowerCase();
                 if (activeStaff.contains(lowerName)) continue;
 
-                Text displayName = entry.getDisplayName();
-                Team team = entry.getScoreboardTeam();
-                Text prefix = team != null ? team.getPrefix() : null;
+                Component displayName = entry.getTabListDisplayName();
+                PlayerTeam team = entry.getTeam();
+                Component prefix = team != null ? team.getPlayerPrefix() : null;
 
                 boolean staffMatch = false;
-                Text staffPrefixText = null;
+                Component staffPrefixText = null;
 
                 if (displayName != null && matchesStaffPrefix(displayName.getString())) {
                     staffMatch = true;
@@ -373,7 +373,7 @@ public class StaffList implements IMinecraft {
 
                 if (staffMatch) {
                     activeStaff.add(lowerName);
-                    boolean isGM3 = entry.getGameMode() == GameMode.SPECTATOR;
+                    boolean isGM3 = entry.getGameMode() == GameType.SPECTATOR;
                     boolean isNear = isPlayerWithinRadius(name, 50.0f);
                     String status = isGM3 ? "GM3" : isNear ? "NEAR" : "ONLINE";
 
@@ -401,8 +401,8 @@ public class StaffList implements IMinecraft {
             String lowerName = staffName.toLowerCase();
             if (lowerName.equalsIgnoreCase(selfName) || isBot(staffName)) continue;
 
-            PlayerListEntry info = getPlayerListEntry(staffName);
-            PlayerEntity inWorld = getPlayerInWorld(staffName);
+            PlayerInfo info = getPlayerListEntry(staffName);
+            Player inWorld = getPlayerInWorld(staffName);
 
             if (info == null && inWorld == null) continue;
 
@@ -411,7 +411,7 @@ public class StaffList implements IMinecraft {
             activeStaff.add(lowerName);
 
             boolean vanish = info == null;
-            boolean isGM3 = info != null && info.getGameMode() == GameMode.SPECTATOR;
+            boolean isGM3 = info != null && info.getGameMode() == GameType.SPECTATOR;
             boolean isNear = isPlayerWithinRadius(staffName, 50.0f);
             String status = vanish ? "VANISH" : isGM3 ? "GM3" : isNear ? "NEAR" : "ONLINE";
 
@@ -455,12 +455,12 @@ public class StaffList implements IMinecraft {
         return false;
     }
 
-    private List<PrefixSegment> parsePrefix(Text prefix, float fontSize) {
+    private List<PrefixSegment> parsePrefix(Component prefix, float fontSize) {
         Font font = Fonts.sf_bold;
         List<PrefixSegment> segments = new ArrayList<>();
         prefix.visit((style, string) -> {
             if (string != null && !string.isEmpty()) {
-                int color = style.getColor() != null ? style.getColor().getRgb() : 0xFFFFFF;
+                int color = style.getColor() != null ? style.getColor().getValue() : 0xFFFFFF;
                 PrefixSegment seg = new PrefixSegment(string, color);
                 seg.width = font.getWidth(string, fontSize);
                 segments.add(seg);
@@ -481,9 +481,9 @@ public class StaffList implements IMinecraft {
         data.nameWidth = font.getWidth(name, fontSize);
     }
 
-    private PlayerListEntry getPlayerListEntry(String name) {
-        if (mc.getNetworkHandler() == null) return null;
-        for (PlayerListEntry entry : mc.getNetworkHandler().getPlayerList()) {
+    private PlayerInfo getPlayerListEntry(String name) {
+        if (mc.getConnection() == null) return null;
+        for (PlayerInfo entry : mc.getConnection().getOnlinePlayers()) {
             if (entry.getProfile().name().equalsIgnoreCase(name)) {
                 return entry;
             }
@@ -491,9 +491,9 @@ public class StaffList implements IMinecraft {
         return null;
     }
 
-    private PlayerEntity getPlayerInWorld(String name) {
-        if (mc.world == null) return null;
-        for (PlayerEntity player : mc.world.getPlayers()) {
+    private Player getPlayerInWorld(String name) {
+        if (mc.level == null) return null;
+        for (Player player : mc.level.players()) {
             if (player.getName().getString().equalsIgnoreCase(name)) {
                 return player;
             }
@@ -503,7 +503,7 @@ public class StaffList implements IMinecraft {
 
     private boolean isPlayerWithinRadius(String name, float radius) {
         if (mc.player == null) return false;
-        PlayerEntity entity = getPlayerInWorld(name);
+        Player entity = getPlayerInWorld(name);
         if (entity == null) return false;
         return mc.player.distanceTo(entity) <= radius;
     }
@@ -556,13 +556,13 @@ public class StaffList implements IMinecraft {
         }
     }
 
-    private void drawPlayerHead(String name, PlayerEntity player, float x, float y, float size, float alpha, float S) {
+    private void drawPlayerHead(String name, Player player, float x, float y, float size, float alpha, float S) {
         if (alpha <= 0.01f) return;
 
         float radius = 2.0F * S;
         RenderUtil.Render2D.rect(x, y, size, size, ColorUtil.getColor(25, 25, 30, (int) (180 * alpha)), radius);
 
-        net.minecraft.entity.player.SkinTextures textures = getPlayerSkinTextures(name, player);
+        net.minecraft.world.entity.player.PlayerSkin textures = getPlayerSkinTextures(name, player);
         if (textures != null && textures.body() != null) {
             Identifier skinId = textures.body().texturePath();
             if (skinId != null) {
@@ -573,7 +573,7 @@ public class StaffList implements IMinecraft {
             }
         }
 
-        Identifier defSkin = net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(UUID.nameUUIDFromBytes(name.getBytes())).body().texturePath();
+        Identifier defSkin = net.minecraft.client.resources.DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(name.getBytes())).body().texturePath();
         if (defSkin != null) {
             int color = ColorUtil.getColor(255, alpha);
             Draw.texture(defSkin, x, y, size, size, 0.125f, 0.125f, 0.25f, 0.25f, color, 0f, radius);
@@ -581,31 +581,31 @@ public class StaffList implements IMinecraft {
         }
     }
 
-    private net.minecraft.entity.player.SkinTextures getPlayerSkinTextures(String name, PlayerEntity player) {
+    private net.minecraft.world.entity.player.PlayerSkin getPlayerSkinTextures(String name, Player player) {
         try {
-            if (player instanceof net.minecraft.client.network.AbstractClientPlayerEntity clientPlayer) {
-                net.minecraft.entity.player.SkinTextures textures = clientPlayer.getSkin();
+            if (player instanceof net.minecraft.client.player.AbstractClientPlayer clientPlayer) {
+                net.minecraft.world.entity.player.PlayerSkin textures = clientPlayer.getSkin();
                 if (textures != null) {
                     return textures;
                 }
             }
 
-            if (mc.getNetworkHandler() != null && name != null) {
-                PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(name);
-                if (entry != null && entry.getSkinTextures() != null) {
-                    return entry.getSkinTextures();
+            if (mc.getConnection() != null && name != null) {
+                PlayerInfo entry = mc.getConnection().getPlayerInfo(name);
+                if (entry != null && entry.getSkin() != null) {
+                    return entry.getSkin();
                 }
             }
 
             if (player != null && player.getGameProfile() != null) {
-                return net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(player.getGameProfile());
+                return net.minecraft.client.resources.DefaultPlayerSkin.get(player.getGameProfile());
             }
 
             if (name != null && !name.isEmpty()) {
-                return net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(UUID.nameUUIDFromBytes(name.getBytes()));
+                return net.minecraft.client.resources.DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(name.getBytes()));
             }
         } catch (Exception ignored) {
         }
-        return net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(UUID.randomUUID());
+        return net.minecraft.client.resources.DefaultPlayerSkin.get(UUID.randomUUID());
     }
 }

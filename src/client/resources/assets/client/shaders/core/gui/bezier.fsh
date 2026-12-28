@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -9,13 +10,13 @@ layout(std140) uniform DynamicTransforms {
 
 uniform sampler2D Sampler0;   // 4x1 data-текстура: контрольные точки P0..P3, нормированные в квад (16-бит на ось)
 
-in vec4 vertexColor;
-in vec2 quadCoord;
-in float bodyThick;
-in float glowRadius;
-in float phase;
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec2 quadCoord;
+layout(location = 2) in float bodyThick;
+layout(location = 3) in float glowRadius;
+layout(location = 4) in float phase;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 const int STEPS = 40;
 

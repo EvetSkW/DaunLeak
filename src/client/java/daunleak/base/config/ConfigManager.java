@@ -8,7 +8,6 @@ import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.settings.Setting;
 import daunleak.base.module.api.settings.impl.*;
-import daunleak.base.module.api.settings.impl.*;
 import daunleak.base.module.impl.utils.UnHook;
 
 import java.io.*;

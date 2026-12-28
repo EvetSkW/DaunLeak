@@ -1,14 +1,14 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Identifier;
-
 import java.util.Locale;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.Hud;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.alchemy.PotionContents;
 
 public class EffectIconUtil {
 
@@ -16,67 +16,67 @@ public class EffectIconUtil {
         if (text != null && !text.isEmpty()) {
             String lower = text.toLowerCase(Locale.ROOT);
             if (lower.contains("гнев") || lower.contains("силы") || lower.contains("сила") || lower.contains("strength")) {
-                return InGameHud.getEffectTexture(StatusEffects.STRENGTH);
+                return Hud.getMobEffectSprite(MobEffects.STRENGTH);
             }
             if (lower.contains("ассасин") || lower.contains("скорост") || lower.contains("speed")) {
-                return InGameHud.getEffectTexture(StatusEffects.SPEED);
+                return Hud.getMobEffectSprite(MobEffects.SPEED);
             }
             if (lower.contains("снотвор") || lower.contains("замедлен") || lower.contains("slowness")) {
-                return InGameHud.getEffectTexture(StatusEffects.SLOWNESS);
+                return Hud.getMobEffectSprite(MobEffects.SLOWNESS);
             }
             if (lower.contains("радиаци") || lower.contains("отравлен") || lower.contains("poison")) {
-                return InGameHud.getEffectTexture(StatusEffects.POISON);
+                return Hud.getMobEffectSprite(MobEffects.POISON);
             }
             if (lower.contains("палладин") || lower.contains("паладин") || lower.contains("сопротивлен") || lower.contains("resistance")) {
-                return InGameHud.getEffectTexture(StatusEffects.RESISTANCE);
+                return Hud.getMobEffectSprite(MobEffects.RESISTANCE);
             }
             if (lower.contains("святая") || lower.contains("святой") || lower.contains("регенерат") || lower.contains("регенераци") || lower.contains("исцелен") || lower.contains("healing")) {
-                return InGameHud.getEffectTexture(StatusEffects.REGENERATION);
+                return Hud.getMobEffectSprite(MobEffects.REGENERATION);
             }
             if (lower.contains("огнестойк") || lower.contains("fire_res")) {
-                return InGameHud.getEffectTexture(StatusEffects.FIRE_RESISTANCE);
+                return Hud.getMobEffectSprite(MobEffects.FIRE_RESISTANCE);
             }
             if (lower.contains("невидим") || lower.contains("invis")) {
-                return InGameHud.getEffectTexture(StatusEffects.INVISIBILITY);
+                return Hud.getMobEffectSprite(MobEffects.INVISIBILITY);
             }
             if (lower.contains("поглощен") || lower.contains("absorp")) {
-                return InGameHud.getEffectTexture(StatusEffects.ABSORPTION);
+                return Hud.getMobEffectSprite(MobEffects.ABSORPTION);
             }
             if (lower.contains("иссушен") || lower.contains("wither")) {
-                return InGameHud.getEffectTexture(StatusEffects.WITHER);
+                return Hud.getMobEffectSprite(MobEffects.WITHER);
             }
             if (lower.contains("ночн") || lower.contains("night_vis")) {
-                return InGameHud.getEffectTexture(StatusEffects.NIGHT_VISION);
+                return Hud.getMobEffectSprite(MobEffects.NIGHT_VISION);
             }
             if (lower.contains("свечен") || lower.contains("glow")) {
-                return InGameHud.getEffectTexture(StatusEffects.GLOWING);
+                return Hud.getMobEffectSprite(MobEffects.GLOWING);
             }
             if (lower.contains("прыгуч") || lower.contains("jump")) {
-                return InGameHud.getEffectTexture(StatusEffects.JUMP_BOOST);
+                return Hud.getMobEffectSprite(MobEffects.JUMP_BOOST);
             }
             if (lower.contains("спешк") || lower.contains("haste")) {
-                return InGameHud.getEffectTexture(StatusEffects.HASTE);
+                return Hud.getMobEffectSprite(MobEffects.HASTE);
             }
             if (lower.contains("слепот") || lower.contains("blind")) {
-                return InGameHud.getEffectTexture(StatusEffects.BLINDNESS);
+                return Hud.getMobEffectSprite(MobEffects.BLINDNESS);
             }
             if (lower.contains("слабост") || lower.contains("weak")) {
-                return InGameHud.getEffectTexture(StatusEffects.WEAKNESS);
+                return Hud.getMobEffectSprite(MobEffects.WEAKNESS);
             }
             if (lower.contains("тошнот") || lower.contains("nausea")) {
-                return InGameHud.getEffectTexture(StatusEffects.NAUSEA);
+                return Hud.getMobEffectSprite(MobEffects.NAUSEA);
             }
             if (lower.contains("левитаци") || lower.contains("levitation")) {
-                return InGameHud.getEffectTexture(StatusEffects.LEVITATION);
+                return Hud.getMobEffectSprite(MobEffects.LEVITATION);
             }
         }
 
         if (stack != null && !stack.isEmpty()) {
-            PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
             if (contents != null) {
-                for (StatusEffectInstance inst : contents.getEffects()) {
-                    if (inst != null && inst.getEffectType() != null) {
-                        return InGameHud.getEffectTexture(inst.getEffectType());
+                for (MobEffectInstance inst : contents.getAllEffects()) {
+                    if (inst != null && inst.getEffect() != null) {
+                        return Hud.getMobEffectSprite(inst.getEffect());
                     }
                 }
             }

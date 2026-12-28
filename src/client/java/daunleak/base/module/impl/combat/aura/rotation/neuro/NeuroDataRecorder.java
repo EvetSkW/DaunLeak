@@ -9,15 +9,14 @@ import daunleak.base.utils.aura.GCD;
 import lombok.Getter;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import java.io.BufferedWriter;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -41,7 +40,7 @@ public final class NeuroDataRecorder {
     private static final double[] VIS_Y = new double[]{0.15, 0.4, 0.65, 0.9};
     private static final double[] VIS_Z = new double[]{0.2, 0.5, 0.8};
 
-    private final MinecraftClient client = MinecraftClient.getInstance();
+    private final Minecraft client = Minecraft.getInstance();
     private BufferedWriter writer;
     private Path currentFile;
     private String name = "session";
@@ -128,14 +127,14 @@ public final class NeuroDataRecorder {
 
     @EventHandler
     public void onTick(EventTick event) {
-        if (this.client.player == null || this.client.world == null || this.writer == null || !this.recording) {
+        if (this.client.player == null || this.client.level == null || this.writer == null || !this.recording) {
             return;
         }
         ++this.tick;
         boolean clean = !FreeLookUtil.active;
-        float yaw = FreeLookUtil.active ? FreeLookUtil.freeYaw : this.client.player.getYaw();
-        float pitch = FreeLookUtil.active ? FreeLookUtil.freePitch : this.client.player.getPitch();
-        float dyaw = this.hasPrevRotation ? MathHelper.wrapDegrees(yaw - this.prevYaw) : 0.0f;
+        float yaw = FreeLookUtil.active ? FreeLookUtil.freeYaw : this.client.player.getYRot();
+        float pitch = FreeLookUtil.active ? FreeLookUtil.freePitch : this.client.player.getXRot();
+        float dyaw = this.hasPrevRotation ? Mth.wrapDegrees(yaw - this.prevYaw) : 0.0f;
         float dpitch = this.hasPrevRotation ? pitch - this.prevPitch : 0.0f;
         this.prevYaw = yaw;
         this.prevPitch = pitch;
@@ -159,9 +158,9 @@ public final class NeuroDataRecorder {
         if (attacked) {
             ++this.hitCount;
         }
-        Vec3d eyePos = this.client.player.getEyePos();
-        Box box = target == null ? null : target.getBoundingBox();
-        Vec3d diff = box == null ? Vec3d.ZERO : box.getCenter().subtract(eyePos);
+        Vec3 eyePos = this.client.player.getEyePosition();
+        AABB box = target == null ? null : target.getBoundingBox();
+        Vec3 diff = box == null ? Vec3.ZERO : box.getCenter().subtract(eyePos);
         try {
             this.writer.write(String.format(
                     Locale.ROOT,
@@ -178,14 +177,14 @@ public final class NeuroDataRecorder {
                     diff.x,
                     diff.y,
                     diff.z,
-                    box == null ? 0.0 : box.getLengthX(),
-                    box == null ? 0.0 : box.getLengthY(),
+                    box == null ? 0.0 : box.getXsize(),
+                    box == null ? 0.0 : box.getYsize(),
                     box == null ? -1.0 : NeuroRotation.distanceToBox(eyePos, box),
                     target != null && this.isTargetVisible(target) ? 1 : 0,
                     box != null && this.isTargetOnScreen(yaw, pitch, box) ? 1 : 0,
                     attacked ? 1 : 0,
                     target == null ? -1.0f : target.getHealth(),
-                    this.client.player.isOnGround() ? 1 : 0,
+                    this.client.player.onGround() ? 1 : 0,
                     this.client.player.isSprinting() ? 1 : 0
             ));
             ++this.sessionTicks;
@@ -200,19 +199,19 @@ public final class NeuroDataRecorder {
     }
 
     private LivingEntity findTarget() {
-        if (this.client.player == null || this.client.world == null) {
+        if (this.client.player == null || this.client.level == null) {
             return null;
         }
-        Vec3d eyePos = this.client.player.getEyePos();
+        Vec3 eyePos = this.client.player.getEyePosition();
         if (this.hitTargetId >= 0 && this.tick - this.hitTick <= 60) {
-            Entity ent = this.client.world.getEntityById(this.hitTargetId);
+            Entity ent = this.client.level.getEntity(this.hitTargetId);
             if (ent instanceof LivingEntity living && living.isAlive() && NeuroRotation.distanceToBox(eyePos, living.getBoundingBox()) <= 5.0) {
                 return living;
             }
         }
         LivingEntity closest = null;
         double minDst = 5.0;
-        for (Entity ent : this.client.world.getEntities()) {
+        for (Entity ent : this.client.level.entitiesForRendering()) {
             if (ent instanceof LivingEntity living && living != this.client.player && living.isAlive()) {
                 double dst = NeuroRotation.distanceToBox(eyePos, living.getBoundingBox());
                 if (dst <= minDst && this.isTargetVisible(living)) {
@@ -225,24 +224,24 @@ public final class NeuroDataRecorder {
     }
 
     private boolean isTargetVisible(LivingEntity target) {
-        if (this.client.player == null || this.client.world == null) {
+        if (this.client.player == null || this.client.level == null) {
             return false;
         }
-        Box box = target.getBoundingBox();
-        Vec3d eyePos = this.client.player.getEyePos();
+        AABB box = target.getBoundingBox();
+        Vec3 eyePos = this.client.player.getEyePosition();
         for (double fx : VIS_X) {
             for (double fy : VIS_Y) {
                 for (double fz : VIS_Z) {
-                    Vec3d point = new Vec3d(
-                            MathHelper.lerp(fx, box.minX, box.maxX),
-                            MathHelper.lerp(fy, box.minY, box.maxY),
-                            MathHelper.lerp(fz, box.minZ, box.maxZ)
+                    Vec3 point = new Vec3(
+                            Mth.lerp(fx, box.minX, box.maxX),
+                            Mth.lerp(fy, box.minY, box.maxY),
+                            Mth.lerp(fz, box.minZ, box.maxZ)
                     );
-                    HitResult hit = this.client.world.raycast(new RaycastContext(
+                    HitResult hit = this.client.level.clip(new ClipContext(
                             eyePos,
                             point,
-                            RaycastContext.ShapeType.COLLIDER,
-                            RaycastContext.FluidHandling.NONE,
+                            ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE,
                             this.client.player
                     ));
                     if (hit.getType() == HitResult.Type.MISS) {
@@ -254,19 +253,19 @@ public final class NeuroDataRecorder {
         return false;
     }
 
-    private boolean isTargetOnScreen(float yaw, float pitch, Box box) {
+    private boolean isTargetOnScreen(float yaw, float pitch, AABB box) {
         if (this.client.player == null) {
             return false;
         }
-        Vec3d eyePos = this.client.player.getEyePos();
+        Vec3 eyePos = this.client.player.getEyePosition();
         if (box.contains(eyePos)) {
             return true;
         }
         double radYaw = Math.toRadians(yaw);
         double radPitch = Math.toRadians(pitch);
         double cosPitch = Math.cos(radPitch);
-        Vec3d lookVec = new Vec3d(-Math.sin(radYaw) * cosPitch, -Math.sin(radPitch), Math.cos(radYaw) * cosPitch);
-        return box.raycast(eyePos, eyePos.add(lookVec.multiply(5.0))).isPresent();
+        Vec3 lookVec = new Vec3(-Math.sin(radYaw) * cosPitch, -Math.sin(radPitch), Math.cos(radYaw) * cosPitch);
+        return box.clip(eyePos, eyePos.add(lookVec.scale(5.0))).isPresent();
     }
 
     private void closeWriter() {

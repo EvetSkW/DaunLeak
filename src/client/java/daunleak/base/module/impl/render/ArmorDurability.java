@@ -4,8 +4,8 @@ import daunleak.base.Client;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.ColorHelper;
+import net.minecraft.util.ARGB;
+import net.minecraft.world.item.ItemStack;
 
 @ModuleInfo(
         name = "ArmorDurability",
@@ -36,7 +36,7 @@ public class ArmorDurability extends Module {
         float durability = 1.0f;
         if (stack.isDamaged() && stack.getMaxDamage() > 0) {
             int maxDamage = stack.getMaxDamage();
-            int damage = stack.getDamage();
+            int damage = stack.getDamageValue();
             durability = (float) (maxDamage - damage) / (float) maxDamage;
         }
 
@@ -67,6 +67,6 @@ public class ArmorDurability extends Module {
             default -> { r = 1.0f; g = 1.0f; b = 1.0f; }
         }
 
-        return ColorHelper.fromFloats(1.0f, r, g, b);
+        return ARGB.colorFromFloat(1.0f, r, g, b);
     }
 }

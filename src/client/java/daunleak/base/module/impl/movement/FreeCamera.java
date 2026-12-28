@@ -9,10 +9,10 @@ import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.math.MathUtil;
-import net.minecraft.client.option.Perspective;
-import net.minecraft.network.packet.s2c.play.GameJoinS2CPacket;
-import net.minecraft.network.packet.s2c.play.PlayerRespawnS2CPacket;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.CameraType;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Free Camera",
@@ -21,19 +21,19 @@ import net.minecraft.util.math.Vec3d;
 )
 public class FreeCamera extends Module {
 
-    public Vec3d pos, prevPos;
+    public Vec3 pos, prevPos;
 
     @Override
     public void onEnable() {
-        prevPos = pos = new Vec3d(mc.getEntityRenderDispatcher().camera.getCameraPos().toVector3f());
+        prevPos = pos = new Vec3(mc.getEntityRenderDispatcher().camera.position().toVector3f());
         super.onEnable();
     }
 
     @EventHandler
     public void onPacket(EventPacket e) {
         switch (e.getPacket()) {
-            case PlayerRespawnS2CPacket respawn -> setEnabled(false);
-            case GameJoinS2CPacket join -> setEnabled(false);
+            case ClientboundRespawnPacket respawn -> setEnabled(false);
+            case ClientboundLoginPacket join -> setEnabled(false);
             default -> {}
         }
     }
@@ -41,7 +41,7 @@ public class FreeCamera extends Module {
     @EventHandler
     public void onMove(MoveEvent e) {
 
-        e.setMovement(Vec3d.ZERO);
+        e.setMovement(Vec3.ZERO);
 
     }
 
@@ -51,13 +51,13 @@ public class FreeCamera extends Module {
         double[] motion = calculateDirection(e.forward(), e.sideways(), speed);
 
         prevPos = pos;
-        pos = pos.add(motion[0], e.getInput().jump() ? speed : e.getInput().sneak() ? -speed : 0, motion[1]);
+        pos = pos.add(motion[0], e.getInput().jump() ? speed : e.getInput().shift() ? -speed : 0, motion[1]);
 
         e.inputNone();
     }
 
     public double[] calculateDirection(float forward, float sideways, double distance) {
-        float yaw = mc.player.getYaw();
+        float yaw = mc.player.getYRot();
         if (forward != 0.0f) {
             if (sideways > 0.0f) {
                 yaw += (forward > 0.0f) ? -45 : 45;
@@ -78,7 +78,7 @@ public class FreeCamera extends Module {
     @EventHandler
     public void onCameraPosition(CameraPositionEvent e) {
         e.setPos(MathUtil.interpolate(prevPos, pos));
-        mc.options.setPerspective(Perspective.FIRST_PERSON);
+        mc.options.setCameraType(CameraType.FIRST_PERSON);
     }
 
 }

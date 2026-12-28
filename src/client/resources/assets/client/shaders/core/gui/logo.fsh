@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -9,13 +10,13 @@ layout(std140) uniform DynamicTransforms {
 
 uniform sampler2D Sampler0;
 
-in vec4 vertexColor;
-in vec2 quadCoord;
-in float glowWidth;
-in float glowStrength;
-in float outlineWidth;
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec2 quadCoord;
+layout(location = 2) in float glowWidth;
+layout(location = 3) in float glowStrength;
+layout(location = 4) in float outlineWidth;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 void main() {
     fragColor = vec4(0.0);

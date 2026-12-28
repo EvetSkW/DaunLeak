@@ -56,8 +56,8 @@ public class Information implements element {
         float x = dragSetting.position.x;
         float y = dragSetting.position.y;
 
-        double dx = mc.player.getX() - mc.player.lastX;
-        double dz = mc.player.getZ() - mc.player.lastZ;
+        double dx = mc.player.getX() - mc.player.xo;
+        double dz = mc.player.getZ() - mc.player.zo;
 
         float bps = (float) (Math.sqrt(dx * dx + dz * dz) * 20.0F);
 

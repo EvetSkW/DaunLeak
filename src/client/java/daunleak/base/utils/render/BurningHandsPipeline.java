@@ -1,89 +1,89 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.platform.DestFactor;
-import com.mojang.blaze3d.platform.SourceFactor;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.BlendFactor;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class BurningHandsPipeline {
 
     private static final BlendFunction REPLACE_BLEND = new BlendFunction(
-            SourceFactor.ONE, DestFactor.ZERO,
-            SourceFactor.ONE, DestFactor.ZERO
+            BlendFactor.ONE, BlendFactor.ZERO,
+            BlendFactor.ONE, BlendFactor.ZERO
     );
 
     private static final BlendFunction ADDITIVE_BLEND = new BlendFunction(
-            SourceFactor.ONE, DestFactor.ONE,
-            SourceFactor.ZERO, DestFactor.ONE
+            BlendFactor.ONE, BlendFactor.ONE,
+            BlendFactor.ZERO, BlendFactor.ONE
     );
 
-    private static final RenderPipeline GLOW_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/burn_glow"))
-                    .withVertexShader(Identifier.of("client", "core/burn_glow"))
-                    .withFragmentShader(Identifier.of("client", "core/burn_glow"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+    private static final RenderPipeline GLOW_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/burn_glow"))
+                    .withVertexShader(Identifier.fromNamespaceAndPath("client", "core/burn_glow"))
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/burn_glow"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("BurnData", UniformType.UNIFORM_BUFFER)
                     .withSampler("HandSampler")
                     .withSampler("MaskSampler")
                     .withBlend(REPLACE_BLEND)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
     );
 
-    private static final RenderPipeline TRAIL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/burn_trail"))
-                    .withVertexShader(Identifier.of("client", "core/burn_trail"))
-                    .withFragmentShader(Identifier.of("client", "core/burn_trail"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+    private static final RenderPipeline TRAIL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/burn_trail"))
+                    .withVertexShader(Identifier.fromNamespaceAndPath("client", "core/burn_trail"))
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/burn_trail"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("BurnData", UniformType.UNIFORM_BUFFER)
                     .withSampler("TrailSampler")
                     .withSampler("GlowSampler")
                     .withSampler("HandSampler")
                     .withSampler("MaskSampler")
                     .withBlend(REPLACE_BLEND)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
     );
 
-    private static final RenderPipeline COMPOSITE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/burn_composite"))
-                    .withVertexShader(Identifier.of("client", "core/burn_composite"))
-                    .withFragmentShader(Identifier.of("client", "core/burn_composite"))
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+    private static final RenderPipeline COMPOSITE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/burn_composite"))
+                    .withVertexShader(Identifier.fromNamespaceAndPath("client", "core/burn_composite"))
+                    .withFragmentShader(Identifier.fromNamespaceAndPath("client", "core/burn_composite"))
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("BurnData", UniformType.UNIFORM_BUFFER)
                     .withSampler("MaskSampler")
                     .withSampler("GlowSampler")
                     .withSampler("TrailSampler")
                     .withBlend(ADDITIVE_BLEND)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -162,64 +162,64 @@ public class BurningHandsPipeline {
     }
 
     public void renderGlow(GpuTextureView targetView, GpuTextureView handView, GpuTextureView maskView) {
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass pass = encoder.createRenderPass(
-                () -> "minecraft:burn_glow_pass", targetView, OptionalInt.of(0x00000000))) {
-            pass.setPipeline(GLOW_PIPELINE);
-            pass.setVertexBuffer(0, dummyVertexBuffer);
-            pass.bindTexture("HandSampler", handView, sampler);
-            pass.bindTexture("MaskSampler", maskView, sampler);
+                () -> "minecraft:burn_glow_pass", targetView, Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(GLOW_PIPELINE));
+            pass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            pass.setUniform("HandSampler", handView, sampler);
+            pass.setUniform("MaskSampler", maskView, sampler);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", dynamicTransforms);
             pass.setUniform("BurnData", uniformBuffer);
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
     }
 
     public void renderTrail(GpuTextureView targetView, GpuTextureView prevTrailView,
                             GpuTextureView glowView, GpuTextureView handView, GpuTextureView maskView) {
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass pass = encoder.createRenderPass(
-                () -> "minecraft:burn_trail_pass", targetView, OptionalInt.of(0x00000000))) {
-            pass.setPipeline(TRAIL_PIPELINE);
-            pass.setVertexBuffer(0, dummyVertexBuffer);
-            pass.bindTexture("TrailSampler", prevTrailView, sampler);
-            pass.bindTexture("GlowSampler", glowView, sampler);
-            pass.bindTexture("HandSampler", handView, sampler);
-            pass.bindTexture("MaskSampler", maskView, sampler);
+                () -> "minecraft:burn_trail_pass", targetView, Optional.of(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)))) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(TRAIL_PIPELINE));
+            pass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            pass.setUniform("TrailSampler", prevTrailView, sampler);
+            pass.setUniform("GlowSampler", glowView, sampler);
+            pass.setUniform("HandSampler", handView, sampler);
+            pass.setUniform("MaskSampler", maskView, sampler);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", dynamicTransforms);
             pass.setUniform("BurnData", uniformBuffer);
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
     }
 
     public void composite(GpuTextureView targetView, GpuTextureView maskView,
                           GpuTextureView glowView, GpuTextureView trailView) {
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass pass = encoder.createRenderPass(
-                () -> "minecraft:burn_composite_pass", targetView, OptionalInt.empty())) {
-            pass.setPipeline(COMPOSITE_PIPELINE);
-            pass.setVertexBuffer(0, dummyVertexBuffer);
-            pass.bindTexture("MaskSampler", maskView, sampler);
-            pass.bindTexture("GlowSampler", glowView, sampler);
-            pass.bindTexture("TrailSampler", trailView, sampler);
+                () -> "minecraft:burn_composite_pass", targetView, Optional.empty())) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE_PIPELINE));
+            pass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            pass.setUniform("MaskSampler", maskView, sampler);
+            pass.setUniform("GlowSampler", glowView, sampler);
+            pass.setUniform("TrailSampler", trailView, sampler);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", dynamicTransforms);
             pass.setUniform("BurnData", uniformBuffer);
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
     }
 

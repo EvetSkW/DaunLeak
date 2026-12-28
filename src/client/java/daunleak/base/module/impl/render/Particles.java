@@ -1,10 +1,15 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import daunleak.base.manager.event_impl.*;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.*;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
@@ -27,21 +32,26 @@ import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.projectile.ArrowEntity;
-import net.minecraft.entity.projectile.TridentEntity;
-import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.*;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.Heightmap;
+import net.minecraft.util.*;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -99,7 +109,7 @@ public class Particles extends Module implements ModulePreview {
         clear();
     }
 
-    private void spawnParticle(List<Particle> particles, Vec3d position, Vec3d velocity, boolean isWorld) {
+    private void spawnParticle(List<Particle> particles, Vec3 position, Vec3 velocity, boolean isWorld) {
         float particleSize = 0.05F + (this.size.getValue() * 0.2F);
         int color = ColorUtil.fade(particles.size() * 100);
 
@@ -128,7 +138,7 @@ public class Particles extends Module implements ModulePreview {
         );
     }
 
-    public void spawnParticleTotem(List<Particle> particles, Vec3d position, Vec3d velocity) {
+    public void spawnParticleTotem(List<Particle> particles, Vec3 position, Vec3 velocity) {
         float particleSize = 0.05F + (this.size.getValue() * 0.2F);
 
         ParticleType type = switch (this.particleMode.getValue()) {
@@ -174,10 +184,10 @@ public class Particles extends Module implements ModulePreview {
         float motion = 1.1F;
         for (int i = 0; i < onAtSizs.getValue(); i++) {
             spawnParticle(targetParticles,
-                    new Vec3d(target.getX() + MathUtil.randomValue(-0.035F, 0.035F),
-                            target.getY() + MathUtil.randomValue(0.1F, target.getHeight()),
+                    new Vec3(target.getX() + MathUtil.randomValue(-0.035F, 0.035F),
+                            target.getY() + MathUtil.randomValue(0.1F, target.getBbHeight()),
                             target.getZ() + MathUtil.randomValue(-0.035F, 0.035F)),
-                    new Vec3d(MathUtil.randomValue(-motion + 0.2F, motion - 0.2F),
+                    new Vec3(MathUtil.randomValue(-motion + 0.2F, motion - 0.2F),
                             MathUtil.randomValue(-motion, motion / 2 ),
                             MathUtil.randomValue(-motion + 0.2F, motion - 0.2F)),
                     false);
@@ -192,11 +202,11 @@ public class Particles extends Module implements ModulePreview {
             double speedXZ = MathUtil.randomValue(2.5, 4.0) * 0.1F;
 
             spawnParticleTotem(totemParticles,
-                    new Vec3d(target.getX() + MathUtil.randomValue(-0.2, 0.2),
-                            target.getY() + MathUtil.randomValue(0.1F, target.getHeight()),
+                    new Vec3(target.getX() + MathUtil.randomValue(-0.2, 0.2),
+                            target.getY() + MathUtil.randomValue(0.1F, target.getBbHeight()),
                             target.getZ() + MathUtil.randomValue(-0.2, 0.2)),
-                    new Vec3d(Math.cos(angle) * speedXZ,
-                            MathUtil.randomValue(0.0, target.getHeight() / 4),
+                    new Vec3(Math.cos(angle) * speedXZ,
+                            MathUtil.randomValue(0.0, target.getBbHeight() / 4),
                             Math.sin(angle) * speedXZ));
         }
     }
@@ -204,13 +214,13 @@ public class Particles extends Module implements ModulePreview {
     public void spawnThrowBurst(Entity target) {
         if (target == null) return;
 
-        Vec3d pos = target.getEntityPos().add(0, target.getHeight() * 0.6F, 0);
+        Vec3 pos = target.position().add(0, target.getBbHeight() * 0.6F, 0);
         for (int i = 0; i < onPerkSizs.getValue() * 8; i++) {
             spawnParticle(frameParticles,
                     pos.add(MathUtil.randomValue(-0.1, 0.1),
                             MathUtil.randomValue(-0.1, 0.1),
                             MathUtil.randomValue(-0.1, 0.1)),
-                    new Vec3d(MathUtil.randomValue(-0.15, 0.15),
+                    new Vec3(MathUtil.randomValue(-0.15, 0.15),
                             MathUtil.randomValue(-0.15, 0.15),
                             MathUtil.randomValue(-0.15, 0.15)),
                     true);
@@ -248,10 +258,10 @@ public class Particles extends Module implements ModulePreview {
 
     @EventHandler
     public void onPacket(EventPacket e) {
-        if (!(e.getPacket() instanceof EntityStatusS2CPacket packet)) return;
+        if (!(e.getPacket() instanceof ClientboundEntityEventPacket packet)) return;
 
-        if (packet.getStatus() == 35) {
-            Entity entity = packet.getEntity(mc.world);
+        if (packet.getEventId() == 35) {
+            Entity entity = packet.getEntity(mc.level);
             if (entity == null) return;
 
             if (totem.getValue()) {
@@ -265,35 +275,35 @@ public class Particles extends Module implements ModulePreview {
 
     @EventHandler
     public void onEvent(EventTick e) {
-        ClientPlayerEntity player = mc.player;
-        if (player == null || mc.world == null) return;
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return;
 
         if (perka.getValue()) {
-            for (Entity entity : mc.world.getEntities()) {
-                if (!(entity instanceof EnderPearlEntity || entity instanceof ArrowEntity || entity instanceof TridentEntity)) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (!(entity instanceof ThrownEnderpearl || entity instanceof Arrow || entity instanceof ThrownTrident)) {
                     continue;
                 }
-                if (entity instanceof TridentEntity trident && trident.isOnGround()) {
+                if (entity instanceof ThrownTrident trident && trident.onGround()) {
                     continue;
                 }
 
-                boolean isMoving = entity.lastRenderX != entity.getX() || entity.lastRenderY != entity.getY() || entity.lastRenderZ != entity.getZ();
+                boolean isMoving = entity.xOld != entity.getX() || entity.yOld != entity.getY() || entity.zOld != entity.getZ();
                 if (!isMoving) continue;
 
-                Vec3d pos = entity.getEntityPos();
+                Vec3 pos = entity.position();
 
                 for (int i = 0; i < onPerkSizs.getValue(); i++) {
                     spawnParticle(
                             frameParticles,
-                            new Vec3d(
-                                    pos.x + MathHelper.nextDouble(Random.create(), -0.1, 0.1),
-                                    pos.y + MathHelper.nextDouble(Random.create(), -0.1, 0.1),
-                                    pos.z + MathHelper.nextDouble(Random.create(), -0.1, 0.1)
+                            new Vec3(
+                                    pos.x + Mth.nextDouble(RandomSource.create(), -0.1, 0.1),
+                                    pos.y + Mth.nextDouble(RandomSource.create(), -0.1, 0.1),
+                                    pos.z + Mth.nextDouble(RandomSource.create(), -0.1, 0.1)
                             ),
-                            new Vec3d(
-                                    MathHelper.nextDouble(Random.create(), -0.15, 0.15),
-                                    MathHelper.nextDouble(Random.create(), -0.15, 0.15 ),
-                                    MathHelper.nextDouble(Random.create(), -0.15, 0.15)
+                            new Vec3(
+                                    Mth.nextDouble(RandomSource.create(), -0.15, 0.15),
+                                    Mth.nextDouble(RandomSource.create(), -0.15, 0.15 ),
+                                    Mth.nextDouble(RandomSource.create(), -0.15, 0.15)
                             ),
                             true
                     );
@@ -306,48 +316,48 @@ public class Particles extends Module implements ModulePreview {
     public void onEvent(MotionEvent e) {
         if(move.getValue() && hasPlayerMoved()) {
             spawnParticle(frameParticles,
-                    new Vec3d(mc.player.getX() + MathUtil.randomValue(-0.1, 0.1),
-                            mc.player.getY() + MathUtil.randomValue(0, mc.player.getHeight()),
+                    new Vec3(mc.player.getX() + MathUtil.randomValue(-0.1, 0.1),
+                            mc.player.getY() + MathUtil.randomValue(0, mc.player.getBbHeight()),
                             mc.player.getZ() + MathUtil.randomValue(-0.1, 0.1)),
-                    new Vec3d(MathUtil.randomValue(-0.3, 0.3),
+                    new Vec3(MathUtil.randomValue(-0.3, 0.3),
                             MathUtil.randomValue(-0.03, 0.3),
                             MathUtil.randomValue(-0.3, 0.3)),
                     true);
         }
 
         if (worlds.getValue()) {
-            if (mc.world == null || mc.player == null) return;
+            if (mc.level == null || mc.player == null) return;
 
             int r = 24;
             for (int i = 0; i < onworldsSizs.getValue(); i++) {
-                Vec3d additional = mc.player.getEntityPos().add(
+                Vec3 additional = mc.player.position().add(
                         MathUtil.randomValue(-r, r),
                         0,
                         MathUtil.randomValue(-r, r)
                 );
 
-                BlockPos topPos = mc.world.getTopPosition(
-                        Heightmap.Type.MOTION_BLOCKING,
-                        BlockPos.ofFloored(additional)
+                BlockPos topPos = mc.level.getHeightmapPos(
+                        Heightmap.Types.MOTION_BLOCKING,
+                        BlockPos.containing(additional)
                 );
 
                 double x = topPos.getX() + MathUtil.randomValue(-3, 3);
                 double z = topPos.getZ() + MathUtil.randomValue(-3, 3);
-                double y = mc.player.getY() + MathUtil.randomValue(mc.player.getHeight(), r);
+                double y = mc.player.getY() + MathUtil.randomValue(mc.player.getBbHeight(), r);
 
-                Vec3d spawnPos = new Vec3d(x, y, z);
+                Vec3 spawnPos = new Vec3(x, y, z);
 
-                while (!mc.world.isAir(BlockPos.ofFloored(spawnPos)) && spawnPos.y < mc.world.getTopYInclusive()) {
+                while (!mc.level.isEmptyBlock(BlockPos.containing(spawnPos)) && spawnPos.y < mc.level.getMaxY()) {
                     spawnPos = spawnPos.add(0, 1, 0);
                 }
 
                 spawnParticle(
                         worldParticles,
                         spawnPos,
-                        new Vec3d(
-                                mc.player.getVelocity().x + MathUtil.randomValue(-0.6F, 0.6F),
+                        new Vec3(
+                                mc.player.getDeltaMovement().x + MathUtil.randomValue(-0.6F, 0.6F),
                                 MathUtil.randomValue(-0.01, 0.44),
-                                mc.player.getVelocity().z + MathUtil.randomValue(-0.6F, 0.6F)
+                                mc.player.getDeltaMovement().z + MathUtil.randomValue(-0.6F, 0.6F)
                         ),
                         true
                 );
@@ -355,7 +365,7 @@ public class Particles extends Module implements ModulePreview {
         }
 
         if (totemParticlesLeftToSpawn > 0 && totemTargetEntity != null) {
-            if (totemTargetEntity.isAlive() || mc.world.getEntityById(totemTargetEntity.getId()) != null) {
+            if (totemTargetEntity.isAlive() || mc.level.getEntity(totemTargetEntity.getId()) != null) {
 
                 long elapsed = System.currentTimeMillis() - totemSpawnStartTime;
                 long totalDuration = 1500;
@@ -374,13 +384,13 @@ public class Particles extends Module implements ModulePreview {
                         double speedXZ = MathUtil.randomValue(2.5, 4.0) * 0.1F;
                         double motionX = Math.cos(angle) * speedXZ;
                         double motionZ = Math.sin(angle) * speedXZ;
-                        double motionY = MathUtil.randomValue(0.0, totemTargetEntity.getHeight() / 4);
+                        double motionY = MathUtil.randomValue(0.0, totemTargetEntity.getBbHeight() / 4);
 
                         spawnParticleTotem(totemParticles,
-                                new Vec3d(totemTargetEntity.getX() + MathUtil.randomValue(-0.2, 0.2),
-                                        totemTargetEntity.getY() + MathUtil.randomValue(0.1F, totemTargetEntity.getHeight()),
+                                new Vec3(totemTargetEntity.getX() + MathUtil.randomValue(-0.2, 0.2),
+                                        totemTargetEntity.getY() + MathUtil.randomValue(0.1F, totemTargetEntity.getBbHeight()),
                                         totemTargetEntity.getZ() + MathUtil.randomValue(-0.2, 0.2)),
-                                new Vec3d(motionX, motionY, motionZ));
+                                new Vec3(motionX, motionY, motionZ));
 
                         totemParticlesLeftToSpawn--;
                     }
@@ -390,13 +400,13 @@ public class Particles extends Module implements ModulePreview {
                         double speedXZ = MathUtil.randomValue(2.5, 4.0) * 0.1F;
                         double motionX = Math.cos(angle) * speedXZ;
                         double motionZ = Math.sin(angle) * speedXZ;
-                        double motionY = MathUtil.randomValue(0.0, totemTargetEntity.getHeight() / 4);
+                        double motionY = MathUtil.randomValue(0.0, totemTargetEntity.getBbHeight() / 4);
 
                         spawnParticleTotem(totemParticles,
-                                new Vec3d(totemTargetEntity.getX() + MathUtil.randomValue(-0.2, 0.2),
-                                        totemTargetEntity.getY() + MathUtil.randomValue(0.1F, totemTargetEntity.getHeight()),
+                                new Vec3(totemTargetEntity.getX() + MathUtil.randomValue(-0.2, 0.2),
+                                        totemTargetEntity.getY() + MathUtil.randomValue(0.1F, totemTargetEntity.getBbHeight()),
                                         totemTargetEntity.getZ() + MathUtil.randomValue(-0.2, 0.2)),
-                                new Vec3d(motionX, motionY, motionZ));
+                                new Vec3(motionX, motionY, motionZ));
                     }
                     totemParticlesLeftToSpawn = 0;
                     totemTargetEntity = null;
@@ -414,9 +424,9 @@ public class Particles extends Module implements ModulePreview {
     }
 
     private boolean hasPlayerMoved() {
-        return mc.player.lastRenderX != mc.player.getX()
-                || mc.player.lastRenderY != mc.player.getY()
-                || mc.player.lastRenderZ != mc.player.getZ();
+        return mc.player.xOld != mc.player.getX()
+                || mc.player.yOld != mc.player.getY()
+                || mc.player.zOld != mc.player.getZ();
     }
 
     private void removeExpiredParticles(List<Particle> particles, long lifespan) {
@@ -424,7 +434,7 @@ public class Particles extends Module implements ModulePreview {
     }
 
     private long lastUpdateTime = System.nanoTime();
-    private final BufferAllocator boxAllocator = new BufferAllocator(1 << 12);
+    private final ByteBufferBuilder boxAllocator = new ByteBufferBuilder(1 << 12);
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent e) {
@@ -433,13 +443,13 @@ public class Particles extends Module implements ModulePreview {
 
     @EventHandler
     public void onEvent(EventRender3D event) {
-        MatrixStack matrix = event.getMatrixStack();
+        PoseStack matrix = event.getMatrixStack();
         long now = System.nanoTime();
         double deltaTime = (now - lastUpdateTime) / 1_000_000_000.0;
         lastUpdateTime = now;
 
-        matrix.push();
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(boxAllocator);
+        matrix.pushPose();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(boxAllocator);
 
         if(glows.getValue()) {
             renderParticlesGlow(matrix, immediate, targetParticles, 2000, 2500, deltaTime);
@@ -452,26 +462,26 @@ public class Particles extends Module implements ModulePreview {
         renderParticles(matrix, immediate, worldParticles, 1000, 1500, deltaTime);
         renderParticles(matrix, immediate, frameParticles, 750, 1000, deltaTime);
 
-        immediate.draw();
-        matrix.pop();
+        immediate.endBatch();
+        matrix.popPose();
     }
 
-    private static final Map<ParticleType, RenderLayer> RENDER_LAYER_CACHE = new ConcurrentHashMap<>();
-    private static final RenderPipeline TEXTURED_QUADS_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/world/textured_quads"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final Map<ParticleType, RenderType> RENDER_LAYER_CACHE = new ConcurrentHashMap<>();
+    private static final RenderPipeline TEXTURED_QUADS_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/world/textured_quads"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private void renderParticles(MatrixStack matrix, VertexConsumerProvider.Immediate immediate, List<Particle> particles, long fadeInTime, long fadeOutTime, double deltaTime) {
+    private void renderParticles(PoseStack matrix, MultiBufferSource.BufferSource immediate, List<Particle> particles, long fadeInTime, long fadeOutTime, double deltaTime) {
         if (particles.isEmpty()) return;
 
-        matrix.push();
+        matrix.pushPose();
         for (Particle particle : particles) {
             particle.update(deltaTime);
 
@@ -493,23 +503,23 @@ public class Particles extends Module implements ModulePreview {
             if (alpha <= 0) continue;
 
             int color = ColorUtil.replAlpha(particle.color(), alpha);
-            Vec3d v = particle.position();
+            Vec3 v = particle.position();
             renderParticle(matrix, immediate, particle, (float) v.x, (float) v.y, (float) v.z, particle.size * animValue, color, alpha);
         }
-        matrix.pop();
+        matrix.popPose();
     }
 
-    private void renderParticle(MatrixStack matrix, VertexConsumerProvider.Immediate immediate,
+    private void renderParticle(PoseStack matrix, MultiBufferSource.BufferSource immediate,
                                 Particle particle, float x, float y, float z,
                                 float pos, int color, int alpha) {
-        matrix.push();
+        matrix.pushPose();
         setupOrientationMatrix(matrix, x, y, z);
-        matrix.multiply(mc.gameRenderer.getCamera().getRotation());
-        if(rotations.getValue()) matrix.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(particle.rotate()));
+        matrix.rotate(mc.gameRenderer.mainCamera().rotation());
+        if(rotations.getValue()) matrix.rotate(Axis.ZP.rotationDegrees(particle.rotate()));
 
-        MatrixStack.Entry entry = matrix.peek();
-        Matrix4f matrix4f = entry.getPositionMatrix();
-        Matrix3f normalMatrix = entry.getNormalMatrix();
+        PoseStack.Pose entry = matrix.last();
+        Matrix4f matrix4f = entry.pose();
+        Matrix3f normalMatrix = entry.normal();
 
         VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(particle.type().texture()));
 
@@ -518,13 +528,13 @@ public class Particles extends Module implements ModulePreview {
         if (particle.type == ParticleType.BLOOM && glows.getValue()) {
             drawTexturedQuad(buffer, matrix4f, normalMatrix, -pos / 2, -pos / 2, pos, pos, color, alpha);
         }
-        matrix.pop();
+        matrix.popPose();
     }
 
-    private void renderParticlesGlow(MatrixStack matrix, VertexConsumerProvider.Immediate immediate, List<Particle> particles, long fadeInTime, long fadeOutTime, double deltaTime) {
+    private void renderParticlesGlow(PoseStack matrix, MultiBufferSource.BufferSource immediate, List<Particle> particles, long fadeInTime, long fadeOutTime, double deltaTime) {
         if (particles.isEmpty()) return;
 
-        matrix.push();
+        matrix.pushPose();
         for (Particle particle : particles) {
 
             float animValue = particle.animation.get();
@@ -532,39 +542,38 @@ public class Particles extends Module implements ModulePreview {
             if (alpha <= 0) continue;
 
             int color = ColorUtil.replAlpha(particle.color(), alpha);
-            Vec3d v = particle.position();
+            Vec3 v = particle.position();
             renderParticle2(matrix, immediate, particle, (float) v.x, (float) v.y, (float) v.z, particle.size  * animValue, color, alpha);
         }
-        matrix.pop();
+        matrix.popPose();
     }
 
-    private void renderParticle2(MatrixStack matrix, VertexConsumerProvider.Immediate immediate,
+    private void renderParticle2(PoseStack matrix, MultiBufferSource.BufferSource immediate,
                                  Particle particle, float x, float y, float z,
                                  float pos, int color, int alpha) {
-        matrix.push();
+        matrix.pushPose();
         setupOrientationMatrix(matrix, x, y, z);
-        matrix.multiply(mc.gameRenderer.getCamera().getRotation());
-        if(rotations.getValue()) matrix.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(particle.rotate()));
+        matrix.rotate(mc.gameRenderer.mainCamera().rotation());
+        if(rotations.getValue()) matrix.rotate(Axis.ZP.rotationDegrees(particle.rotate()));
 
-        MatrixStack.Entry entry = matrix.peek();
-        Matrix4f matrix4f = entry.getPositionMatrix();
-        Matrix3f normalMatrix = entry.getNormalMatrix();
+        PoseStack.Pose entry = matrix.last();
+        Matrix4f matrix4f = entry.pose();
+        Matrix3f normalMatrix = entry.normal();
 
         VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(ParticleType.BLOOM.texture));
 
         drawTexturedQuad(buffer, matrix4f, normalMatrix, -pos * 3, -pos * 3, pos * 6, pos * 6, color, alpha);
 
-        matrix.pop();
+        matrix.popPose();
     }
 
-    public static final Function<Identifier, RenderLayer> ROMB_ESP =
+    public static final Function<Identifier, RenderType> ROMB_ESP =
             Util.memoize(texture -> {
                 RenderSetup setup = RenderSetup.builder(TEXTURED_QUADS_PIPELINE)
-                        .texture("Sampler0", texture)
-                        .translucent()
-                        .expectedBufferSize(1536)
-                        .build();
-                return RenderLayer.of("wtex", setup);
+                        .withTexture("Sampler0", texture)
+                        .sortOnUpload()
+                        .createRenderSetup();
+                return RenderType.create("wtex", setup);
             });
 
     private static final Vector3f REUSABLE_NORMAL = new Vector3f(0, 0, 1);
@@ -583,18 +592,18 @@ public class Particles extends Module implements ModulePreview {
         float x2 = x + width;
         float y2 = y + height;
 
-        buffer.vertex(matrix, x1, y1, 0.0f).color(r, g, b, alpha).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y1, 0.0f).color(r, g, b, alpha).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x2, y2, 0.0f).color(r, g, b, alpha).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
-        buffer.vertex(matrix, x1, y2, 0.0f).color(r, g, b, alpha).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y1, 0.0f).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y1, 0.0f).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x2, y2, 0.0f).setColor(r, g, b, alpha).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
+        buffer.addVertex(matrix, x1, y2, 0.0f).setColor(r, g, b, alpha).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(REUSABLE_NORMAL.x, REUSABLE_NORMAL.y, REUSABLE_NORMAL.z);
     }
 
-    public static void setupOrientationMatrix(MatrixStack matrix, float x, float y, float z) {
+    public static void setupOrientationMatrix(PoseStack matrix, float x, float y, float z) {
         setupOrientationMatrix(matrix, (double) x, y, z);
     }
 
-    public static void setupOrientationMatrix(MatrixStack matrix, double x, double y, double z) {
-        final Vec3d renderPos = mc.getEntityRenderDispatcher().camera.getCameraPos();
+    public static void setupOrientationMatrix(PoseStack matrix, double x, double y, double z) {
+        final Vec3 renderPos = mc.getEntityRenderDispatcher().camera.position();
         matrix.translate(x - renderPos.x, y - renderPos.y, z - renderPos.z);
     }
 
@@ -626,7 +635,7 @@ public class Particles extends Module implements ModulePreview {
         boolean rotatable;
 
         ParticleType(String name, boolean rotatable) {
-            this.texture = Identifier.of("client", "textures/particles/" + name + ".png");
+            this.texture = Identifier.fromNamespaceAndPath("client", "textures/particles/" + name + ".png");
             this.rotatable = rotatable;
         }
     }
@@ -636,8 +645,8 @@ public class Particles extends Module implements ModulePreview {
     @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
     public static class Particle {
         ParticleType type;
-        @NonFinal Vec3d position;
-        @NonFinal Vec3d velocity;
+        @NonFinal Vec3 position;
+        @NonFinal Vec3 velocity;
         int index;
         int color;
         float size;
@@ -651,11 +660,11 @@ public class Particles extends Module implements ModulePreview {
 
         @NonFinal private float rotate = 0;
 
-        public Particle(ParticleType type, Vec3d position, Vec3d velocity, int index, int rotate, int color, float size,
+        public Particle(ParticleType type, Vec3 position, Vec3 velocity, int index, int rotate, int color, float size,
                         double speedMultiplier, boolean isWorldParticle, boolean isTotem) {
             this.type = type;
             this.position = position;
-            this.velocity = isTotem ? velocity.multiply(0.08) : velocity.multiply(BASE_VELOCITY);
+            this.velocity = isTotem ? velocity.scale(0.08) : velocity.scale(BASE_VELOCITY);
             this.index = index;
             this.color = color;
             this.rotate = rotate;
@@ -678,21 +687,21 @@ public class Particles extends Module implements ModulePreview {
             double nextZ = position.z + velocity.z * ticks;
 
             if (isBlockSolid(nextX, position.y, position.z)) {
-                velocity = new Vec3d(-velocity.x * bounciness, velocity.y, velocity.z);
+                velocity = new Vec3(-velocity.x * bounciness, velocity.y, velocity.z);
             } else {
-                position = new Vec3d(nextX, position.y, position.z);
+                position = new Vec3(nextX, position.y, position.z);
             }
 
             if (isBlockSolid(position.x, nextY, position.z)) {
-                velocity = new Vec3d(velocity.x,  -velocity.y * bounciness, velocity.z);
+                velocity = new Vec3(velocity.x,  -velocity.y * bounciness, velocity.z);
             } else {
-                position = new Vec3d(position.x, nextY, position.z);
+                position = new Vec3(position.x, nextY, position.z);
             }
 
             if (isBlockSolid(position.x, position.y, nextZ)) {
-                velocity = new Vec3d(velocity.x, velocity.y, -velocity.z * bounciness);
+                velocity = new Vec3(velocity.x, velocity.y, -velocity.z * bounciness);
             } else {
-                position = new Vec3d(position.x, position.y, nextZ);
+                position = new Vec3(position.x, position.y, nextZ);
             }
 
             velocity = velocity.subtract(0, gravity * ticks, 0);
@@ -701,8 +710,8 @@ public class Particles extends Module implements ModulePreview {
     }
 
     public static boolean isBlockSolid(final double x, final double y, final double z) {
-        if (mc.world == null) return false;
-        BlockPos pos = BlockPos.ofFloored(x, y, z);
-        return mc.world.getBlockState(pos).isFullCube(mc.world, pos);
+        if (mc.level == null) return false;
+        BlockPos pos = BlockPos.containing(x, y, z);
+        return mc.level.getBlockState(pos).isCollisionShapeFullBlock(mc.level, pos);
     }
 }

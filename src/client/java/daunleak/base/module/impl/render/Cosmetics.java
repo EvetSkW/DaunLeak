@@ -18,16 +18,15 @@ import daunleak.base.module.impl.render.models.FpvDroneModel;
 import daunleak.base.module.impl.render.models.WheelchairModel;
 import daunleak.base.screen.CosmeticsGuiScreen;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-
 import java.lang.reflect.Field;
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Player;
 
 @ModuleInfo(
         name = "Cosmetics",
@@ -72,27 +71,26 @@ public class Cosmetics extends Module {
     private FpvDroneModel fpvDroneModel;
     private final FpvDroneController droneController = new FpvDroneController();
 
-    private static final Map<Identifier, RenderLayer> LAYERS = new HashMap<>();
+    private static final Map<Identifier, RenderType> LAYERS = new HashMap<>();
 
     public Cosmetics() {
     }
 
     public void openCosmeticsScreen() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc != null) {
-            mc.setScreen(new CosmeticsGuiScreen(mc.currentScreen));
+            mc.gui.setScreen(new CosmeticsGuiScreen(mc.gui.screen()));
         }
     }
 
-    public static RenderLayer getLayer(Identifier texture) {
-        return LAYERS.computeIfAbsent(texture, id -> RenderLayer.of(
+    public static RenderType getLayer(Identifier texture) {
+        return LAYERS.computeIfAbsent(texture, id -> RenderType.create(
                 "cosmetic_model_" + id.getPath().replace('/', '_').replace('.', '_'),
-                RenderSetup.builder(RenderPipelines.ENTITY_CUTOUT_NO_CULL)
-                        .texture("Sampler0", id)
+                RenderSetup.builder(RenderPipelines.ENTITY_CUTOUT)
+                        .withTexture("Sampler0", id)
                         .useLightmap()
                         .useOverlay()
-                        .expectedBufferSize(1 << 20)
-                        .build()
+                        .createRenderSetup()
         ));
     }
 
@@ -160,12 +158,12 @@ public class Cosmetics extends Module {
         }
     }
 
-    public boolean isWheelchairEnabled(PlayerEntity player) {
+    public boolean isWheelchairEnabled(Player player) {
         if (!isEnabled() || !isCosmeticActive("инвалидная коляска")) return false;
         return shouldRenderCosmeticForPlayer(player, wheelchairFriends.getValue());
     }
 
-    public boolean isDroneEnabled(PlayerEntity player) {
+    public boolean isDroneEnabled(Player player) {
         if (!isEnabled() || !isCosmeticActive("fpv-drun")) return false;
         return shouldRenderCosmeticForPlayer(player, fpvDroneFriends.getValue());
     }
@@ -187,10 +185,10 @@ public class Cosmetics extends Module {
             return true;
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.player != null) {
             String localName = mc.player.getName().getString();
-            UUID localUuid = mc.player.getUuid();
+            UUID localUuid = mc.player.getUUID();
 
             boolean isSelf = (playerUuid != null && localUuid.equals(playerUuid))
                     || (playerName != null && !playerName.isEmpty() && localName.equalsIgnoreCase(playerName.trim()));
@@ -198,8 +196,8 @@ public class Cosmetics extends Module {
                 return true;
             }
 
-            if (playerName == null && playerUuid != null && mc.world != null) {
-                PlayerEntity player = mc.world.getPlayerByUuid(playerUuid);
+            if (playerName == null && playerUuid != null && mc.level != null) {
+                Player player = mc.level.getPlayerByUUID(playerUuid);
                 if (player != null) {
                     playerName = player.getName().getString();
                 }
@@ -215,7 +213,7 @@ public class Cosmetics extends Module {
         return false;
     }
 
-    public static void applySittingPose(PlayerEntityRenderState state) {
+    public static void applySittingPose(AvatarRenderState state) {
         if (state == null) return;
         Class<?> clazz = state.getClass();
         while (clazz != null && clazz != Object.class) {
@@ -234,7 +232,7 @@ public class Cosmetics extends Module {
         }
     }
 
-    public boolean shouldRenderCosmeticForPlayer(PlayerEntity player, boolean friendsEnabled) {
+    public boolean shouldRenderCosmeticForPlayer(Player player, boolean friendsEnabled) {
         if (mc.player == null || player == null) return false;
         if (player == mc.player) return true;
         return friendsEnabled && Client.get() != null

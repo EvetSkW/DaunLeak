@@ -1,5 +1,6 @@
 package daunleak.base.module.impl.movement;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.manager.event_impl.EventPacket;
 import daunleak.base.manager.event_impl.EventUpdate;
 import daunleak.base.manager.event_impl.ScreenCloseEvent;
@@ -9,17 +10,15 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.utils.player.MoveUtil;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.gui.screen.ingame.SignEditScreen;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.network.packet.c2s.play.ClickSlotC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.SignEditScreen;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 
 @ModuleInfo(
         name = "InventoryMove",
@@ -39,8 +38,8 @@ public class InventoryMove extends Module {
             .setVisible(() -> mode.is("Grim"));
 
     public int tick = 0;
-    private final List<ClickSlotC2SPacket> pendingPackets = new ArrayList<>();
-    private CloseHandledScreenC2SPacket pendingClosePacket = null;
+    private final List<ServerboundContainerClickPacket> pendingPackets = new ArrayList<>();
+    private ServerboundContainerClosePacket pendingClosePacket = null;
     private boolean sprintPaused = false;
     private boolean waitingToClose = false;
     private int delayedFlushTicks = -1;
@@ -65,13 +64,13 @@ public class InventoryMove extends Module {
     public void onUpdate(final EventUpdate event) {
         if (mc.player == null) return;
 
-        final KeyBinding[] pressedKeys = {
-                mc.options.forwardKey,
-                mc.options.backKey,
-                mc.options.leftKey,
-                mc.options.rightKey,
-                mc.options.jumpKey,
-                mc.options.sprintKey
+        final KeyMapping[] pressedKeys = {
+                mc.options.keyUp,
+                mc.options.keyDown,
+                mc.options.keyLeft,
+                mc.options.keyRight,
+                mc.options.keyJump,
+                mc.options.keySprint
         };
 
         if (mode.is("Grim") && grimVersion.is("1.21.4") && waitingToClose && !MoveUtil.isMoving()) {
@@ -90,13 +89,13 @@ public class InventoryMove extends Module {
             }
         }
 
-        if (tick == 0 && !pendingPackets.isEmpty() && mc.currentScreen == null && !waitingToClose) {
+        if (tick == 0 && !pendingPackets.isEmpty() && mc.gui.screen() == null && !waitingToClose) {
             sendPendingPackets();
         }
 
         if (tick != 0) {
-            for (KeyBinding keyBinding : pressedKeys) {
-                keyBinding.setPressed(false);
+            for (KeyMapping keyBinding : pressedKeys) {
+                keyBinding.setDown(false);
             }
             tick--;
 
@@ -107,24 +106,24 @@ public class InventoryMove extends Module {
             return;
         }
 
-        if (mc.currentScreen instanceof ChatScreen || mc.currentScreen instanceof SignEditScreen) {
+        if (mc.gui.screen() instanceof ChatScreen || mc.gui.screen() instanceof SignEditScreen) {
             return;
         }
 
-        if (mode.is("Grim") && mc.currentScreen instanceof HandledScreen && !(mc.currentScreen instanceof InventoryScreen)) {
+        if (mode.is("Grim") && mc.gui.screen() instanceof AbstractContainerScreen && !(mc.gui.screen() instanceof InventoryScreen)) {
             return;
         }
 
         if (waitingToClose) {
-            for (KeyBinding keyBinding : pressedKeys) {
-                keyBinding.setPressed(false);
+            for (KeyMapping keyBinding : pressedKeys) {
+                keyBinding.setDown(false);
             }
             return;
         }
 
-        for (KeyBinding keyBinding : pressedKeys) {
-            boolean isKeyPressed = InputUtil.isKeyPressed(mc.getWindow(), keyBinding.getDefaultKey().getCode());
-            keyBinding.setPressed(isKeyPressed);
+        for (KeyMapping keyBinding : pressedKeys) {
+            boolean isKeyPressed = InputConstants.isKeyDown(keyBinding.getDefaultKey().getValue());
+            keyBinding.setDown(isKeyPressed);
         }
     }
 
@@ -135,17 +134,17 @@ public class InventoryMove extends Module {
         }
 
         Object packet = event.getPacket();
-        if (!(mode.is("Grim") && MoveUtil.isMoving() && mc.currentScreen instanceof InventoryScreen)) {
+        if (!(mode.is("Grim") && MoveUtil.isMoving() && mc.gui.screen() instanceof InventoryScreen)) {
             return;
         }
 
-        if (packet instanceof ClickSlotC2SPacket clickPacket) {
+        if (packet instanceof ServerboundContainerClickPacket clickPacket) {
             pendingPackets.add(clickPacket);
             event.cancel();
             return;
         }
 
-        if (packet instanceof CloseHandledScreenC2SPacket closePacket) {
+        if (packet instanceof ServerboundContainerClosePacket closePacket) {
             pendingClosePacket = closePacket;
             if (grimVersion.is("1.16.5")) {
                 delayedFlushTicks = 1;
@@ -160,8 +159,8 @@ public class InventoryMove extends Module {
 
     @EventHandler
     public void onCloseInv(final ScreenCloseEvent eventCloseInv) {
-        if (mode.is("Grim") && grimVersion.is("1.16.5") && MoveUtil.isMoving() && mc.currentScreen instanceof InventoryScreen) {
-            pendingClosePacket = new CloseHandledScreenC2SPacket(eventCloseInv.getWindowId());
+        if (mode.is("Grim") && grimVersion.is("1.16.5") && MoveUtil.isMoving() && mc.gui.screen() instanceof InventoryScreen) {
+            pendingClosePacket = new ServerboundContainerClosePacket(eventCloseInv.getWindowId());
             delayedFlushTicks = 1;
             pauseSprint();
             tick = 1;
@@ -185,15 +184,15 @@ public class InventoryMove extends Module {
     }
 
     private void sendPendingPackets() {
-        if (mc.player == null || mc.getNetworkHandler() == null) {
+        if (mc.player == null || mc.getConnection() == null) {
             pendingPackets.clear();
             return;
         }
 
         flushingPackets = true;
         try {
-            for (ClickSlotC2SPacket packet : pendingPackets) {
-                mc.getNetworkHandler().sendPacket(packet);
+            for (ServerboundContainerClickPacket packet : pendingPackets) {
+                mc.getConnection().send(packet);
             }
         } finally {
             flushingPackets = false;
@@ -202,7 +201,7 @@ public class InventoryMove extends Module {
     }
 
     private void flushQueuedPackets(boolean includeClose) {
-        if (mc.player == null || mc.getNetworkHandler() == null) {
+        if (mc.player == null || mc.getConnection() == null) {
             pendingPackets.clear();
             pendingClosePacket = null;
             return;
@@ -213,7 +212,7 @@ public class InventoryMove extends Module {
         if (includeClose && pendingClosePacket != null) {
             flushingPackets = true;
             try {
-                mc.getNetworkHandler().sendPacket(pendingClosePacket);
+                mc.getConnection().send(pendingClosePacket);
             } finally {
                 flushingPackets = false;
             }

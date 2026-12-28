@@ -10,12 +10,11 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.MultiBooleanSetting;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.Text;
-
 import java.util.Arrays;
 import java.util.List;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 
 @ModuleInfo(name = "Auto Accept", category = Category.PLAYER, desc = "Автоматически принимает запросы на телепортацию и в клан")
 public class AutoAccept extends Module {
@@ -47,9 +46,9 @@ public class AutoAccept extends Module {
 
     @EventHandler
     public void onPacket(EventPacket packetEvent) {
-        if(mc.player != null && mc.world != null) {
-            if (packetEvent.getPacket() instanceof GameMessageS2CPacket m) {
-                Text content = m.content();
+        if(mc.player != null && mc.level != null) {
+            if (packetEvent.getPacket() instanceof ClientboundSystemChatPacket m) {
+                Component content = m.content();
                 String message = content.getString();
 
                 if (waitingForClan) {
@@ -102,12 +101,12 @@ public class AutoAccept extends Module {
     @EventHandler
     public void onTick(EventUpdate e) {
         if (canAccept && mc.player != null) {
-            mc.player.networkHandler.sendChatCommand("tpaccept");
+            mc.player.connection.sendCommand("tpaccept");
             canAccept = false;
         }
     }
 
-    private String findClickCommand(Text text, String buttonText) {
+    private String findClickCommand(Component text, String buttonText) {
         if (text == null)
             return null;
 
@@ -123,9 +122,9 @@ public class AutoAccept extends Module {
             }
         }
 
-        List<Text> siblings = text.getSiblings();
+        List<Component> siblings = text.getSiblings();
         if (siblings != null) {
-            for (Text sibling : siblings) {
+            for (Component sibling : siblings) {
                 String cmd = findClickCommand(sibling, buttonText);
                 if (cmd != null)
                     return cmd;
@@ -135,12 +134,12 @@ public class AutoAccept extends Module {
     }
 
     private void runCommand(String cmd) {
-        if (mc.player == null || mc.player.networkHandler == null)
+        if (mc.player == null || mc.player.connection == null)
             return;
         if (cmd.startsWith("/")) {
-            mc.player.networkHandler.sendChatCommand(cmd.substring(1));
+            mc.player.connection.sendCommand(cmd.substring(1));
         } else {
-            mc.player.networkHandler.sendChatCommand(cmd);
+            mc.player.connection.sendCommand(cmd);
         }
     }
 

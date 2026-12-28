@@ -1,37 +1,37 @@
 package daunleak.base.utils.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.rotation.RotationProcess;
 import daunleak.base.utils.animation.Animation;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
 import java.util.ArrayDeque;
+import net.minecraft.client.Minecraft;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public final class TargetOrbsRenderer {
 
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
-    private static final Identifier BLOOM_TEXTURE = Identifier.of("client", "textures/particles/glow.png");
+    private static final Minecraft mc = Minecraft.getInstance();
+    private static final Identifier BLOOM_TEXTURE = Identifier.fromNamespaceAndPath("client", "textures/particles/glow.png");
 
     private static final int MAX_ORBS = 16;
     private static final int TRAIL_LENGTH = 10;
 
     @SuppressWarnings("unchecked")
-    private final ArrayDeque<Vec3d>[] orbTrails = new ArrayDeque[MAX_ORBS];
+    private final ArrayDeque<Vec3>[] orbTrails = new ArrayDeque[MAX_ORBS];
     @SuppressWarnings("unchecked")
-    private final ArrayDeque<Vec3d>[] soulTrails = new ArrayDeque[MAX_ORBS];
+    private final ArrayDeque<Vec3>[] soulTrails = new ArrayDeque[MAX_ORBS];
     private boolean orbTrailsInit = false;
 
     private long lastOrbSampleTime = 0L;
@@ -41,7 +41,7 @@ public final class TargetOrbsRenderer {
 
     private final Animation appear = new Animation();
     private LivingEntity lastTarget;
-    private Vec3d lastTargetPos;
+    private Vec3 lastTargetPos;
     private float lastTargetHeight = 1.8F;
 
     public TargetOrbsRenderer() {
@@ -77,10 +77,10 @@ public final class TargetOrbsRenderer {
     }
 
     public void render(EventRender3D event, LivingEntity target, float alphaProgress,
-                       VertexConsumerProvider.Immediate immediate,
+                       MultiBufferSource.BufferSource immediate,
                        int numOrbs, float baseSizePx, float radiusConst, float speed,
                        boolean saturation, boolean colorOnHit, int hitColor, String colorMode, int customColor) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             reset();
             return;
         }
@@ -90,17 +90,17 @@ public final class TargetOrbsRenderer {
         boolean hasTarget = target != null && target.isAlive() && !target.isRemoved();
         if (hasTarget) {
             lastTarget = target;
-            lastTargetPos = target.getLerpedPos(event.getTickDelta());
-            lastTargetHeight = target.getHeight();
+            lastTargetPos = target.getPosition(event.getTickDelta());
+            lastTargetHeight = target.getBbHeight();
         }
 
         float partialTicks = event.getTickDelta();
         LivingEntity renderTarget = hasTarget ? target : lastTarget;
-        Vec3d vec;
+        Vec3 vec;
         float height;
         if (renderTarget != null && renderTarget.isAlive()) {
-            vec = renderTarget.getLerpedPos(partialTicks);
-            height = renderTarget.getHeight();
+            vec = renderTarget.getPosition(partialTicks);
+            height = renderTarget.getBbHeight();
             lastTargetPos = vec;
             lastTargetHeight = height;
         } else if (lastTargetPos != null) {
@@ -119,7 +119,7 @@ public final class TargetOrbsRenderer {
         if (lastTimeMs == 0L) {
             lastTimeMs = currentMs;
         }
-        double deltaSec = MathHelper.clamp((currentMs - lastTimeMs) / 1000.0D, 0.0D, 0.1D);
+        double deltaSec = Mth.clamp((currentMs - lastTimeMs) / 1000.0D, 0.0D, 0.1D);
         lastTimeMs = currentMs;
         stableTimeSec += deltaSec * Math.max(0.1F, speed);
 
@@ -129,7 +129,7 @@ public final class TargetOrbsRenderer {
 
         final float upperPosition = Math.max(0.4f, height);
         final float lowerPosition = 0.2F;
-        final int orbsCount = MathHelper.clamp(numOrbs, 1, MAX_ORBS);
+        final int orbsCount = Mth.clamp(numOrbs, 1, MAX_ORBS);
         final int trailLength = TRAIL_LENGTH;
         final int trailPointsMax = trailLength;
 
@@ -185,26 +185,26 @@ public final class TargetOrbsRenderer {
             radius *= -1.0f;
         }
 
-        Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
-        Quaternionf cameraRotation = mc.gameRenderer.getCamera().getRotation();
-        MatrixStack matrices = event.getMatrixStack();
+        Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
+        Quaternionf cameraRotation = mc.gameRenderer.mainCamera().rotation();
+        PoseStack matrices = event.getMatrixStack();
 
-        RenderLayer bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
+        RenderType bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
         VertexConsumer consumer = immediate.getBuffer(bloomLayer);
 
         for (int k = 0; k < orbsCount; k++) {
-            ArrayDeque<Vec3d> q = orbTrails[k];
+            ArrayDeque<Vec3> q = orbTrails[k];
             if (q == null || q.isEmpty()) continue;
 
             int idx = 0;
             int qSize = q.size();
-            for (Vec3d p : q) {
+            for (Vec3 p : q) {
                 float inv = 1f - (float) idx / Math.max(1, qSize - 1);
                 float noise = 0.9f + 0.1f * (float) Math.sin(idx * 18.9898 + k * 28.233);
                 float sizeScale = tailScale + (headScale - tailScale) * (float) Math.pow(inv, sizeEasePow);
                 float dynSize = baseSizePx * 0.35f * sizeScale;
 
-                int finalAlpha = MathHelper.clamp((int) (255f * aPC * Math.pow(inv, alphaEasePow) * noise), 0, 255);
+                int finalAlpha = Mth.clamp((int) (255f * aPC * Math.pow(inv, alphaEasePow) * noise), 0, 255);
                 int mixed = ColorUtil.overCol(ColorUtil.multAlpha(baseCol, aPC), ColorUtil.multAlpha(redCol, aPC), hurtPC);
                 int color = ColorUtil.replAlpha(mixed, finalAlpha);
                 int haloCol = ColorUtil.replAlpha(mixed, (int) (finalAlpha * 0.45f));
@@ -224,17 +224,17 @@ public final class TargetOrbsRenderer {
             }
         }
 
-        immediate.draw(bloomLayer);
+        immediate.endBatch(bloomLayer);
     }
 
     private void pushOrbPoint(int index, double x, double y, double z, int maxPoints) {
         if (index < 0 || index >= MAX_ORBS) return;
-        ArrayDeque<Vec3d> q = orbTrails[index];
+        ArrayDeque<Vec3> q = orbTrails[index];
         if (q == null) {
             q = new ArrayDeque<>();
             orbTrails[index] = q;
         }
-        q.addFirst(new Vec3d(x, y, z));
+        q.addFirst(new Vec3(x, y, z));
         while (q.size() > maxPoints) {
             q.removeLast();
         }
@@ -242,22 +242,22 @@ public final class TargetOrbsRenderer {
 
     private void pushSoulPoint(int index, double x, double y, double z, int maxPoints) {
         if (index < 0 || index >= MAX_ORBS) return;
-        ArrayDeque<Vec3d> q = soulTrails[index];
+        ArrayDeque<Vec3> q = soulTrails[index];
         if (q == null) {
             q = new ArrayDeque<>();
             soulTrails[index] = q;
         }
-        q.addFirst(new Vec3d(x, y, z));
+        q.addFirst(new Vec3(x, y, z));
         while (q.size() > maxPoints) {
             q.removeLast();
         }
     }
 
     public void renderSouls(EventRender3D event, LivingEntity target, float alphaProgress,
-                            VertexConsumerProvider.Immediate immediate,
+                            MultiBufferSource.BufferSource immediate,
                             int numOrbs, float baseSizePx, float radiusConst, float speed,
                             boolean saturation, boolean colorOnHit, int hitColor, String colorMode, int customColor) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             reset();
             return;
         }
@@ -267,17 +267,17 @@ public final class TargetOrbsRenderer {
         boolean hasTarget = target != null && target.isAlive() && !target.isRemoved();
         if (hasTarget) {
             lastTarget = target;
-            lastTargetPos = target.getLerpedPos(event.getTickDelta());
-            lastTargetHeight = target.getHeight();
+            lastTargetPos = target.getPosition(event.getTickDelta());
+            lastTargetHeight = target.getBbHeight();
         }
 
         float partialTicks = event.getTickDelta();
         LivingEntity renderTarget = hasTarget ? target : lastTarget;
-        Vec3d vec;
+        Vec3 vec;
         float height;
         if (renderTarget != null && renderTarget.isAlive()) {
-            vec = renderTarget.getLerpedPos(partialTicks);
-            height = renderTarget.getHeight();
+            vec = renderTarget.getPosition(partialTicks);
+            height = renderTarget.getBbHeight();
             lastTargetPos = vec;
             lastTargetHeight = height;
         } else if (lastTargetPos != null) {
@@ -296,7 +296,7 @@ public final class TargetOrbsRenderer {
         if (lastTimeMs == 0L) {
             lastTimeMs = currentMs;
         }
-        double deltaSec = MathHelper.clamp((currentMs - lastTimeMs) / 1000.0D, 0.0D, 0.1D);
+        double deltaSec = Mth.clamp((currentMs - lastTimeMs) / 1000.0D, 0.0D, 0.1D);
         lastTimeMs = currentMs;
         stableTimeSec += deltaSec * Math.max(0.1F, speed);
 
@@ -313,7 +313,7 @@ public final class TargetOrbsRenderer {
             hurtPC = (float) Math.sin((double) renderTarget.hurtTime * (Math.PI / 20.0D));
         }
 
-        float targetWidth = renderTarget != null ? renderTarget.getWidth() : 0.6F;
+        float targetWidth = renderTarget != null ? renderTarget.getBbWidth() : 0.6F;
 
         float bodyRadius = (targetWidth * 0.9F + 0.25F) * (radiusConst / 0.35F);
 
@@ -339,7 +339,7 @@ public final class TargetOrbsRenderer {
             double normHeight = 0.50D
                     + 0.38D * Math.sin(t * 1.15D + kAngle + Math.sin(t * 0.6D + kOffset1) * 0.25D)
                     + 0.10D * Math.cos(t * 1.9D + kOffset3);
-            normHeight = MathHelper.clamp(normHeight, 0.05D, 1.05D);
+            normHeight = Mth.clamp(normHeight, 0.05D, 1.05D);
             double baseY = by + 0.08D + (targetHeight * 0.95D) * normHeight;
 
             double flutterX = bodyRadius * 0.15D * (Math.sin(t * 2.7D + kOffset1) + Math.cos(t * 3.9D + kOffset2));
@@ -385,31 +385,31 @@ public final class TargetOrbsRenderer {
             }
         }
 
-        Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
-        Quaternionf cameraRotation = mc.gameRenderer.getCamera().getRotation();
-        MatrixStack matrices = event.getMatrixStack();
+        Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
+        Quaternionf cameraRotation = mc.gameRenderer.mainCamera().rotation();
+        PoseStack matrices = event.getMatrixStack();
 
-        RenderLayer bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
+        RenderType bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
         VertexConsumer consumer = immediate.getBuffer(bloomLayer);
 
         final float headScale = 1.9f;
         final float tailScale = 0.5f;
 
         for (int k = 0; k < soulsCount; k++) {
-            ArrayDeque<Vec3d> q = soulTrails[k];
+            ArrayDeque<Vec3> q = soulTrails[k];
             if (q == null || q.isEmpty()) continue;
 
             int idx = 0;
             int qSize = q.size();
             int baseCol = resolveColor(colorMode, customColor, k * 120);
 
-            for (Vec3d p : q) {
+            for (Vec3 p : q) {
                 float inv = 1f - (float) idx / Math.max(1, qSize - 1);
                 float ease = (float) Math.pow(inv, 0.7);
                 float sizeScale = tailScale + (headScale - tailScale) * ease;
                 float dynSize = baseSizePx * 0.38f * sizeScale;
 
-                int finalAlpha = MathHelper.clamp((int) (255f * aPC * ease), 0, 255);
+                int finalAlpha = Mth.clamp((int) (255f * aPC * ease), 0, 255);
                 int mixed = ColorUtil.overCol(ColorUtil.multAlpha(baseCol, aPC), ColorUtil.multAlpha(hitColor, aPC), hurtPC);
                 int color = ColorUtil.replAlpha(mixed, finalAlpha);
                 int haloCol = ColorUtil.replAlpha(mixed, (int) (finalAlpha * 0.40f));
@@ -436,50 +436,50 @@ public final class TargetOrbsRenderer {
             }
         }
 
-        immediate.draw(bloomLayer);
+        immediate.endBatch(bloomLayer);
     }
 
-    private void drawBillboard(VertexConsumer consumer, MatrixStack matrices,
+    private void drawBillboard(VertexConsumer consumer, PoseStack matrices,
                                Quaternionf cameraRotation,
                                double x, double y, double z,
                                float size, int color) {
         if (((color >> 24) & 0xFF) <= 0) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(x, y, z);
-        matrices.multiply(cameraRotation);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        matrices.rotate(cameraRotation);
+        Matrix4f matrix = matrices.last().pose();
 
-        consumer.vertex(matrix, -size, -size, 0.0F)
-                .color(color)
-                .texture(0.0F, 1.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, -size, -size, 0.0F)
+                .setColor(color)
+                .setUv(0.0F, 1.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, size, -size, 0.0F)
-                .color(color)
-                .texture(1.0F, 1.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, size, -size, 0.0F)
+                .setColor(color)
+                .setUv(1.0F, 1.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, size, size, 0.0F)
-                .color(color)
-                .texture(1.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, size, size, 0.0F)
+                .setColor(color)
+                .setUv(1.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, -size, size, 0.0F)
-                .color(color)
-                .texture(0.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, -size, size, 0.0F)
+                .setColor(color)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        matrices.pop();
+        matrices.popPose();
     }
 
     private int resolveColor(String mode, int customColor) {

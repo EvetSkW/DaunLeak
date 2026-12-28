@@ -1,29 +1,29 @@
 package daunleak.base.utils.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.Client;
 import daunleak.base.module.impl.render.Cosmetics;
 import daunleak.base.module.impl.render.models.FpvDroneController;
 import daunleak.base.module.impl.render.models.FpvDroneModel;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.feature.FeatureRenderer;
-import net.minecraft.client.render.entity.feature.FeatureRendererContext;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.player.PlayerModel;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 
-public class FpvDroneFeatureRenderer extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
+public class FpvDroneFeatureRenderer extends RenderLayer<AvatarRenderState, PlayerModel> {
 
-    public FpvDroneFeatureRenderer(FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel> context) {
+    public FpvDroneFeatureRenderer(RenderLayerParent<AvatarRenderState, PlayerModel> context) {
         super(context);
     }
 
     @Override
-    public void render(MatrixStack matrixStack, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, float limbAngle, float limbDistance) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+    public void submit(PoseStack matrixStack, SubmitNodeCollector queue, int light, AvatarRenderState state, float limbAngle, float limbDistance) {
+        Minecraft mc = Minecraft.getInstance();
         Cosmetics cosmetics = Cosmetics.getInstance();
         if (cosmetics == null || !cosmetics.isEnabled()) return;
         if (!cosmetics.isCosmeticActive("fpv-drun")) return;
@@ -33,25 +33,25 @@ public class FpvDroneFeatureRenderer extends FeatureRenderer<PlayerEntityRenderS
         boolean friend = cosmetics.fpvDroneFriends.getValue() && isFriendPlayer(state);
 
         if (!local && !friend) return;
-        if (local && mc.options.getPerspective().isFirstPerson() && mc.currentScreen == null) return;
+        if (local && mc.options.getCameraType().isFirstPerson() && mc.gui.screen() == null) return;
 
         if (local && cosmetics.getDroneController() != null && cosmetics.getDroneController().getState() != FpvDroneController.DroneState.SHOULDER) {
             return;
         }
 
-        matrixStack.push();
+        matrixStack.pushPose();
 
-        float age = state.age;
+        float age = state.ageInTicks;
         float bob = (float) Math.sin(age * 0.08f) * 0.035f;
         float sway = (float) Math.sin(age * 0.05f) * 2.5f;
 
-        float sneakingOffset = state.sneaking ? 0.25f : 0.0f;
+        float sneakingOffset = state.isDiscrete ? 0.25f : 0.0f;
         float heightOffset = cosmetics.fpvDroneHeight.getValue();
 
         matrixStack.translate(0.55f, -1.35f - heightOffset + bob + sneakingOffset, 0.25f);
-        matrixStack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(15f + sway));
-        matrixStack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(8f));
-        matrixStack.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-4f));
+        matrixStack.rotate(Axis.YP.rotationDegrees(15f + sway));
+        matrixStack.rotate(Axis.XP.rotationDegrees(8f));
+        matrixStack.rotate(Axis.ZP.rotationDegrees(-4f));
 
         float scale = 0.45f * cosmetics.fpvDroneSize.getValue();
         matrixStack.scale(scale, scale, scale);
@@ -59,28 +59,28 @@ public class FpvDroneFeatureRenderer extends FeatureRenderer<PlayerEntityRenderS
         FpvDroneModel model = cosmetics.getFpvDroneModel();
         model.setAngles(age);
 
-        VertexConsumerProvider.Immediate immediate = mc.getBufferBuilders().getEntityVertexConsumers();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.from(queue);
         model.render(matrixStack,
                 immediate.getBuffer(Cosmetics.getLayer(FpvDroneModel.TEXTURE)),
-                light, OverlayTexture.DEFAULT_UV);
-        immediate.draw();
+                light, OverlayTexture.NO_OVERLAY);
+        immediate.endBatch();
 
-        matrixStack.pop();
+        matrixStack.popPose();
     }
 
-    private boolean isFriendPlayer(PlayerEntityRenderState state) {
+    private boolean isFriendPlayer(AvatarRenderState state) {
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.world == null) return false;
-            net.minecraft.entity.Entity entity = mc.world.getEntityById(state.id);
-            if (entity instanceof net.minecraft.entity.player.PlayerEntity p) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) return false;
+            net.minecraft.world.entity.Entity entity = mc.level.getEntity(state.id);
+            if (entity instanceof net.minecraft.world.entity.player.Player p) {
                 return Client.get() != null && Client.get().friendManager() != null && Client.get().friendManager().isFriend(p.getName().getString());
             }
         } catch (Exception ignored) {}
         return false;
     }
 
-    private boolean isLocalPlayer(PlayerEntityRenderState state, MinecraftClient mc) {
+    private boolean isLocalPlayer(AvatarRenderState state, Minecraft mc) {
         try {
             if (mc.player != null && state.id == mc.player.getId()) {
                 return true;
@@ -88,8 +88,8 @@ public class FpvDroneFeatureRenderer extends FeatureRenderer<PlayerEntityRenderS
         } catch (Exception ignored) {}
 
         try {
-            if (state.playerName != null && mc.player != null && mc.player.getName() != null) {
-                return state.playerName.getString().equals(mc.player.getName().getString());
+            if (state.scoreText != null && mc.player != null && mc.player.getName() != null) {
+                return state.scoreText.getString().equals(mc.player.getName().getString());
             }
         } catch (Exception ignored) {}
 

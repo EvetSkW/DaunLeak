@@ -248,7 +248,7 @@ public class RPC implements IMinecraft {
         presence.state = "UserName: " + username;
 
         presence.largeImageKey = "https://i.imgur.com/FKAJvwg.jpeg";
-        presence.largeImageText = "Exclusive | 1.21.11";
+        presence.largeImageText = "Exclusive | 26.3";
 
         presence.button_label_1 = "Profile";
         presence.button_url_1 = "https://exclusivedlc.fun/profile";
@@ -321,8 +321,8 @@ public class RPC implements IMinecraft {
                         if (name != null && !name.trim().isEmpty() && !name.startsWith("Player")) {
                             currentUsername = name.trim();
                         }
-                    } else if (mc.getSession() != null) {
-                        String name = mc.getSession().getUsername();
+                    } else if (mc.getUser() != null) {
+                        String name = mc.getUser().getName();
                         if (name != null && !name.trim().isEmpty() && !name.startsWith("Player")) {
                             currentUsername = name.trim();
                         }

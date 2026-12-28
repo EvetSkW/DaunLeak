@@ -1,42 +1,40 @@
 package daunleak.base.mixin;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.block.BlockRenderManager;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.item.HeldItemRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Arm;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(HeldItemRenderer.class)
+@Mixin(FirstPersonHandsAndItemsRenderer.class)
 public interface HeldItemRendererAccessor {
 
-    @Invoker("renderArm")
-    void invokeRenderArm(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, Arm arm);
+    @Invoker("renderMapHand")
+    void invokeRenderArm(PoseStack matrices, SubmitNodeCollector queue, int light, HumanoidArm arm,
+                         PlayerRenderState playerState);
 
-    @Invoker("renderArmHoldingItem")
-    void invokeRenderArmHoldingItem(MatrixStack matrices, OrderedRenderCommandQueue queue, int light,
-                                    float equipProgress, float swingProgress, Arm arm);
+    @Invoker("renderPlayerArm")
+    void invokeRenderArmHoldingItem(PoseStack matrices, SubmitNodeCollector queue, int light,
+                                    float equipProgress, float swingProgress, HumanoidArm arm,
+                                    PlayerRenderState playerState);
 
-    @Invoker("renderMapInBothHands")
-    void invokeRenderMapInBothHands(MatrixStack matrices, OrderedRenderCommandQueue queue, int light,
-                                    float pitch, float equipProgress, float swingProgress);
+    @Invoker("renderTwoHandedMap")
+    void invokeRenderMapInBothHands(PoseStack matrices, SubmitNodeCollector queue, int light,
+                                    float pitch, float equipProgress, float swingProgress,
+                                    PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state);
 
-    @Invoker("renderMapInOneHand")
-    void invokeRenderMapInOneHand(MatrixStack matrices, OrderedRenderCommandQueue queue, int light,
-                                  float equipProgress, Arm arm, float swingProgress, ItemStack stack);
+    @Invoker("renderOneHandedMap")
+    void invokeRenderMapInOneHand(PoseStack matrices, SubmitNodeCollector queue, int light,
+                                  float equipProgress, HumanoidArm arm, float swingProgress, ItemStack stack,
+                                  PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state);
 
-    @Invoker("applyEquipOffset")
-    void invokeApplyEquipOffset(MatrixStack matrices, Arm arm, float equipProgress);
+    @Invoker("applyItemArmTransform")
+    void invokeApplyEquipOffset(PoseStack matrices, HumanoidArm arm, float equipProgress);
 
-    @Invoker("applySwingOffset")
-    void invokeApplySwingOffset(MatrixStack matrices, Arm arm, float swingProgress);
-
-    @Invoker("renderItem")
-    void invokeRenderItem(LivingEntity entity, ItemStack stack, ItemDisplayContext renderMode,
-                          MatrixStack matrices, OrderedRenderCommandQueue queue, int light);
+    @Invoker("applyItemArmAttackTransform")
+    void invokeApplySwingOffset(PoseStack matrices, HumanoidArm arm, float swingProgress);
 }

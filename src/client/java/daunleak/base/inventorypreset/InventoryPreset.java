@@ -3,16 +3,15 @@ package daunleak.base.inventorypreset;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.alchemy.PotionContents;
 
 public final class InventoryPreset {
     public static final int INVENTORY_SLOTS = 36;
@@ -65,8 +64,8 @@ public final class InventoryPreset {
 
         public static Entry fromStack(ItemStack stack) {
             if (stack == null || stack.isEmpty()) return EMPTY;
-            Identifier id = Registries.ITEM.getId(stack.getItem());
-            PotionContentsComponent potionContents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            PotionContents potionContents = stack.get(DataComponents.POTION_CONTENTS);
             String signature;
             if (potionContents != null) {
                 signature = "potion:" + potionContents;
@@ -75,22 +74,22 @@ public final class InventoryPreset {
             } else {
                 signature = "";
             }
-            return new Entry(id.toString(), stack.getCount(), stack.getName().getString(),
+            return new Entry(id.toString(), stack.getCount(), stack.getHoverName().getString(),
                     signature, encodePotion(potionContents));
         }
 
-        private static String encodePotion(PotionContentsComponent contents) {
+        private static String encodePotion(PotionContents contents) {
             if (contents == null) return "";
-            return PotionContentsComponent.CODEC.encodeStart(JsonOps.INSTANCE, contents)
+            return PotionContents.CODEC.encodeStart(JsonOps.INSTANCE, contents)
                     .result()
                     .map(JsonElement::toString)
                     .orElse("");
         }
 
-        private static PotionContentsComponent decodePotion(String json) {
+        private static PotionContents decodePotion(String json) {
             if (json == null || json.isBlank()) return null;
             try {
-                return PotionContentsComponent.CODEC
+                return PotionContents.CODEC
                         .parse(JsonOps.INSTANCE, JsonParser.parseString(json))
                         .result()
                         .orElse(null);
@@ -111,16 +110,16 @@ public final class InventoryPreset {
 
         public boolean sameItem(ItemStack stack) {
             if (isEmpty() || stack == null || stack.isEmpty()) return false;
-            if (!Registries.ITEM.getId(stack.getItem()).toString().equals(itemId)) return false;
+            if (!BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) return false;
             if (potionSignature.isBlank()) return true;
             if (potionSignature.startsWith(LEGACY_NAME_PREFIX)) {
                 return potionSignature.substring(LEGACY_NAME_PREFIX.length())
-                        .equals(stack.getName().getString());
+                        .equals(stack.getHoverName().getString());
             }
             if (potionSignature.startsWith("bundle:")) {
                 return potionSignature.equals("bundle:" + stack.getComponents());
             }
-            Object potionContents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            Object potionContents = stack.get(DataComponents.POTION_CONTENTS);
             if (potionContents == null) return false;
             return potionSignature.equals(potionContents.toString())
                     || potionSignature.equals("potion:" + potionContents);
@@ -142,17 +141,17 @@ public final class InventoryPreset {
             Identifier id = Identifier.tryParse(itemId);
             if (id == null) return ItemStack.EMPTY;
 
-            ItemStack stack = Registries.ITEM.getOptionalValue(id)
+            ItemStack stack = BuiltInRegistries.ITEM.getOptional(id)
                     .map(item -> new ItemStack(item, count))
                     .orElse(ItemStack.EMPTY);
 
             if (stack.isEmpty()) return stack;
 
-            PotionContentsComponent contents = decodePotion(potionData);
-            if (contents != null) stack.set(DataComponentTypes.POTION_CONTENTS, contents);
+            PotionContents contents = decodePotion(potionData);
+            if (contents != null) stack.set(DataComponents.POTION_CONTENTS, contents);
 
-            if (!displayName.isBlank() && !displayName.equals(stack.getName().getString())) {
-                stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal(displayName));
+            if (!displayName.isBlank() && !displayName.equals(stack.getHoverName().getString())) {
+                stack.set(DataComponents.CUSTOM_NAME, Component.literal(displayName));
             }
 
             return stack;

@@ -14,10 +14,9 @@ import daunleak.base.utils.math.Keyboard;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.screen.ChatScreen;
-
 import java.util.*;
 import java.util.stream.Collectors;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 public class KeyBinds implements element {
 
@@ -46,7 +45,7 @@ public class KeyBinds implements element {
 
         displayedKeyBinds.values().forEach(data -> data.active = false);
 
-        boolean isChat = mc.currentScreen instanceof ChatScreen;
+        boolean isChat = mc.gui.screen() instanceof ChatScreen;
 
         List<Module> activeModules = Client.get().moduleManager().values().stream()
                 .filter(m -> m.getKey() > 0

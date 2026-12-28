@@ -13,8 +13,8 @@ import daunleak.base.utils.animation.Animation;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.render.fog.FogData;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.util.Mth;
 
 @ModuleInfo(
         name = "World Tweaks",
@@ -154,7 +154,7 @@ public class WorldTweaks extends Module {
 
     public void applyFog(FogData fog) {
         float end = this.fogDistance.getValue();
-        float span = MathHelper.clamp(end / 10.0F, 4.0F, 64.0F);
+        float span = Mth.clamp(end / 10.0F, 4.0F, 64.0F);
         float start = Math.max(0.0F, end - span);
         fog.environmentalStart = start;
         fog.environmentalEnd = end;

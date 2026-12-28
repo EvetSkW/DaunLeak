@@ -1,28 +1,25 @@
 package daunleak.base.utils.render.shader;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.platform.DestFactor;
-import com.mojang.blaze3d.platform.SourceFactor;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.BlendFactor;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -31,7 +28,10 @@ import org.lwjgl.system.MemoryUtil;
 import java.awt.Color;
 import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Wet World — мокрые блоки с real-time отражениями (SSR) и рябью.
@@ -40,25 +40,25 @@ import java.util.OptionalInt;
  */
 public final class WetWorldPipeline {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/wet_world");
-    private static final Identifier SHADER_ID = Identifier.of("client", "core/wet_world");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/wet_world");
+    private static final Identifier SHADER_ID = Identifier.fromNamespaceAndPath("client", "core/wet_world");
 
     private static final BlendFunction REPLACE_BLEND = new BlendFunction(
-            SourceFactor.ONE, DestFactor.ZERO,
-            SourceFactor.ONE, DestFactor.ZERO
+            BlendFactor.ONE, BlendFactor.ZERO,
+            BlendFactor.ONE, BlendFactor.ZERO
     );
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(SHADER_ID)
                     .withFragmentShader(SHADER_ID)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("Uniforms", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withSampler("Sampler1")
                     .withBlend(REPLACE_BLEND)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -123,7 +123,7 @@ public final class WetWorldPipeline {
         colorCopy = RenderSystem.getDevice().createTexture(
                 () -> "client:wet_world_color_copy",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                TextureFormat.RGBA8,
+                GpuFormat.RGBA8_UNORM,
                 width, height, 1, 1
         );
         colorCopyView = RenderSystem.getDevice().createTextureView(colorCopy);
@@ -131,7 +131,7 @@ public final class WetWorldPipeline {
         depthCopy = RenderSystem.getDevice().createTexture(
                 () -> "client:wet_world_depth_copy",
                 GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST,
-                TextureFormat.DEPTH32,
+                GpuFormat.D32_FLOAT,
                 width, height, 1, 1
         );
         depthCopyView = RenderSystem.getDevice().createTextureView(depthCopy);
@@ -163,7 +163,7 @@ public final class WetWorldPipeline {
             Matrix4f projection,
             Matrix4f invProjection,
             Matrix4f viewRot,
-            Vec3d cameraPos,
+            Vec3 cameraPos,
             float fov,
             float reflectionStrength,
             float darkening,
@@ -189,7 +189,7 @@ public final class WetWorldPipeline {
             Matrix4f projection,
             Matrix4f invProjection,
             Matrix4f viewRot,
-            Vec3d cameraPos,
+            Vec3 cameraPos,
             float fov,
             float reflectionStrength,
             float darkening,
@@ -204,15 +204,15 @@ public final class WetWorldPipeline {
             Color fogColor,
             float fogBrightness
     ) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) return;
-        Framebuffer fb = client.getFramebuffer();
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(client);
         if (fb == null) return;
-        if (fb.getColorAttachment() == null || fb.getDepthAttachment() == null) return;
-        if (fb.getColorAttachmentView() == null) return;
+        if (fb.getColorTexture() == null || fb.getDepthTexture() == null) return;
+        if (fb.getColorTextureView() == null) return;
 
-        int width = fb.textureWidth;
-        int height = fb.textureHeight;
+        int width = fb.width;
+        int height = fb.height;
         if (width <= 0 || height <= 0) return;
         if (projection == null || invProjection == null || viewRot == null || cameraPos == null) return;
 
@@ -228,38 +228,38 @@ public final class WetWorldPipeline {
         );
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(fb.getColorAttachment(), colorCopy, 0, 0, 0, 0, 0, width, height);
-        encoder.copyTextureToTexture(fb.getDepthAttachment(), depthCopy, 0, 0, 0, 0, 0, width, height);
+        encoder.copyTextureToTexture(fb.getColorTexture(), colorCopy, 0, 0, 0, 0, 0, width, height);
+        encoder.copyTextureToTexture(fb.getDepthTexture(), depthCopy, 0, 0, 0, 0, 0, width, height);
         encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
-        GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().write(
-                RenderSystem.getModelViewMatrix(),
+        GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(
+                RenderSystem.getModelViewMatrixCopy(),
                 COLOR_MODULATOR,
                 MODEL_OFFSET,
                 TEXTURE_MATRIX
         );
 
-        GpuSampler linearSampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
-        GpuSampler nearestSampler = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
+        GpuSampler linearSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "client:wet_world_pass",
-                fb.getColorAttachmentView(),
-                OptionalInt.empty(),
-                fb.getDepthAttachmentView(),
+                fb.getColorTextureView(),
+                Optional.empty(),
+                fb.getDepthTextureView(),
                 OptionalDouble.empty())) {
 
-            pass.setPipeline(PIPELINE);
-            pass.setVertexBuffer(0, dummyVertexBuffer);
+            pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            pass.setVertexBuffer(0, dummyVertexBuffer.slice());
 
-            pass.bindTexture("Sampler0", colorCopyView, linearSampler);
-            pass.bindTexture("Sampler1", depthCopyView, nearestSampler);
+            pass.setUniform("Sampler0", colorCopyView, linearSampler);
+            pass.setUniform("Sampler1", depthCopyView, nearestSampler);
 
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", dynamicTransforms);
             pass.setUniform("Uniforms", uniformBuffer);
 
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
     }
 
@@ -267,7 +267,7 @@ public final class WetWorldPipeline {
             Matrix4f projection,
             Matrix4f invProjection,
             Matrix4f viewRot,
-            Vec3d cameraPos,
+            Vec3 cameraPos,
             float fov,
             int width, int height,
             float reflectionStrength,

@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 // UBO-блоки объявлены вручную (как в остальных шейдерах проекта), а не через #moj_import.
 layout(std140) uniform DynamicTransforms {
@@ -24,14 +25,14 @@ layout(std140) uniform Globals {
     int UseRgss;
 };
 
-in vec3 Position;
-in vec4 Color;
-in vec3 Normal;
-in float LineWidth;
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;
+layout(location = 2) in vec3 Normal;
+layout(location = 3) in float LineWidth;
 
-out vec4 vertexColor;
-out float edgePx;   // знаковое расстояние от оси линии до вершины, в пикселях
-out float halfPx;   // половина толщины линии, в пикселях
+layout(location = 0) out vec4 vertexColor;
+layout(location = 1) out float edgePx;   // знаковое расстояние от оси линии до вершины, в пикселях
+layout(location = 2) out float halfPx;   // половина толщины линии, в пикселях
 
 // Запас геометрии за «истинным» краем под антиалиасинг (в пикселях).
 const float FEATHER = 1.0;
@@ -64,7 +65,7 @@ void main() {
     vec2 offset = perp * (2.0 * extentPx) / ScreenSize;
     if (offset.x < 0.0) offset *= -1.0;
 
-    float side = (gl_VertexID % 2 == 0) ? 1.0 : -1.0;
+    float side = (gl_VertexIndex % 2 == 0) ? 1.0 : -1.0;
     edgePx = side * extentPx;
 
     vec3 ndc = ndcStart + side * vec3(offset, 0.0);

@@ -3,41 +3,46 @@ package daunleak.base.utils.player;
 import daunleak.base.utils.annotation.IMinecraft;
 import it.unimi.dsi.fastutil.objects.Object2DoubleArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
-import net.minecraft.block.*;
-import net.minecraft.client.input.Input;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.vehicle.BoatEntity;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.registry.tag.TagKey;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-
+import net.minecraft.world.level.block.*;
+import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.boat.Boat;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 
 public class SimulatedPlayer implements IMinecraft {
 
-    public final PlayerEntity player;
+    public final Player player;
     public final SimulatedPlayerInput input;
-    public Vec3d pos;
-    public Vec3d velocity;
-    public Box boundingBox;
+    public Vec3 pos;
+    public Vec3 velocity;
+    public AABB boundingBox;
     public float yaw;
     public float pitch;
     public boolean sprinting;
@@ -59,11 +64,11 @@ public class SimulatedPlayer implements IMinecraft {
 
     private static final double STEP_HEIGHT = 0.5;
 
-    public SimulatedPlayer(PlayerEntity player,
+    public SimulatedPlayer(Player player,
                            SimulatedPlayerInput input,
-                           Vec3d pos,
-                           Vec3d velocity,
-                           Box boundingBox,
+                           Vec3 pos,
+                           Vec3 velocity,
+                           AABB boundingBox,
                            float yaw,
                            float pitch,
                            boolean sprinting,
@@ -103,7 +108,7 @@ public class SimulatedPlayer implements IMinecraft {
 
     public static SimulatedPlayer simulateLocalPlayer(int ticks) {
         var simulatedPlayer = SimulatedPlayer.fromClientPlayer(
-                SimulatedPlayerInput.fromClientPlayer(mc.player.input.playerInput)
+                SimulatedPlayerInput.fromClientPlayer(mc.player.input.keyPresses)
         );
 
         for (int i = 0; i < ticks; i++) {
@@ -113,7 +118,7 @@ public class SimulatedPlayer implements IMinecraft {
         return simulatedPlayer;
     }
 
-    public static SimulatedPlayer simulateOtherPlayer(PlayerEntity player, int ticks) {
+    public static SimulatedPlayer simulateOtherPlayer(Player player, int ticks) {
         var simulatedPlayer = SimulatedPlayer.fromOtherPlayer(player, SimulatedPlayerInput.guessInput(player));
 
         for (int i = 0; i < ticks; i++) {
@@ -124,58 +129,72 @@ public class SimulatedPlayer implements IMinecraft {
     }
 
     public static SimulatedPlayer fromClientPlayer(SimulatedPlayerInput input) {
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         return new SimulatedPlayer(
                 player,
                 input,
-                player.getEntityPos(),
-                player.getVelocity(),
+                player.position(),
+                player.getDeltaMovement(),
                 player.getBoundingBox(),
-                player.getYaw(),
-                player.getPitch(),
+                player.getYRot(),
+                player.getXRot(),
                 player.isSprinting(),
                 (float) player.fallDistance,
-                player.jumpingCooldown,
+                player.noJumpDelay,
                 player.jumping,
-                player.isGliding(),
-                player.isOnGround(),
+                player.isFallFlying(),
+                player.onGround(),
                 player.horizontalCollision,
                 player.verticalCollision,
-                player.isTouchingWater(),
+                player.isInWater(),
                 player.isSwimming(),
-                player.isSubmergedInWater(),
-                new Object2DoubleArrayMap<>(player.fluidHeight),
-                new HashSet<>(player.submergedFluidTag)
+                player.isUnderWater(),
+                fluidHeight(player),
+                fluidOnEyes(player)
         );
     }
 
-    public static SimulatedPlayer fromOtherPlayer(PlayerEntity player, SimulatedPlayerInput input) {
+    public static SimulatedPlayer fromOtherPlayer(Player player, SimulatedPlayerInput input) {
         return new SimulatedPlayer(
                 player,
                 input,
-                player.getEntityPos(),
-                player.getEntityPos().subtract(new Vec3d(player.lastX, player.lastY, player.lastZ)),
+                player.position(),
+                player.position().subtract(new Vec3(player.xo, player.yo, player.zo)),
                 player.getBoundingBox(),
-                player.getYaw(),
-                player.getPitch(),
+                player.getYRot(),
+                player.getXRot(),
                 player.isSprinting(),
                 (float) player.fallDistance,
-                player.jumpingCooldown,
+                player.noJumpDelay,
                 player.jumping,
-                player.isGliding(),
-                player.isOnGround(),
+                player.isFallFlying(),
+                player.onGround(),
                 player.horizontalCollision,
                 player.verticalCollision,
-                player.isTouchingWater(),
+                player.isInWater(),
                 player.isSwimming(),
-                player.isSubmergedInWater(),
-                new Object2DoubleArrayMap<>(player.fluidHeight),
-                new HashSet<>(player.submergedFluidTag)
+                player.isUnderWater(),
+                fluidHeight(player),
+                fluidOnEyes(player)
         );
     }
 
-    public Vec3d pos() {
-        return player.getEntityPos();
+    private static Object2DoubleMap<TagKey<Fluid>> fluidHeight(Player player) {
+        Object2DoubleMap<TagKey<Fluid>> heights = new Object2DoubleArrayMap<>();
+        heights.put(FluidTags.WATER, player.getFluidHeight(FluidTags.WATER));
+        heights.put(FluidTags.LAVA, player.getFluidHeight(FluidTags.LAVA));
+        return heights;
+    }
+
+    private static HashSet<TagKey<Fluid>> fluidOnEyes(Player player) {
+        HashSet<TagKey<Fluid>> fluids = new HashSet<>();
+        if (player.isEyeInFluid(FluidTags.WATER)) fluids.add(FluidTags.WATER);
+        if (player.isEyeInFluid(FluidTags.LAVA)) fluids.add(FluidTags.LAVA);
+        return fluids;
+    }
+
+    public Vec3 pos() {
+        return player.position();
     }
 
     public void tick() {
@@ -192,7 +211,7 @@ public class SimulatedPlayer implements IMinecraft {
         if (jumpingCooldown > 0) {
             jumpingCooldown--;
         }
-        isJumping = input.playerInput.jump();
+        isJumping = input.keyPresses.jump();
         double newX = velocity.x;
         double newY = velocity.y;
         double newZ = velocity.z;
@@ -202,7 +221,7 @@ public class SimulatedPlayer implements IMinecraft {
         if (onGround) {
             isFallFlying = false;
         }
-        velocity = new Vec3d(newX, newY, newZ);
+        velocity = new Vec3(newX, newY, newZ);
 
         if (isJumping) {
             double fluidLevel = isInLava() ? getFluidHeight(FluidTags.LAVA) : getFluidHeight(FluidTags.WATER);
@@ -222,22 +241,22 @@ public class SimulatedPlayer implements IMinecraft {
         float forwardSpeed = input.movementForward * 0.98f;
         float upwardsSpeed = 0.0f;
 
-        if (hasStatusEffect(StatusEffects.SLOW_FALLING) || hasStatusEffect(StatusEffects.LEVITATION)) {
+        if (hasStatusEffect(MobEffects.SLOW_FALLING) || hasStatusEffect(MobEffects.LEVITATION)) {
             onLanding();
         }
 
-        travel(new Vec3d(sidewaysSpeed, upwardsSpeed, forwardSpeed));
+        travel(new Vec3(sidewaysSpeed, upwardsSpeed, forwardSpeed));
     }
 
-    private void travel(Vec3d movementInput) {
-        if (isSwimming && !player.hasVehicle()) {
+    private void travel(Vec3 movementInput) {
+        if (isSwimming && !player.isPassenger()) {
             double g = getRotationVector().y;
             double h = (g < -0.2) ? 0.085 : 0.06;
-            BlockPos posAbove = new BlockPos(MathHelper.floor(pos.x),
-                    MathHelper.floor(pos.y + 1.0 - 0.1),
-                    MathHelper.floor(pos.z));
-            if (g <= 0.0 || input.playerInput.jump() ||
-                    !player.getEntityWorld().getBlockState(posAbove).getFluidState().isEmpty()) {
+            BlockPos posAbove = new BlockPos(Mth.floor(pos.x),
+                    Mth.floor(pos.y + 1.0 - 0.1),
+                    Mth.floor(pos.z));
+            if (g <= 0.0 || input.keyPresses.jump() ||
+                    !player.level().getBlockState(posAbove).getFluidState().isEmpty()) {
                 velocity = velocity.add(0.0, (g - velocity.y) * h, 0.0);
             }
         }
@@ -245,16 +264,16 @@ public class SimulatedPlayer implements IMinecraft {
         double beforeTravelVelocityY = velocity.y;
         double d = 0.08;
         boolean falling = velocity.y <= 0.0;
-        if (velocity.y <= 0.0 && hasStatusEffect(StatusEffects.SLOW_FALLING)) {
+        if (velocity.y <= 0.0 && hasStatusEffect(MobEffects.SLOW_FALLING)) {
             d = 0.01;
             onLanding();
         }
 
-        if (isTouchingWater() && player.shouldSwimInFluids()) {
+        if (isTouchingWater() && player.isAffectedByFluids()) {
             double e = pos.y;
             float f = isSprinting() ? 0.9f : 0.8f;
             float g = 0.02f;
-            float h = (float) getAttributeValue(EntityAttributes.WATER_MOVEMENT_EFFICIENCY);
+            float h = (float) getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY);
             if (!onGround) {
                 h *= 0.5f;
             }
@@ -262,49 +281,49 @@ public class SimulatedPlayer implements IMinecraft {
                 f += (0.54600006f - f) * h / 3.0f;
                 g += (getMovementSpeed() - g) * h / 3.0f;
             }
-            if (hasStatusEffect(StatusEffects.DOLPHINS_GRACE)) {
+            if (hasStatusEffect(MobEffects.DOLPHINS_GRACE)) {
                 f = 0.96f;
             }
             updateVelocity(g, movementInput);
             move(velocity);
-            Vec3d tempVel = velocity;
+            Vec3 tempVel = velocity;
             if (horizontalCollision && isClimbing()) {
-                tempVel = new Vec3d(tempVel.x, 0.2, tempVel.z);
+                tempVel = new Vec3(tempVel.x, 0.2, tempVel.z);
             }
             velocity = tempVel.multiply(f, 0.8, f);
-            Vec3d vec3d2 = player.applyFluidMovingSpeed(d, falling, velocity);
+            Vec3 vec3d2 = player.getFluidFallingAdjustedMovement(d, falling, velocity);
             velocity = vec3d2;
             if (horizontalCollision && doesNotCollide(vec3d2.x, vec3d2.y + 0.6 - pos.y + e, vec3d2.z)) {
-                velocity = new Vec3d(vec3d2.x, 0.3, vec3d2.z);
+                velocity = new Vec3(vec3d2.x, 0.3, vec3d2.z);
             }
-        } else if (isInLava() && player.shouldSwimInFluids()) {
+        } else if (isInLava() && player.isAffectedByFluids()) {
             double e = pos.y;
             updateVelocity(0.02f, movementInput);
             move(velocity);
             if (getFluidHeight(FluidTags.LAVA) <= getSwimHeight()) {
                 velocity = velocity.multiply(0.5, 0.8, 0.5);
-                velocity = player.applyFluidMovingSpeed(d, falling, velocity);
+                velocity = player.getFluidFallingAdjustedMovement(d, falling, velocity);
             } else {
-                velocity = velocity.multiply(0.5);
+                velocity = velocity.scale(0.5);
             }
-            if (!player.hasNoGravity()) {
+            if (!player.isNoGravity()) {
                 velocity = velocity.add(0.0, -d / 4.0, 0.0);
             }
             if (horizontalCollision && doesNotCollide(velocity.x, velocity.y + 0.6 - pos.y + e, velocity.z)) {
-                velocity = new Vec3d(velocity.x, 0.3, velocity.z);
+                velocity = new Vec3(velocity.x, 0.3, velocity.z);
             }
         } else if (isFallFlying) {
             double k;
-            Vec3d e = velocity;
+            Vec3 e = velocity;
             if (e.y > -0.5) {
                 fallDistance = 1.0f;
             }
-            Vec3d vec3d3 = getRotationVector();
+            Vec3 vec3d3 = getRotationVector();
             float f = pitch * ((float) Math.PI / 180f);
             double g = Math.sqrt(vec3d3.x * vec3d3.x + vec3d3.z * vec3d3.z);
-            double horizontalSpeed = velocity.horizontalLength();
+            double horizontalSpeed = velocity.horizontalDistance();
             double i = vec3d3.length();
-            float j = MathHelper.cos(f);
+            float j = Mth.cos(f);
             j = (float) (j * (j * Math.min(1.0, i / 0.4)));
             e = velocity.add(0.0, d * (-1.0 + j * 0.75), 0.0);
             if (e.y < 0.0 && g > 0.0) {
@@ -312,7 +331,7 @@ public class SimulatedPlayer implements IMinecraft {
                 e = e.add(vec3d3.x * k / g, k, vec3d3.z * k / g);
             }
             if (f < 0.0f && g > 0.0) {
-                k = horizontalSpeed * (-MathHelper.sin(f)) * 0.04;
+                k = horizontalSpeed * (-Mth.sin(f)) * 0.04;
                 e = e.add(-vec3d3.x * k / g, k * 3.2, -vec3d3.z * k / g);
             }
             if (g > 0.0) {
@@ -322,50 +341,50 @@ public class SimulatedPlayer implements IMinecraft {
             move(velocity);
         } else {
             BlockPos blockPos = getVelocityAffectingPos();
-            float p = player.getEntityWorld().getBlockState(blockPos).getBlock().getSlipperiness();
+            float p = player.level().getBlockState(blockPos).getBlock().getFriction();
             float f = onGround ? p * 0.91f : 0.91f;
-            Vec3d vec3d6 = applyMovementInput(movementInput, p);
+            Vec3 vec3d6 = applyMovementInput(movementInput, p);
             double q = vec3d6.y;
-            if (hasStatusEffect(StatusEffects.LEVITATION)) {
-                StatusEffectInstance levitation = getStatusEffect(StatusEffects.LEVITATION);
+            if (hasStatusEffect(MobEffects.LEVITATION)) {
+                MobEffectInstance levitation = getStatusEffect(MobEffects.LEVITATION);
                 if (levitation != null) {
                     q += (0.05 * (levitation.getAmplifier() + 1) - vec3d6.y) * 0.2;
                 }
-            } else if (player.getEntityWorld().isClient() && !player.getEntityWorld().isChunkLoaded(blockPos)) {
-                q = (pos.y > player.getEntityWorld().getBottomY()) ? -0.1 : 0.0;
-            } else if (!player.hasNoGravity()) {
+            } else if (player.level().isClientSide() && !player.level().hasChunkAt(blockPos)) {
+                q = (pos.y > player.level().getMinY()) ? -0.1 : 0.0;
+            } else if (!player.isNoGravity()) {
                 q -= d;
             }
-            if (player.hasNoDrag()) {
-                velocity = new Vec3d(vec3d6.x, q, vec3d6.z);
+            if (player.shouldDiscardFriction()) {
+                velocity = new Vec3(vec3d6.x, q, vec3d6.z);
             } else {
-                velocity = new Vec3d(vec3d6.x * f, q * 0.9800000190734863, vec3d6.z * f);
+                velocity = new Vec3(vec3d6.x * f, q * 0.9800000190734863, vec3d6.z * f);
             }
         }
 
-        if (player.getAbilities().flying && !player.hasVehicle()) {
-            velocity = new Vec3d(velocity.x, beforeTravelVelocityY * 0.6, velocity.z);
+        if (player.getAbilities().flying && !player.isPassenger()) {
+            velocity = new Vec3(velocity.x, beforeTravelVelocityY * 0.6, velocity.z);
             onLanding();
         }
     }
 
-    private Vec3d applyMovementInput(Vec3d movementInput, float slipperiness) {
+    private Vec3 applyMovementInput(Vec3 movementInput, float slipperiness) {
         updateVelocity(getMovementSpeed(slipperiness), movementInput);
         velocity = applyClimbingSpeed(velocity);
         move(velocity);
-        Vec3d result = velocity;
+        Vec3 result = velocity;
         BlockPos posBlock = posToBlockPos(pos);
         BlockState state = getState(posBlock);
         if ((horizontalCollision || isJumping) &&
-                (isClimbing() || (state != null && state.isOf(Blocks.POWDER_SNOW) &&
-                        PowderSnowBlock.canWalkOnPowderSnow(player)))) {
-            result = new Vec3d(result.x, 0.2, result.z);
+                (isClimbing() || (state != null && state.is(Blocks.POWDER_SNOW) &&
+                        PowderSnowBlock.canEntityWalkOnPowderSnow(player)))) {
+            result = new Vec3(result.x, 0.2, result.z);
         }
         return result;
     }
 
-    private void updateVelocity(float speed, Vec3d movementInput) {
-        Vec3d vec = Entity.movementInputToVelocity(movementInput, speed, yaw);
+    private void updateVelocity(float speed, Vec3 movementInput) {
+        Vec3 vec = Entity.getInputVector(movementInput, speed, yaw);
         velocity = velocity.add(vec);
     }
 
@@ -376,7 +395,7 @@ public class SimulatedPlayer implements IMinecraft {
 
     private float getAirStrafingSpeed() {
         float speed = 0.02f;
-        if (input.playerInput.sprint()) {
+        if (input.keyPresses.sprint()) {
             return speed + 0.005999999865889549f;
         }
         return speed;
@@ -386,16 +405,16 @@ public class SimulatedPlayer implements IMinecraft {
         return 0.10000000149011612f;
     }
 
-    private void move(Vec3d movement) {
-        Vec3d modifiedMovement = movement;
+    private void move(Vec3 movement) {
+        Vec3 modifiedMovement = movement;
         modifiedMovement = adjustMovementForSneaking(modifiedMovement);
-        Vec3d adjustedMovement = adjustMovementForCollisions(modifiedMovement);
-        if (adjustedMovement.lengthSquared() > 1.0E-7) {
+        Vec3 adjustedMovement = adjustMovementForCollisions(modifiedMovement);
+        if (adjustedMovement.lengthSqr() > 1.0E-7) {
             pos = pos.add(adjustedMovement);
-            boundingBox = player.dimensions.getBoxAt(pos);
+            boundingBox = player.dimensions.makeBoundingBox(pos);
         }
-        boolean xCollision = !MathHelper.approximatelyEquals(movement.x, adjustedMovement.x);
-        boolean zCollision = !MathHelper.approximatelyEquals(movement.z, adjustedMovement.z);
+        boolean xCollision = !Mth.equal(movement.x, adjustedMovement.x);
+        boolean zCollision = !Mth.equal(movement.z, adjustedMovement.z);
         horizontalCollision = xCollision || zCollision;
         verticalCollision = (movement.y != adjustedMovement.y);
         onGround = verticalCollision && movement.y < 0.0;
@@ -407,44 +426,44 @@ public class SimulatedPlayer implements IMinecraft {
         } else if (movement.y < 0) {
             fallDistance -= (float) movement.y;
         }
-        Vec3d currentVel = velocity;
+        Vec3 currentVel = velocity;
         if (horizontalCollision || verticalCollision) {
-            velocity = new Vec3d(xCollision ? 0.0 : currentVel.x,
+            velocity = new Vec3(xCollision ? 0.0 : currentVel.x,
                     onGround ? 0.0 : currentVel.y,
                     zCollision ? 0.0 : currentVel.z);
         }
     }
 
-    private Vec3d adjustMovementForCollisions(Vec3d movement) {
-        Box box = new Box(-0.3, 0.0, -0.3, 0.3, 1.8, 0.3).offset(pos);
+    private Vec3 adjustMovementForCollisions(Vec3 movement) {
+        AABB box = new AABB(-0.3, 0.0, -0.3, 0.3, 1.8, 0.3).move(pos);
         List<VoxelShape> collisionShapes = Collections.emptyList();
-        Vec3d adjusted;
-        if (movement.lengthSquared() == 0.0) {
+        Vec3 adjusted;
+        if (movement.lengthSqr() == 0.0) {
             adjusted = movement;
         } else {
-            adjusted = Entity.adjustMovementForCollisions(player, movement, box, player.getEntityWorld(), collisionShapes);
+            adjusted = Entity.collideBoundingBox(player, movement, box, player.level(), collisionShapes);
         }
         boolean xCollide = movement.x != adjusted.x;
         boolean yCollide = movement.y != adjusted.y;
         boolean zCollide = movement.z != adjusted.z;
         boolean stepPossible = onGround || (yCollide && movement.y < 0.0);
-        if (player.getStepHeight() > 0.0f && stepPossible && (xCollide || zCollide)) {
-            Vec3d stepAdjust = Entity.adjustMovementForCollisions(player,
-                    new Vec3d(movement.x, player.getStepHeight(), movement.z),
-                    box, player.getEntityWorld(), collisionShapes);
-            Vec3d stepOffset = Entity.adjustMovementForCollisions(player,
-                    new Vec3d(0.0, player.getStepHeight(), 0.0),
-                    box.stretch(movement.x, 0.0, movement.z), player.getEntityWorld(), collisionShapes);
-            Vec3d combined = Entity.adjustMovementForCollisions(player,
-                    new Vec3d(movement.x, 0.0, movement.z),
-                    box.offset(stepOffset), player.getEntityWorld(), collisionShapes).add(stepOffset);
-            if (stepOffset.y < player.getStepHeight() && combined.horizontalLengthSquared() > stepAdjust.horizontalLengthSquared()) {
+        if (player.maxUpStep() > 0.0f && stepPossible && (xCollide || zCollide)) {
+            Vec3 stepAdjust = Entity.collideBoundingBox(player,
+                    new Vec3(movement.x, player.maxUpStep(), movement.z),
+                    box, player.level(), collisionShapes);
+            Vec3 stepOffset = Entity.collideBoundingBox(player,
+                    new Vec3(0.0, player.maxUpStep(), 0.0),
+                    box.expandTowards(movement.x, 0.0, movement.z), player.level(), collisionShapes);
+            Vec3 combined = Entity.collideBoundingBox(player,
+                    new Vec3(movement.x, 0.0, movement.z),
+                    box.move(stepOffset), player.level(), collisionShapes).add(stepOffset);
+            if (stepOffset.y < player.maxUpStep() && combined.horizontalDistanceSqr() > stepAdjust.horizontalDistanceSqr()) {
                 stepAdjust = combined;
             }
-            if (stepAdjust.horizontalLengthSquared() > adjusted.horizontalLengthSquared()) {
-                return stepAdjust.add(Entity.adjustMovementForCollisions(player,
-                        new Vec3d(0.0, -stepAdjust.y + movement.y, 0.0),
-                        box.offset(stepAdjust), player.getEntityWorld(), collisionShapes));
+            if (stepAdjust.horizontalDistanceSqr() > adjusted.horizontalDistanceSqr()) {
+                return stepAdjust.add(Entity.collideBoundingBox(player,
+                        new Vec3(0.0, -stepAdjust.y + movement.y, 0.0),
+                        box.move(stepAdjust), player.level(), collisionShapes));
             }
         }
         return adjusted;
@@ -458,60 +477,60 @@ public class SimulatedPlayer implements IMinecraft {
         velocity = velocity.add(0.0, getJumpVelocity() - velocity.y, 0.0);
         if (isSprinting()) {
             float rad = (float) Math.toRadians(yaw);
-            velocity = velocity.add(-MathHelper.sin(rad) * 0.2, 0.0, MathHelper.cos(rad) * 0.2);
+            velocity = velocity.add(-Mth.sin(rad) * 0.2, 0.0, Mth.cos(rad) * 0.2);
         }
     }
 
-    private Vec3d applyClimbingSpeed(Vec3d motion) {
+    private Vec3 applyClimbingSpeed(Vec3 motion) {
         if (!isClimbing()) {
             return motion;
         }
         onLanding();
-        double clampedX = MathHelper.clamp(motion.x, -0.15000000596046448, 0.15000000596046448);
-        double clampedZ = MathHelper.clamp(motion.z, -0.15000000596046448, 0.15000000596046448);
+        double clampedX = Mth.clamp(motion.x, -0.15000000596046448, 0.15000000596046448);
+        double clampedZ = Mth.clamp(motion.z, -0.15000000596046448, 0.15000000596046448);
         double clampedY = Math.max(motion.y, -0.15000000596046448);
-        if (clampedY < 0.0 && !getState(posToBlockPos(pos)).isOf(Blocks.SCAFFOLDING) && player.isHoldingOntoLadder()) {
+        if (clampedY < 0.0 && !getState(posToBlockPos(pos)).is(Blocks.SCAFFOLDING) && player.isSuppressingSlidingDownLadder()) {
             clampedY = 0.0;
         }
-        return new Vec3d(clampedX, clampedY, clampedZ);
+        return new Vec3(clampedX, clampedY, clampedZ);
     }
 
     public boolean isClimbing() {
         BlockPos posBlock = posToBlockPos(pos);
         BlockState state = getState(posBlock);
-        if (state.isIn(BlockTags.CLIMBABLE)) {
+        if (state.is(BlockTags.CLIMBABLE)) {
             return true;
-        } else return state.getBlock() instanceof TrapdoorBlock && canEnterTrapdoor(posBlock, state);
+        } else return state.getBlock() instanceof TrapDoorBlock && canEnterTrapdoor(posBlock, state);
     }
 
     private boolean canEnterTrapdoor(BlockPos pos, BlockState state) {
-        if (!state.get(TrapdoorBlock.OPEN)) {
+        if (!state.getValue(TrapDoorBlock.OPEN)) {
             return false;
         }
-        BlockState below = player.getEntityWorld().getBlockState(pos.down());
-        return below.isOf(Blocks.LADDER) && below.get(LadderBlock.FACING).equals(state.get(TrapdoorBlock.FACING));
+        BlockState below = player.level().getBlockState(pos.below());
+        return below.is(Blocks.LADDER) && below.getValue(LadderBlock.FACING).equals(state.getValue(TrapDoorBlock.FACING));
     }
 
-    private Vec3d adjustMovementForSneaking(Vec3d movement) {
-        if (movement.y <= 0.0 && method_30263()) {
+    private Vec3 adjustMovementForSneaking(Vec3 movement) {
+        if (movement.y <= 0.0 && isOnGroundOrNearGround()) {
             double dx = movement.x;
             double dz = movement.z;
             double step = 0.05;
-            while (dx != 0.0 && player.getEntityWorld().isSpaceEmpty(player, boundingBox.offset(dx, -STEP_HEIGHT, 0.0))) {
+            while (dx != 0.0 && player.level().noCollision(player, boundingBox.move(dx, -STEP_HEIGHT, 0.0))) {
                 if (dx < step && dx >= -step) {
                     dx = 0.0;
                     break;
                 }
                 dx += (dx > 0 ? -step : step);
             }
-            while (dz != 0.0 && player.getEntityWorld().isSpaceEmpty(player, boundingBox.offset(0.0, -STEP_HEIGHT, dz))) {
+            while (dz != 0.0 && player.level().noCollision(player, boundingBox.move(0.0, -STEP_HEIGHT, dz))) {
                 if (dz < step && dz >= -step) {
                     dz = 0.0;
                     break;
                 }
                 dz += (dz > 0 ? -step : step);
             }
-            while (dx != 0.0 && dz != 0.0 && player.getEntityWorld().isSpaceEmpty(player, boundingBox.offset(dx, -STEP_HEIGHT, dz))) {
+            while (dx != 0.0 && dz != 0.0 && player.level().noCollision(player, boundingBox.move(dx, -STEP_HEIGHT, dz))) {
                 dx = (dx < step && dx >= -step) ? 0.0 : (dx > 0 ? dx - step : dx + step);
                 if (dz < step && dz >= -step) {
                     dz = 0.0;
@@ -523,19 +542,19 @@ public class SimulatedPlayer implements IMinecraft {
                 clipLedged = true;
             }
             if (shouldClipAtLedge()) {
-                movement = new Vec3d(dx, movement.y, dz);
+                movement = new Vec3(dx, movement.y, dz);
             }
         }
         return movement;
     }
 
     protected boolean shouldClipAtLedge() {
-        return input.playerInput.sneak() || input.forceSafeWalk;
+        return input.keyPresses.shift() || input.forceSafeWalk;
     }
 
-    private boolean method_30263() {
+    private boolean isOnGroundOrNearGround() {
         return onGround || (fallDistance < STEP_HEIGHT &&
-                !player.getEntityWorld().isSpaceEmpty(player, boundingBox.offset(0.0, fallDistance - STEP_HEIGHT, 0.0)));
+                !player.level().noCollision(player, boundingBox.move(0.0, fallDistance - STEP_HEIGHT, 0.0)));
     }
 
     private boolean isSprinting() {
@@ -547,8 +566,8 @@ public class SimulatedPlayer implements IMinecraft {
     }
 
     private float getJumpBoostVelocityModifier() {
-        if (hasStatusEffect(StatusEffects.JUMP_BOOST)) {
-            StatusEffectInstance boost = getStatusEffect(StatusEffects.JUMP_BOOST);
+        if (hasStatusEffect(MobEffects.JUMP_BOOST)) {
+            MobEffectInstance boost = getStatusEffect(MobEffects.JUMP_BOOST);
             return 0.1f * (boost.getAmplifier() + 1);
         }
         return 0f;
@@ -558,22 +577,22 @@ public class SimulatedPlayer implements IMinecraft {
         float multiplier1 = 0f;
         Block block = getState(posToBlockPos(pos)).getBlock();
         if (block != null) {
-            multiplier1 = block.getJumpVelocityMultiplier();
+            multiplier1 = block.getJumpFactor();
         }
         float multiplier2 = 0f;
         Block block2 = getState(getVelocityAffectingPos()).getBlock();
         if (block2 != null) {
-            multiplier2 = block2.getJumpVelocityMultiplier();
+            multiplier2 = block2.getJumpFactor();
         }
         return (multiplier1 == 1.0f) ? multiplier2 : multiplier1;
     }
 
     private boolean doesNotCollide(double offsetX, double offsetY, double offsetZ) {
-        return doesNotCollide(boundingBox.offset(offsetX, offsetY, offsetZ));
+        return doesNotCollide(boundingBox.move(offsetX, offsetY, offsetZ));
     }
 
-    private boolean doesNotCollide(Box box) {
-        return player.getEntityWorld().isSpaceEmpty(player, box) && !player.getEntityWorld().containsFluid(box);
+    private boolean doesNotCollide(AABB box) {
+        return player.level().noCollision(player, box) && !player.level().containsAnyLiquid(box);
     }
 
     private void swimUpward(TagKey<Fluid> fluidTag) {
@@ -581,11 +600,11 @@ public class SimulatedPlayer implements IMinecraft {
     }
 
     private BlockPos getVelocityAffectingPos() {
-        return BlockPos.ofFloored(pos.x, boundingBox.minY - 0.5000001, pos.z);
+        return BlockPos.containing(pos.x, boundingBox.minY - 0.5000001, pos.z);
     }
 
     private double getSwimHeight() {
-        return (player.getStandingEyeHeight() < 0.4) ? 0.0 : 0.4;
+        return (player.getEyeHeight() < 0.4) ? 0.0 : 0.4;
     }
 
     private boolean isTouchingWater() {
@@ -597,9 +616,9 @@ public class SimulatedPlayer implements IMinecraft {
     }
 
     private void checkWaterState() {
-        if (player.getVehicle() instanceof BoatEntity) {
-            BoatEntity boat = (BoatEntity) player.getVehicle();
-            if (!boat.isSubmergedInWater()) {
+        if (player.getVehicle() instanceof Boat) {
+            Boat boat = (Boat) player.getVehicle();
+            if (!boat.isUnderWater()) {
                 touchingWater = false;
                 return;
             }
@@ -614,11 +633,11 @@ public class SimulatedPlayer implements IMinecraft {
 
     private void updateSwimming() {
         if (isSwimming) {
-            isSwimming = isSprinting() && isTouchingWater() && !player.hasVehicle();
+            isSwimming = isSprinting() && isTouchingWater() && !player.isPassenger();
         } else {
             isSwimming = isSprinting() && isSubmergedInWater() &&
-                    !player.hasVehicle() &&
-                    player.getEntityWorld().getFluidState(posToBlockPos(pos)).isIn(FluidTags.WATER);
+                    !player.isPassenger() &&
+                    player.level().getFluidState(posToBlockPos(pos)).is(FluidTags.WATER);
         }
     }
 
@@ -627,24 +646,25 @@ public class SimulatedPlayer implements IMinecraft {
         submergedFluidTag.clear();
         double eyeLevel = getEyeY() - 0.1111111119389534;
         Entity vehicle = player.getVehicle();
-        if (vehicle instanceof BoatEntity) {
-            BoatEntity boat = (BoatEntity) vehicle;
-            if (!boat.isSubmergedInWater() &&
+        if (vehicle instanceof Boat) {
+            Boat boat = (Boat) vehicle;
+            if (!boat.isUnderWater() &&
                     boat.getBoundingBox().maxY >= eyeLevel &&
                     boat.getBoundingBox().minY <= eyeLevel) {
                 return;
             }
         }
-        BlockPos posEye = BlockPos.ofFloored(pos.x, eyeLevel, pos.z);
-        FluidState fluidState = player.getEntityWorld().getFluidState(posEye);
-        double height = posEye.getY() + fluidState.getHeight(player.getEntityWorld(), posEye);
+        BlockPos posEye = BlockPos.containing(pos.x, eyeLevel, pos.z);
+        FluidState fluidState = player.level().getFluidState(posEye);
+        double height = posEye.getY() + fluidState.getHeight(player.level(), posEye);
         if (height > eyeLevel) {
-            submergedFluidTag.addAll(fluidState.streamTags().toList());
+            if (fluidState.is(FluidTags.WATER)) submergedFluidTag.add(FluidTags.WATER);
+            if (fluidState.is(FluidTags.LAVA)) submergedFluidTag.add(FluidTags.LAVA);
         }
     }
 
     private double getEyeY() {
-        return pos.y + player.getStandingEyeHeight();
+        return pos.y + player.getEyeHeight();
     }
 
     public boolean isSubmergedInWater() {
@@ -659,33 +679,33 @@ public class SimulatedPlayer implements IMinecraft {
         if (isRegionUnloaded()) {
             return false;
         }
-        Box box = boundingBox.contract(0.001);
-        int i = MathHelper.floor(box.minX);
-        int j = MathHelper.ceil(box.maxX);
-        int k = MathHelper.floor(box.minY);
-        int l = MathHelper.ceil(box.maxY);
-        int m = MathHelper.floor(box.minZ);
-        int n = MathHelper.ceil(box.maxZ);
+        AABB box = boundingBox.deflate(0.001);
+        int i = Mth.floor(box.minX);
+        int j = Mth.ceil(box.maxX);
+        int k = Mth.floor(box.minY);
+        int l = Mth.ceil(box.maxY);
+        int m = Mth.floor(box.minZ);
+        int n = Mth.ceil(box.maxZ);
         double d = 0.0;
         boolean pushedByFluids = true;
         boolean foundFluid = false;
-        Vec3d fluidVelocity = Vec3d.ZERO;
+        Vec3 fluidVelocity = Vec3.ZERO;
         int count = 0;
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (int p = i; p < j; p++) {
             for (int q = k; q < l; q++) {
                 for (int r = m; r < n; r++) {
                     mutable.set(p, q, r);
-                    FluidState fluidState = player.getEntityWorld().getFluidState(mutable);
-                    if (fluidState.isIn(tag)) {
-                        double e = q + fluidState.getHeight(player.getEntityWorld(), mutable);
+                    FluidState fluidState = player.level().getFluidState(mutable);
+                    if (fluidState.is(tag)) {
+                        double e = q + fluidState.getHeight(player.level(), mutable);
                         if (e >= box.minY) {
                             foundFluid = true;
                             d = Math.max(e - box.minY, d);
                             if (pushedByFluids) {
-                                Vec3d vel = fluidState.getVelocity(player.getEntityWorld(), mutable);
+                                Vec3 vel = fluidState.getFlow(player.level(), mutable);
                                 if (d < 0.4) {
-                                    vel = vel.multiply(d);
+                                    vel = vel.scale(d);
                                 }
                                 fluidVelocity = fluidVelocity.add(vel);
                                 count++;
@@ -697,12 +717,12 @@ public class SimulatedPlayer implements IMinecraft {
         }
         if (fluidVelocity.length() > 0.0) {
             if (count > 0) {
-                fluidVelocity = fluidVelocity.multiply(1.0 / count);
+                fluidVelocity = fluidVelocity.scale(1.0 / count);
             }
-            fluidVelocity = fluidVelocity.multiply(speed);
+            fluidVelocity = fluidVelocity.scale(speed);
             if (Math.abs(velocity.x) < 0.003 && Math.abs(velocity.z) < 0.003 &&
                     fluidVelocity.length() < 0.0045) {
-                fluidVelocity = fluidVelocity.normalize().multiply(0.0045);
+                fluidVelocity = fluidVelocity.normalize().scale(0.0045);
             }
             velocity = velocity.add(fluidVelocity);
         }
@@ -711,42 +731,42 @@ public class SimulatedPlayer implements IMinecraft {
     }
 
     private boolean isRegionUnloaded() {
-        Box box = boundingBox.expand(1.0);
-        int i = MathHelper.floor(box.minX);
-        int j = MathHelper.ceil(box.maxX);
-        int k = MathHelper.floor(box.minZ);
-        int l = MathHelper.ceil(box.maxZ);
-        return !player.getEntityWorld().isRegionLoaded(i, k, j, l);
+        AABB box = boundingBox.inflate(1.0);
+        int i = Mth.floor(box.minX);
+        int j = Mth.ceil(box.maxX);
+        int k = Mth.floor(box.minZ);
+        int l = Mth.ceil(box.maxZ);
+        return !player.level().hasChunksAt(i, k, j, l);
     }
 
-    private Vec3d getRotationVector() {
+    private Vec3 getRotationVector() {
         return getRotationVector(pitch, yaw);
     }
 
-    private Vec3d getRotationVector(float pitch, float yaw) {
+    private Vec3 getRotationVector(float pitch, float yaw) {
         float f = (float) (pitch * Math.PI / 180.0);
         float g = (float) (-yaw * Math.PI / 180.0);
-        float h = MathHelper.cos(g);
-        float i = MathHelper.sin(g);
-        float j = MathHelper.cos(f);
-        float k = MathHelper.sin(f);
-        return new Vec3d(i * j, -k, h * j);
+        float h = Mth.cos(g);
+        float i = Mth.sin(g);
+        float j = Mth.cos(f);
+        float k = Mth.sin(f);
+        return new Vec3(i * j, -k, h * j);
     }
 
-    public boolean hasStatusEffect(RegistryEntry<StatusEffect> effect) {
-        StatusEffectInstance instance = player.getStatusEffect(effect);
+    public boolean hasStatusEffect(Holder<MobEffect> effect) {
+        MobEffectInstance instance = player.getEffect(effect);
         return instance != null && instance.getDuration() >= simulatedTicks;
     }
 
-    private StatusEffectInstance getStatusEffect(RegistryEntry<StatusEffect> effect) {
-        StatusEffectInstance instance = player.getStatusEffect(effect);
+    private MobEffectInstance getStatusEffect(Holder<MobEffect> effect) {
+        MobEffectInstance instance = player.getEffect(effect);
         if (instance == null || instance.getDuration() < simulatedTicks) {
             return null;
         }
         return instance;
     }
 
-    public double getAttributeValue(RegistryEntry<EntityAttribute> attribute) {
+    public double getAttributeValue(Holder<Attribute> attribute) {
         return player.getAttributes().getValue(attribute);
     }
 
@@ -776,37 +796,37 @@ public class SimulatedPlayer implements IMinecraft {
         );
     }
 
-    public BlockPos posToBlockPos(Vec3d pos) {
-        return new BlockPos(MathHelper.floor(pos.x), MathHelper.floor(pos.y), MathHelper.floor(pos.z));
+    public BlockPos posToBlockPos(Vec3 pos) {
+        return new BlockPos(Mth.floor(pos.x), Mth.floor(pos.y), Mth.floor(pos.z));
     }
 
     public BlockState getState(BlockPos pos) {
-        return player.getEntityWorld().getBlockState(pos);
+        return player.level().getBlockState(pos);
     }
 
-    public static class SimulatedPlayerInput extends Input {
+    public static class SimulatedPlayerInput extends ClientInput {
         public boolean forceSafeWalk = false;
         public float movementForward;
         public float movementSideways;
-        public PlayerInput playerInput;
+        public Input keyPresses;
         public static final double MAX_WALKING_SPEED = 0.121;
 
-        public SimulatedPlayerInput(PlayerInput input) {
-            this.playerInput = input;
+        public SimulatedPlayerInput(Input input) {
+            this.keyPresses = input;
         }
 
         public void update() {
-            if (playerInput.forward() != playerInput.backward()) {
-                movementForward = playerInput.forward() ? 1.0f : -1.0f;
+            if (keyPresses.forward() != keyPresses.backward()) {
+                movementForward = keyPresses.forward() ? 1.0f : -1.0f;
             } else {
                 movementForward = 0.0f;
             }
-            if (playerInput.left() == playerInput.right()) {
+            if (keyPresses.left() == keyPresses.right()) {
                 movementSideways = 0.0f;
             } else {
-                movementSideways = playerInput.left() ? 1.0f : -1.0f;
+                movementSideways = keyPresses.left() ? 1.0f : -1.0f;
             }
-            if (playerInput.sneak()) {
+            if (keyPresses.shift()) {
                 movementSideways *= 0.3f;
                 movementForward *= 0.3f;
             }
@@ -814,22 +834,22 @@ public class SimulatedPlayer implements IMinecraft {
 
         @Override
         public String toString() {
-            return "SimulatedPlayerInput(forwards={" + playerInput.forward() + "}, backwards={" + playerInput.backward() +
-                    "}, left={" + playerInput.left() + "}, right={" + playerInput.right() + "}, jumping={" + playerInput.jump() +
-                    "}, sprinting=" + playerInput.sprint() + ", slowDown=" + playerInput.sneak() + ")";
+            return "SimulatedPlayerInput(forwards={" + keyPresses.forward() + "}, backwards={" + keyPresses.backward() +
+                    "}, left={" + keyPresses.left() + "}, right={" + keyPresses.right() + "}, jumping={" + keyPresses.jump() +
+                    "}, sprinting=" + keyPresses.sprint() + ", slowDown=" + keyPresses.shift() + ")";
         }
 
-        public static SimulatedPlayerInput fromClientPlayer(PlayerInput input) {
+        public static SimulatedPlayerInput fromClientPlayer(Input input) {
             return new SimulatedPlayerInput(input);
         }
 
-        public static SimulatedPlayerInput guessInput(PlayerEntity entity) {
-            Vec3d velocity = entity.getEntityPos().subtract(new Vec3d(entity.lastX, entity.lastY, entity.lastZ));
-            double horizontalVelocity = velocity.horizontalLengthSquared();
-            PlayerInput input = new PlayerInput(false, false, false, false, !entity.isOnGround(), entity.isSneaking(), horizontalVelocity >= MAX_WALKING_SPEED * MAX_WALKING_SPEED);
+        public static SimulatedPlayerInput guessInput(Player entity) {
+            Vec3 velocity = entity.position().subtract(new Vec3(entity.xo, entity.yo, entity.zo));
+            double horizontalVelocity = velocity.horizontalDistanceSqr();
+            Input input = new Input(false, false, false, false, !entity.onGround(), entity.isShiftKeyDown(), horizontalVelocity >= MAX_WALKING_SPEED * MAX_WALKING_SPEED);
             if (horizontalVelocity > 0.05 * 0.05) {
-                double velocityAngle = MoveUtil.getDegreesRelativeToView(velocity, entity.getYaw());
-                double wrappedAngle = MathHelper.wrapDegrees(velocityAngle);
+                double velocityAngle = MoveUtil.getDegreesRelativeToView(velocity, entity.getYRot());
+                double wrappedAngle = Mth.wrapDegrees(velocityAngle);
                 input = MoveUtil.getDirectionalInputForDegrees(input, wrappedAngle);
             }
             return new SimulatedPlayerInput(input);

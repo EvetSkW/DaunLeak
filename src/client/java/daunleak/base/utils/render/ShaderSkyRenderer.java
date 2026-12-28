@@ -1,24 +1,23 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.module.impl.render.ShaderSky;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -26,41 +25,43 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class ShaderSkyRenderer {
 
-    private static final Identifier SHADER_PIPELINE_ID = Identifier.of("client", "pipeline/shader_sky");
-    private static final Identifier BLUR_PIPELINE_ID = Identifier.of("client", "pipeline/shader_sky_blur");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/shader_sky");
-    private static final Identifier FULLSCREEN_VERTEX_SHADER = Identifier.of("client", "core/shader_sky_fullscreen");
-    private static final Identifier SHADER_FRAGMENT = Identifier.of("client", "core/shader_sky");
-    private static final Identifier BLUR_FRAGMENT = Identifier.of("client", "core/shader_sky_blur");
+    private static final Identifier SHADER_PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/shader_sky");
+    private static final Identifier BLUR_PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/shader_sky_blur");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/shader_sky");
+    private static final Identifier FULLSCREEN_VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/shader_sky_fullscreen");
+    private static final Identifier SHADER_FRAGMENT = Identifier.fromNamespaceAndPath("client", "core/shader_sky");
+    private static final Identifier BLUR_FRAGMENT = Identifier.fromNamespaceAndPath("client", "core/shader_sky_blur");
 
-    private static final RenderPipeline SHADER_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline SHADER_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(SHADER_PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(SHADER_FRAGMENT)
-                    .withVertexFormat(VertexFormats.POSITION, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(DefaultVertexFormat.POSITION, PrimitiveTopology.TRIANGLES)
                     .withUniform("ShaderSkyData", UniformType.UNIFORM_BUFFER)
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
     );
 
-    private static final RenderPipeline BLUR_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline BLUR_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(BLUR_PIPELINE_ID)
                     .withVertexShader(FULLSCREEN_VERTEX_SHADER)
                     .withFragmentShader(BLUR_FRAGMENT)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("ShaderSkyData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -73,7 +74,7 @@ public class ShaderSkyRenderer {
 
     private static ShaderSkyRenderer instance;
 
-    private final MinecraftClient client;
+    private final Minecraft client;
     private final KawaseBlurPipeline blurPipeline = new KawaseBlurPipeline();
     private GpuBuffer uniformBuffer;
     private GpuBuffer dummyVertexBuffer;
@@ -84,7 +85,7 @@ public class ShaderSkyRenderer {
     private long startTime = System.currentTimeMillis();
 
     public ShaderSkyRenderer() {
-        client = MinecraftClient.getInstance();
+        client = Minecraft.getInstance();
         instance = this;
     }
 
@@ -140,8 +141,8 @@ public class ShaderSkyRenderer {
         if (!enabled || module == null || !module.isEnabled()) return;
         if (!module.mode.is("Blur")) return;
 
-        Framebuffer framebuffer = client.getFramebuffer();
-        if (framebuffer == null || framebuffer.getColorAttachmentView() == null) return;
+        RenderTarget framebuffer = daunleak.base.utils.render.RenderTargets.main(client);
+        if (framebuffer == null || framebuffer.getColorTextureView() == null) return;
 
         ensureInitialized();
 
@@ -149,11 +150,11 @@ public class ShaderSkyRenderer {
     }
 
     public void renderWorldSky(String effect, int color1, int color2, float speed, float intensity) {
-        Framebuffer framebuffer = client.getFramebuffer();
-        if (framebuffer == null || framebuffer.getColorAttachmentView() == null) return;
+        RenderTarget framebuffer = daunleak.base.utils.render.RenderTargets.main(client);
+        if (framebuffer == null || framebuffer.getColorTextureView() == null) return;
 
         ensureInitialized();
-        writeWorldSkyUniforms(framebuffer.textureWidth, framebuffer.textureHeight, effect, color1, color2, speed, intensity);
+        writeWorldSkyUniforms(framebuffer.width, framebuffer.height, effect, color1, color2, speed, intensity);
         drawSkybox(framebuffer);
     }
 
@@ -161,11 +162,11 @@ public class ShaderSkyRenderer {
         ShaderSky module = ShaderSky.getInstance();
         if (!enabled || module == null || !module.isEnabled() || module.mode.is("Blur")) return;
 
-        Framebuffer framebuffer = client.getFramebuffer();
-        if (framebuffer == null || framebuffer.getColorAttachmentView() == null) return;
+        RenderTarget framebuffer = daunleak.base.utils.render.RenderTargets.main(client);
+        if (framebuffer == null || framebuffer.getColorTextureView() == null) return;
 
         ensureInitialized();
-        writeUniforms(framebuffer.textureWidth, framebuffer.textureHeight, module);
+        writeUniforms(framebuffer.width, framebuffer.height, module);
         drawSkybox(framebuffer);
     }
 
@@ -196,20 +197,20 @@ public class ShaderSkyRenderer {
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(uniformBuffer.slice(), dataBuffer);
     }
 
-    private void renderBlur(Framebuffer framebuffer, ShaderSky module) {
-        if (framebuffer.getColorAttachment() == null || framebuffer.getColorAttachmentView() == null) return;
+    private void renderBlur(RenderTarget framebuffer, ShaderSky module) {
+        if (framebuffer.getColorTexture() == null || framebuffer.getColorTextureView() == null) return;
 
         GpuTextureView blurred = blurPipeline.blur(
-                framebuffer.getColorAttachment(),
-                framebuffer.getColorAttachmentView(),
-                framebuffer.textureWidth,
-                framebuffer.textureHeight,
+                framebuffer.getColorTexture(),
+                framebuffer.getColorTextureView(),
+                framebuffer.width,
+                framebuffer.height,
                 3,
               3
         );
         if (blurred == null) return;
 
-        writeUniforms(framebuffer.textureWidth, framebuffer.textureHeight, module);
+        writeUniforms(framebuffer.width, framebuffer.height, module);
         drawFullscreen(framebuffer, BLUR_PIPELINE, blurred);
     }
 
@@ -240,24 +241,24 @@ public class ShaderSkyRenderer {
         RenderSystem.getDevice().createCommandEncoder().writeToBuffer(uniformBuffer.slice(), dataBuffer);
     }
 
-    private void drawSkybox(Framebuffer framebuffer) {
+    private void drawSkybox(RenderTarget framebuffer) {
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "client:shader_sky_pass",
-                framebuffer.getColorAttachmentView(),
-                OptionalInt.empty(),
-                framebuffer.getDepthAttachmentView(),
+                framebuffer.getColorTextureView(),
+                Optional.empty(),
+                framebuffer.getDepthTextureView(),
                 java.util.OptionalDouble.empty())) {
 
-            renderPass.setPipeline(SHADER_PIPELINE);
-            renderPass.setVertexBuffer(0, celestialVertexBuffer);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(SHADER_PIPELINE));
+            renderPass.setVertexBuffer(0, celestialVertexBuffer.slice());
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", transforms);
             renderPass.setUniform("ShaderSkyData", uniformBuffer);
-            renderPass.draw(0, 36);
+            renderPass.draw(0, 36, 0, 1);
         }
     }
 
@@ -290,29 +291,29 @@ public class ShaderSkyRenderer {
         return 1.0f;
     }
 
-    private void drawFullscreen(Framebuffer framebuffer, RenderPipeline pipeline, GpuTextureView texture) {
+    private void drawFullscreen(RenderTarget framebuffer, RenderPipeline pipeline, GpuTextureView texture) {
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "client:shader_sky_pass",
-                framebuffer.getColorAttachmentView(),
-                OptionalInt.empty(),
-                framebuffer.getDepthAttachmentView(),
+                framebuffer.getColorTextureView(),
+                Optional.empty(),
+                framebuffer.getDepthTextureView(),
                 java.util.OptionalDouble.empty())) {
 
-            renderPass.setPipeline(pipeline);
-            renderPass.setVertexBuffer(0, dummyVertexBuffer);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+            renderPass.setVertexBuffer(0, dummyVertexBuffer.slice());
             if (texture != null) {
-                GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
-                renderPass.bindTexture("Sampler0", texture, sampler);
+                GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                renderPass.setUniform("Sampler0", texture, sampler);
             }
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", transforms);
             renderPass.setUniform("ShaderSkyData", uniformBuffer);
-            renderPass.draw(0, 6);
+            renderPass.draw(0, 6, 0, 1);
         }
     }
 

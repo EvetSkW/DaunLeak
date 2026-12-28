@@ -1,11 +1,10 @@
 package daunleak.base.command.impl;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import daunleak.base.Client;
 import daunleak.base.command.Command;
 import daunleak.base.module.api.Module;
 import daunleak.base.utils.math.ChatUtils;
-import net.minecraft.client.util.InputUtil;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -87,8 +86,8 @@ public class BindCommand extends Command {
 
     private static int parseKey(String name) {
         try {
-            InputUtil.Key key = InputUtil.fromTranslationKey("key.keyboard." + name);
-            return key.getCode();
+            InputConstants.Key key = InputConstants.getKey("key.keyboard." + name);
+            return key.getValue();
         } catch (Exception e) {
             return -1;
         }
@@ -96,7 +95,7 @@ public class BindCommand extends Command {
 
     private static String keyName(int code) {
         try {
-            return InputUtil.Type.KEYSYM.createFromCode(code).getLocalizedText().getString();
+            return InputConstants.Type.KEYBOARD.getOrCreate(code).getDisplayName().getString();
         } catch (Exception e) {
             return "?";
         }

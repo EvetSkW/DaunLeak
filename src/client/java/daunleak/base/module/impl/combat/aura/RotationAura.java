@@ -1,8 +1,8 @@
 package daunleak.base.module.impl.combat.aura;
 
-import net.minecraft.entity.LivingEntity;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.annotation.IMinecraft;
+import net.minecraft.world.entity.LivingEntity;
 
 public interface RotationAura extends IMinecraft {
 

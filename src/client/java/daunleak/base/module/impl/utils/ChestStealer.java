@@ -17,19 +17,22 @@ import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.utils.math.MathUtil;
 import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.math.StopGPT;
-
-import net.minecraft.block.Blocks;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.*;
-
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.util.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -88,7 +91,7 @@ public class ChestStealer extends Module {
     }
 
     private String getContainerTitle() {
-        if (mc.currentScreen instanceof GenericContainerScreen screen) {
+        if (mc.gui.screen() instanceof ContainerScreen screen) {
             return screen.getTitle().getString();
         }
         return "";
@@ -114,11 +117,11 @@ public class ChestStealer extends Module {
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.player == null || mc.world == null)
+        if (mc.player == null || mc.level == null)
             return;
 
         if ((mode.is("Warden") || mode.is("Danj")) && !autoOpen.getValue() &&
-                (mc.currentScreen instanceof GenericContainerScreen screen)) {
+                (mc.gui.screen() instanceof ContainerScreen screen)) {
 
             if (closeTimer.hasTimePassed(500)) {
                 String title = screen.getTitle().getString();
@@ -127,7 +130,7 @@ public class ChestStealer extends Module {
                 boolean isContainerEmpty = isContainerEmpty(screen);
 
                 if (hasZeroTimer || (isContainerEmpty && waitingForLoot)) {
-                    mc.player.closeHandledScreen();
+                    mc.player.closeContainer();
                     closeTimer.reset();
                     waitingForLoot = true;
                     return;
@@ -148,7 +151,7 @@ public class ChestStealer extends Module {
             return;
         }
 
-        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
             nextDelay = 0;
             return;
         }
@@ -166,7 +169,7 @@ public class ChestStealer extends Module {
                 return;
             }
 
-            if (screen.getScreenHandler().getRows() == 6) {
+            if (screen.getMenu().getRowCount() == 6) {
                 return;
             }
         }
@@ -178,26 +181,26 @@ public class ChestStealer extends Module {
         processChest(screen);
     }
 
-    private void processChest(GenericContainerScreen screen) {
-        int rows = screen.getScreenHandler().getRows();
+    private void processChest(ContainerScreen screen) {
+        int rows = screen.getMenu().getRowCount();
         int containerSize = rows * 9;
 
         boolean foundItemToSteal = false;
         boolean chestIsEmpty = true;
 
         for (int i = 0; i < containerSize; i++) {
-            Slot slot = screen.getScreenHandler().getSlot(i);
-            if (slot.hasStack()) {
+            Slot slot = screen.getMenu().getSlot(i);
+            if (slot.hasItem()) {
                 chestIsEmpty = false;
 
                 boolean shouldSteal = true;
                 if (mode.is("Warden") || mode.is("Danj")) {
-                    shouldSteal = isValuableItem(slot.getStack());
+                    shouldSteal = isValuableItem(slot.getItem());
                 }
 
                 if (shouldSteal) {
                     foundItemToSteal = true;
-                    mc.interactionManager.clickSlot(screen.getScreenHandler().syncId, i, 0, SlotActionType.QUICK_MOVE,
+                    mc.gameMode.handleContainerInput(screen.getMenu().containerId, i, 0, ContainerInput.QUICK_MOVE,
                             mc.player);
                     timer.reset();
                     nextDelay = 0;
@@ -207,12 +210,12 @@ public class ChestStealer extends Module {
         }
 
         if (!foundItemToSteal && (chestIsEmpty || closeEmpty.getValue())) {
-            mc.player.closeHandledScreen();
+            mc.player.closeContainer();
 
             if (autoEc.getValue()) {
                 ecState = EcState.WAITING_EC;
                 ecTimer.reset();
-                mc.player.networkHandler.sendChatCommand("ec");
+                mc.player.connection.sendCommand("ec");
             } else if (autoClan.getValue() && !ServerUtil.isPvp()) {
 
             }
@@ -222,7 +225,7 @@ public class ChestStealer extends Module {
     private void handleEcState() {
         switch (ecState) {
             case WAITING_EC -> {
-                if (mc.currentScreen instanceof GenericContainerScreen) {
+                if (mc.gui.screen() instanceof ContainerScreen) {
                     ecState = EcState.MOVING_TO_EC;
                     ecTimer.reset();
                     nextDelay = (long) MathUtil.random(120, 150);
@@ -231,23 +234,23 @@ public class ChestStealer extends Module {
                 }
             }
             case MOVING_TO_EC -> {
-                if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+                if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
                     ecState = EcState.IDLE;
                     return;
                 }
                 if (!ecTimer.hasTimePassed(nextDelay))
                     return;
 
-                int rows = screen.getScreenHandler().getRows();
+                int rows = screen.getMenu().getRowCount();
                 int containerSize = rows * 9;
-                int totalSlots = screen.getScreenHandler().slots.size();
+                int totalSlots = screen.getMenu().slots.size();
 
                 boolean moved = false;
                 for (int i = containerSize; i < totalSlots; i++) {
-                    Slot slot = screen.getScreenHandler().getSlot(i);
-                    if (slot.hasStack() && isValuableItem(slot.getStack())) {
-                        mc.interactionManager.clickSlot(screen.getScreenHandler().syncId, i, 0,
-                                SlotActionType.QUICK_MOVE, mc.player);
+                    Slot slot = screen.getMenu().getSlot(i);
+                    if (slot.hasItem() && isValuableItem(slot.getItem())) {
+                        mc.gameMode.handleContainerInput(screen.getMenu().containerId, i, 0,
+                                ContainerInput.QUICK_MOVE, mc.player);
                         nextDelay = (long) MathUtil.random(120, 150);
                         ecTimer.reset();
                         moved = true;
@@ -259,8 +262,8 @@ public class ChestStealer extends Module {
                 }
             }
             case CLOSING_EC -> {
-                if (mc.currentScreen != null) {
-                    mc.player.closeHandledScreen();
+                if (mc.gui.screen() != null) {
+                    mc.player.closeContainer();
                 }
                 ecState = EcState.IDLE;
             }
@@ -269,7 +272,7 @@ public class ChestStealer extends Module {
 
     public boolean isValuableItem(ItemStack stack) {
         Item item = stack.getItem();
-        String name = stack.getName().getString();
+        String name = stack.getHoverName().getString();
 
         if (item == Items.ARROW || name.contains("Стрела"))
             return false;
@@ -313,13 +316,13 @@ public class ChestStealer extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate e) {
-        if (mc.player == null || mc.world == null)
+        if (mc.player == null || mc.level == null)
             return;
         if (!mode.is("Warden") && !mode.is("Danj"))
             return;
         if (!autoOpen.getValue())
             return;
-        if (mc.currentScreen instanceof GenericContainerScreen)
+        if (mc.gui.screen() instanceof ContainerScreen)
             return;
 
         double x = mc.player.getX();
@@ -333,17 +336,17 @@ public class ChestStealer extends Module {
         if (target != null) {
             float[] rots = getRotations(target);
 
-            float newYaw = smoothRotation(mc.player.getYaw(), rots[0], 15.0f);
-            float newPitch = smoothRotation(mc.player.getPitch(), rots[1], 15.0f);
+            float newYaw = smoothRotation(mc.player.getYRot(), rots[0], 15.0f);
+            float newPitch = smoothRotation(mc.player.getXRot(), rots[1], 15.0f);
 
             RotationProcess.update(new Rotation(newYaw, newPitch), 400, 400, 1, 1);
 
             if (openTimer.hasTimePassed(200)) {
                 double maxDistance = 16.0;
-                if (mc.player.squaredDistanceTo(target.toCenterPos()) < maxDistance) {
-                    BlockHitResult hit = new BlockHitResult(target.toCenterPos(), Direction.UP, target, false);
-                    mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-                    mc.player.swingHand(Hand.MAIN_HAND);
+                if (mc.player.distanceToSqr(new net.minecraft.world.phys.Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5)) < maxDistance) {
+                    BlockHitResult hit = new BlockHitResult(new net.minecraft.world.phys.Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5), Direction.UP, target, false);
+                    mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+                    mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                     openedChests.add(target);
                     openTimer.reset();
                 }
@@ -352,29 +355,29 @@ public class ChestStealer extends Module {
     }
 
     private BlockPos findNearestChest() {
-        BlockPos playerPos = mc.player.getBlockPos();
+        BlockPos playerPos = mc.player.blockPosition();
         BlockPos best = null;
         double bestDist = 36.0;
 
         for (int x = -6; x <= 6; x++) {
             for (int y = -6; y <= 6; y++) {
                 for (int z = -6; z <= 6; z++) {
-                    BlockPos pos = playerPos.add(x, y, z);
+                    BlockPos pos = playerPos.offset(x, y, z);
 
                     boolean isTargetBlock = false;
                     if (mode.is("Warden")) {
-                        isTargetBlock = mc.world.getBlockState(pos).getBlock() == Blocks.CHEST
-                                || mc.world.getBlockState(pos).getBlock() == Blocks.TRAPPED_CHEST;
+                        isTargetBlock = mc.level.getBlockState(pos).getBlock() == Blocks.CHEST
+                                || mc.level.getBlockState(pos).getBlock() == Blocks.TRAPPED_CHEST;
                     } else if (mode.is("Danj")) {
-                        isTargetBlock = mc.world.getBlockState(pos).getBlock() == Blocks.BARREL;
+                        isTargetBlock = mc.level.getBlockState(pos).getBlock() == Blocks.BARREL;
                     } else {
-                        isTargetBlock = mc.world.getBlockState(pos).getBlock() == Blocks.CHEST
-                                || mc.world.getBlockState(pos).getBlock() == Blocks.TRAPPED_CHEST
-                                || mc.world.getBlockState(pos).getBlock() == Blocks.BARREL;
+                        isTargetBlock = mc.level.getBlockState(pos).getBlock() == Blocks.CHEST
+                                || mc.level.getBlockState(pos).getBlock() == Blocks.TRAPPED_CHEST
+                                || mc.level.getBlockState(pos).getBlock() == Blocks.BARREL;
                     }
 
                     if (isTargetBlock) {
-                        double dist = pos.toCenterPos().squaredDistanceTo(mc.player.getEntityPos());
+                        double dist = new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5).distanceToSqr(mc.player.position());
                         if (dist > 36.0)
                             continue;
 
@@ -395,11 +398,11 @@ public class ChestStealer extends Module {
         return best;
     }
 
-    private boolean isContainerEmpty(GenericContainerScreen screen) {
-        int rows = screen.getScreenHandler().getRows();
+    private boolean isContainerEmpty(ContainerScreen screen) {
+        int rows = screen.getMenu().getRowCount();
         int containerSize = rows * 9;
         for (int i = 0; i < containerSize; i++) {
-            if (screen.getScreenHandler().getSlot(i).hasStack()) {
+            if (screen.getMenu().getSlot(i).hasItem()) {
                 return false;
             }
         }
@@ -407,9 +410,9 @@ public class ChestStealer extends Module {
     }
 
     private boolean hasTimerHologram(BlockPos pos) {
-        Box box = new Box(pos).expand(0, 2, 0);
-        List<ArmorStandEntity> stands = mc.world.getEntitiesByClass(ArmorStandEntity.class, box, val -> true);
-        for (ArmorStandEntity stand : stands) {
+        AABB box = new AABB(pos).inflate(0, 2, 0);
+        List<ArmorStand> stands = mc.level.getEntitiesOfClass(ArmorStand.class, box, val -> true);
+        for (ArmorStand stand : stands) {
             if (stand.hasCustomName()) {
                 String name = stand.getCustomName().getString();
                 if (name.matches(".*\\d.*") || name.contains(":")) {
@@ -421,8 +424,8 @@ public class ChestStealer extends Module {
     }
 
     private float[] getRotations(BlockPos pos) {
-        Vec3d eyesPos = mc.player.getEyePos();
-        Vec3d targetPos = pos.toCenterPos();
+        Vec3 eyesPos = mc.player.getEyePosition();
+        Vec3 targetPos = new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         double dX = targetPos.x - eyesPos.x;
         double dY = targetPos.y - eyesPos.y;
         double dZ = targetPos.z - eyesPos.z;
@@ -434,7 +437,7 @@ public class ChestStealer extends Module {
     }
 
     private float smoothRotation(float current, float target, float maxStep) {
-        float delta = MathHelper.wrapDegrees(target - current);
+        float delta = Mth.wrapDegrees(target - current);
         if (delta > maxStep)
             delta = maxStep;
         if (delta < -maxStep)

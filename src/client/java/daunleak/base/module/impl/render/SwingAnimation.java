@@ -1,5 +1,7 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.HandAnimationEvent;
 import daunleak.base.manager.event_impl.SwingDurationEvent;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -15,17 +17,15 @@ import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.network.SequencedPacketCreator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.util.Arm;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.multiplayer.prediction.PredictiveAction;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "Swing Animation",
@@ -155,8 +155,8 @@ public class SwingAnimation extends Module {
     public SliderSetting swingPowessss = angle;
 
     public ButtonSetting openCustomGui = new ButtonSetting(this, "Открыть редактор", () -> {
-        if (mc.currentScreen != null) {
-            mc.setScreen(new daunleak.base.screen.CustomSwingAnimationScreen(mc.currentScreen));
+        if (mc.gui.screen() != null) {
+            mc.gui.setScreen(new daunleak.base.screen.CustomSwingAnimationScreen(mc.gui.screen()));
         }
     }).setVisible(() -> mode.is("Кастомный"));
 
@@ -218,7 +218,7 @@ public class SwingAnimation extends Module {
     }
 
     public float getSmoothness() {
-        return MathHelper.clamp(handsSmoothness.getValue(), 0.35F, 2.5F);
+        return Mth.clamp(handsSmoothness.getValue(), 0.35F, 2.5F);
     }
 
     public float getHandScale() {
@@ -230,7 +230,7 @@ public class SwingAnimation extends Module {
         };
     }
 
-    public void applyHandScale(MatrixStack matrices, Arm arm) {
+    public void applyHandScale(PoseStack matrices, HumanoidArm arm) {
         if (!isEnabled() || !auraCheck()) return;
         Hands hands = Hands.get();
         if (hands != null && hands.shouldApplyTransforms()) return;
@@ -241,32 +241,32 @@ public class SwingAnimation extends Module {
         }
     }
 
-    public void applyHandTranslation(MatrixStack matrices, Arm arm) {
+    public void applyHandTranslation(PoseStack matrices, HumanoidArm arm) {
         if (!isEnabled() || !auraCheck()) return;
         Hands hands = Hands.get();
         if (hands != null && hands.shouldApplyTransforms()) return;
 
-        float x = arm == Arm.RIGHT ? rightX.getValue() : leftX.getValue();
-        float y = arm == Arm.RIGHT ? rightY.getValue() : leftY.getValue();
-        float z = arm == Arm.RIGHT ? rightZ.getValue() : leftZ.getValue();
+        float x = arm == HumanoidArm.RIGHT ? rightX.getValue() : leftX.getValue();
+        float y = arm == HumanoidArm.RIGHT ? rightY.getValue() : leftY.getValue();
+        float z = arm == HumanoidArm.RIGHT ? rightZ.getValue() : leftZ.getValue();
         if (x != 0.0F || y != 0.0F || z != 0.0F) {
             matrices.translate(x, y, z);
         }
     }
 
-    public static void interactItem(Hand hand) {
+    public static void interactItem(InteractionHand hand) {
         if (mc.player == null) return;
-        mc.player.swingHand(Hand.MAIN_HAND);
+        mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
         sendSequencedPacket(id ->
-                new PlayerInteractItemC2SPacket(hand, id,
-                        mc.player.getYaw(),
-                        mc.player.getPitch())
+                new ServerboundUseItemPacket(hand, id,
+                        mc.player.getYRot(),
+                        mc.player.getXRot())
         );
     }
 
-    public static void sendSequencedPacket(SequencedPacketCreator packetCreator) {
-        if (mc.interactionManager != null && mc.world != null) {
-            mc.interactionManager.sendSequencedPacket(mc.world, packetCreator);
+    public static void sendSequencedPacket(PredictiveAction packetCreator) {
+        if (mc.gameMode != null && mc.level != null) {
+            mc.gameMode.startPrediction(mc.level, packetCreator);
         }
     }
 
@@ -277,7 +277,7 @@ public class SwingAnimation extends Module {
         }
 
         if (mc.player == null) return;
-        Item item = mc.player.getStackInHand(Hand.MAIN_HAND).getItem();
+        Item item = mc.player.getItemInHand(InteractionHand.MAIN_HAND).getItem();
         if (item == Items.AIR) return;
 
         float s = mode.is("Кастомный") ? customSettings.animationSpeed : (speed.getValue() > 0 ? (speed.getValue() / 7.0F) : 1.0F);
@@ -296,10 +296,10 @@ public class SwingAnimation extends Module {
             return;
         }
 
-        MatrixStack matrices = event.getMatrices();
+        PoseStack matrices = event.getMatrices();
         float swingProgress = event.getSwingProgress();
         float equipProgress = event.getEquipProgress();
-        Arm arm = event.getArm();
+        HumanoidArm arm = event.getArm();
 
         if (isHmiMode()) {
             return;
@@ -313,7 +313,7 @@ public class SwingAnimation extends Module {
                 event.cancel();
             }
             case "Первый" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
@@ -321,38 +321,38 @@ public class SwingAnimation extends Module {
 
                 matrices.translate(i * 0.56F, -0.52F, -0.72F);
                 float g = sinSmooth;
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(g * -180.0F * size / 10));
-                matrices.multiply(RotationAxis.NEGATIVE_Z.rotationDegrees(g * (rightHand ? -60.0F * size / 10 : 60.0F * size / 10)));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(g * (rightHand ? -60.0F * size / 10 : 60.0F * size / 10)));
+                matrices.rotate(Axis.XP.rotationDegrees(g * -180.0F * size / 10));
+                matrices.rotate(Axis.ZN.rotationDegrees(g * (rightHand ? -60.0F * size / 10 : 60.0F * size / 10)));
+                matrices.rotate(Axis.YP.rotationDegrees(g * (rightHand ? -60.0F * size / 10 : 60.0F * size / 10)));
                 event.cancel();
             }
             case "Второй" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
                 float size = power.getValue();
 
                 matrices.translate(i * 0.56F, -0.42F, -0.72F);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(sinSmooth * -(24 * size)));
+                matrices.rotate(Axis.XP.rotationDegrees(sinSmooth * -(24 * size)));
                 matrices.translate(0, -0.1, 0);
                 event.cancel();
             }
             case "Третий" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
                 float size = power.getValue();
 
                 matrices.translate(i * 0.7F, -0.35F, -0.9);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(i * 60));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(i * -60));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((-angle.getValue() - (typeSwing.is("Первый") ? (size * 24) * sinSmooth : -(size * 24) * sinSmooth))));
+                matrices.rotate(Axis.YP.rotationDegrees(i * 60));
+                matrices.rotate(Axis.ZP.rotationDegrees(i * -60));
+                matrices.rotate(Axis.XP.rotationDegrees((-angle.getValue() - (typeSwing.is("Первый") ? (size * 24) * sinSmooth : -(size * 24) * sinSmooth))));
                 event.cancel();
             }
             case "Четвёртый" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
@@ -360,36 +360,36 @@ public class SwingAnimation extends Module {
 
                 matrices.translate(i * (0.2F - 0.1 * sinSmooth * (0.25F * size)), 0, -0.2F - 0.2 * sinSmooth * (0.25F * size));
                 applyEquipOffset(matrices, arm, 0);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(50f - 4 * sinSmooth * (0.35F * size)));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(i * (-60f + (0.6F * size * sinSmooth))));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(i * (110f + 40f * sinSmooth * (0.2F * size))));
+                matrices.rotate(Axis.XP.rotationDegrees(50f - 4 * sinSmooth * (0.35F * size)));
+                matrices.rotate(Axis.YP.rotationDegrees(i * (-60f + (0.6F * size * sinSmooth))));
+                matrices.rotate(Axis.ZP.rotationDegrees(i * (110f + 40f * sinSmooth * (0.2F * size))));
                 event.cancel();
             }
             case "Пятый" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
 
                 matrices.translate(i * 0.56F, -0.42F, -0.72F);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(t * 360));
+                matrices.rotate(Axis.XP.rotationDegrees(t * 360));
                 matrices.translate(0, -0.1, 0);
                 event.cancel();
             }
             case "Шестой" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
                 float size = power.getValue();
 
                 matrices.translate(i * 0.7F, -0.35F, -0.9);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(i * 65));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(i * -10));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((-90 - (size * 24) * sinSmooth)));
+                matrices.rotate(Axis.YP.rotationDegrees(i * 65));
+                matrices.rotate(Axis.ZP.rotationDegrees(i * -10));
+                matrices.rotate(Axis.XP.rotationDegrees((-90 - (size * 24) * sinSmooth)));
                 event.cancel();
             }
             case "Низ" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
@@ -399,7 +399,7 @@ public class SwingAnimation extends Module {
                 event.cancel();
             }
             case "Кастомный" -> {
-                boolean rightHand = arm == Arm.RIGHT;
+                boolean rightHand = arm == HumanoidArm.RIGHT;
                 int i = rightHand ? 1 : -1;
                 float t = getInterpolation(swingProgress);
                 float sinSmooth = getSinSmooth(swingProgress, t);
@@ -414,9 +414,9 @@ public class SwingAnimation extends Module {
                 float yRot = customSettings.yRotation + (i * customSettings.animationSize * sinSmooth * 0.5f);
                 float zRot = customSettings.zRotation + (i * customSettings.animationSize * sinSmooth * 0.5f);
 
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(xRot));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yRot));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(zRot));
+                matrices.rotate(Axis.XP.rotationDegrees(xRot));
+                matrices.rotate(Axis.YP.rotationDegrees(yRot));
+                matrices.rotate(Axis.ZP.rotationDegrees(zRot));
                 event.cancel();
             }
         }
@@ -436,12 +436,12 @@ public class SwingAnimation extends Module {
         if (easeSwin.is("Третий")) {
             return (float) Math.sin(swingProgress * (Math.PI / 2) * 2);
         }
-        float sin1 = MathHelper.sin(back * back * (float) Math.PI);
-        float sin2 = MathHelper.sin(MathHelper.sqrt(back) * (float) Math.PI);
+        float sin1 = Mth.sin(back * back * (float) Math.PI);
+        float sin2 = Mth.sin(Mth.sqrt(back) * (float) Math.PI);
         return sin1 * sin2;
     }
 
-    public void renderSwordAnimation(MatrixStack matrices, float swingProgress, float equipProgress, Arm arm) {
+    public void renderSwordAnimation(PoseStack matrices, float swingProgress, float equipProgress, HumanoidArm arm) {
         /*
          * Если выбран режим HMI — обычные Swing Animations
          * вообще не трогают MatrixStack.
@@ -451,83 +451,83 @@ public class SwingAnimation extends Module {
         }
 
         var anim = (float) Math.sin(swingProgress * (Math.PI / 2) * 2);
-        var sin2 = MathHelper.sin(MathHelper.sqrt(swingProgress) * (float) Math.PI);
+        var sin2 = Mth.sin(Mth.sqrt(swingProgress) * (float) Math.PI);
 
         switch (mode.getValue()) {
             case "Никакой", "Нет" -> {
                 matrices.translate(0.56F, -0.52F + equipProgress * -0.6F, -0.72F);
 
-                float f = -0.4F * MathHelper.sin(MathHelper.sqrt(swingProgress) * 3.1415927F);
-                float g = 0.2F * MathHelper.sin(MathHelper.sqrt(swingProgress) * 6.2831855F);
-                float h = -0.2F * MathHelper.sin(swingProgress * 3.1415927F);
+                float f = -0.4F * Mth.sin(Mth.sqrt(swingProgress) * 3.1415927F);
+                float g = 0.2F * Mth.sin(Mth.sqrt(swingProgress) * 6.2831855F);
+                float h = -0.2F * Mth.sin(swingProgress * 3.1415927F);
 
                 matrices.translate(f, g, h);
 
-                int i = arm == Arm.RIGHT ? 1 : -1;
-                float f2 = MathHelper.sin(swingProgress * swingProgress * 3.1415927F);
+                int i = arm == HumanoidArm.RIGHT ? 1 : -1;
+                float f2 = Mth.sin(swingProgress * swingProgress * 3.1415927F);
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) i * (45.0F + f2 * -20.0F)));
+                matrices.rotate(Axis.YP.rotationDegrees((float) i * (45.0F + f2 * -20.0F)));
 
-                float g2 = MathHelper.sin(MathHelper.sqrt(swingProgress) * 3.1415927F);
+                float g2 = Mth.sin(Mth.sqrt(swingProgress) * 3.1415927F);
 
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) i * g2 * -20.0F));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(g2 * -80.0F));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) i * -45.0F));
+                matrices.rotate(Axis.ZP.rotationDegrees((float) i * g2 * -20.0F));
+                matrices.rotate(Axis.XP.rotationDegrees(g2 * -80.0F));
+                matrices.rotate(Axis.YP.rotationDegrees((float) i * -45.0F));
             }
 
             case "Smooth" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
 
                 var swingPower = power.getValue() * 10.0F;
-                var f = MathHelper.sin(swingProgress * swingProgress * (float) Math.PI);
+                var f = Mth.sin(swingProgress * swingProgress * (float) Math.PI);
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (45.0F + f * (-swingPower / 4.0F))));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (sin2 * -(swingPower / 4.0F))));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (sin2 * -swingPower)));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-45.0F));
+                matrices.rotate(Axis.YP.rotationDegrees((float) (45.0F + f * (-swingPower / 4.0F))));
+                matrices.rotate(Axis.ZP.rotationDegrees((float) (sin2 * -(swingPower / 4.0F))));
+                matrices.rotate(Axis.XP.rotationDegrees((float) (sin2 * -swingPower)));
+                matrices.rotate(Axis.YP.rotationDegrees(-45.0F));
             }
 
             case "Self 2" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-30));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (-angle.getValue() - (power.getValue() * 10) * anim)));
+                matrices.rotate(Axis.YP.rotationDegrees(90));
+                matrices.rotate(Axis.ZP.rotationDegrees(-30));
+                matrices.rotate(Axis.XP.rotationDegrees((float) (-angle.getValue() - (power.getValue() * 10) * anim)));
             }
 
             case "Forward" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
                 matrices.translate(0, 0, -0.3 * sin2);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(sin2 * -35));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(sin2 * 35));
+                matrices.rotate(Axis.XP.rotationDegrees(sin2 * -35));
+                matrices.rotate(Axis.ZP.rotationDegrees(sin2 * 35));
             }
 
             case "Self" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-60));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (-angle.getValue() - (power.getValue() * 10) * anim)));
+                matrices.rotate(Axis.YP.rotationDegrees(90));
+                matrices.rotate(Axis.ZP.rotationDegrees(-60));
+                matrices.rotate(Axis.XP.rotationDegrees((float) (-angle.getValue() - (power.getValue() * 10) * anim)));
             }
 
             case "Down" -> {
                 matrices.translate(0.56F, -0.52F - (anim * power.getValue() / 24), -0.72F);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-30));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90));
+                matrices.rotate(Axis.YP.rotationDegrees(90));
+                matrices.rotate(Axis.ZP.rotationDegrees(-30));
+                matrices.rotate(Axis.XP.rotationDegrees(-90));
             }
 
             case "Touch" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
                 matrices.scale(1F, 1F, (float) (1 + anim * power.getValue() / 4));
                 matrices.translate(0, 0, -0.265f);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-100));
+                matrices.rotate(Axis.XP.rotationDegrees(-100));
             }
 
             case "Curt" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
 
-                var sqrtSwing = MathHelper.sqrt(swingProgress);
-                var sinMain = MathHelper.sin(sqrtSwing * (float) Math.PI);
-                var sinExtra = MathHelper.sin(swingProgress * (float) Math.PI);
+                var sqrtSwing = Mth.sqrt(swingProgress);
+                var sinMain = Mth.sin(sqrtSwing * (float) Math.PI);
+                var sinExtra = Mth.sin(swingProgress * (float) Math.PI);
 
                 matrices.translate(
                         0.4f - sinMain * 0.2f,
@@ -535,9 +535,9 @@ public class SwingAnimation extends Module {
                         -0.5f - sinExtra * 0.2f
                 );
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(91));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-40 + sinMain * -100));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-60));
+                matrices.rotate(Axis.YP.rotationDegrees(91));
+                matrices.rotate(Axis.ZP.rotationDegrees(-40 + sinMain * -100));
+                matrices.rotate(Axis.XP.rotationDegrees(-60));
             }
 
             case "Pander" -> {
@@ -552,30 +552,30 @@ public class SwingAnimation extends Module {
                         -0.15f - anim * 0.13f
                 );
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(76 - (10 * anim)));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-16 - (8 * anim)));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-83 - (26 * anim)));
+                matrices.rotate(Axis.YP.rotationDegrees(76 - (10 * anim)));
+                matrices.rotate(Axis.ZP.rotationDegrees(-16 - (8 * anim)));
+                matrices.rotate(Axis.XP.rotationDegrees(-83 - (26 * anim)));
             }
 
             case "BlockHit" -> {
                 matrices.translate(0.56F, -0.52F, -0.72F);
 
-                var f = MathHelper.sin((float) (swingProgress * swingProgress * Math.PI));
+                var f = Mth.sin((float) (swingProgress * swingProgress * Math.PI));
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(45.0f));
+                matrices.rotate(Axis.YP.rotationDegrees(45.0f));
 
-                var g = MathHelper.sin((float) (MathHelper.sqrt(swingProgress) * Math.PI));
+                var g = Mth.sin((float) (Mth.sqrt(swingProgress) * Math.PI));
 
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(f * -20.0f));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(g * -20.0f));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(g * -80.0f));
+                matrices.rotate(Axis.XP.rotationDegrees(f * -20.0f));
+                matrices.rotate(Axis.ZP.rotationDegrees(g * -20.0f));
+                matrices.rotate(Axis.XP.rotationDegrees(g * -80.0f));
 
                 matrices.translate(0.4f, 0.2f, 0.2f);
                 matrices.translate(-0.5f, 0.08f, 0.0f);
 
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(20.0F));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-80.0F));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(20.0F));
+                matrices.rotate(Axis.YP.rotationDegrees(20.0F));
+                matrices.rotate(Axis.XP.rotationDegrees(-80.0F));
+                matrices.rotate(Axis.YP.rotationDegrees(20.0F));
             }
         }
     }
@@ -586,24 +586,24 @@ public class SwingAnimation extends Module {
         return hitAura != null && hitAura.isEnabled() && AttackAura.target != null;
     }
 
-    public void onEatAnimsHands(MatrixStack matrices, float tickDelta, Arm arm, ItemStack stack, PlayerEntity player) {
-        float f = (float) player.getItemUseTimeLeft() - tickDelta + 1.0F;
-        float g = f / (float) stack.getMaxUseTime(player);
+    public void onEatAnimsHands(PoseStack matrices, float tickDelta, HumanoidArm arm, ItemStack stack, Player player) {
+        float f = (float) player.getUseItemRemainingTicks() - tickDelta + 1.0F;
+        float g = f / (float) stack.getUseDuration(player);
         if (g < 0.8F) {
-            float h = MathHelper.abs(MathHelper.cos(f / 5.0F * (float) Math.PI) * 0.015F);
+            float h = Mth.abs(Mth.cos(f / 5.0F * (float) Math.PI) * 0.015F);
             matrices.translate(0.0F, h, 0.0F);
         }
 
         float h = 1.0F - (float) Math.pow((double) g, (double) 27.0F);
-        int i = arm == Arm.RIGHT ? 1 : -1;
+        int i = arm == HumanoidArm.RIGHT ? 1 : -1;
         matrices.translate(h * 0.6F * (float) i, h * -0.5F, h * 0.0F);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) i * h * 90.0F));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(h * 10.0F));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) i * h * 30.0F));
+        matrices.rotate(Axis.YP.rotationDegrees((float) i * h * 90.0F));
+        matrices.rotate(Axis.XP.rotationDegrees(h * 10.0F));
+        matrices.rotate(Axis.ZP.rotationDegrees((float) i * h * 30.0F));
     }
 
-    private void applyEquipOffset(MatrixStack matrices, Arm arm, float equipProgress) {
-        int i = arm == Arm.RIGHT ? 1 : -1;
+    private void applyEquipOffset(PoseStack matrices, HumanoidArm arm, float equipProgress) {
+        int i = arm == HumanoidArm.RIGHT ? 1 : -1;
         matrices.translate((float) i * 0.56F, -0.52F + equipProgress * -0.6F, -0.72F);
     }
 }

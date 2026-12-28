@@ -1,6 +1,9 @@
 package daunleak.base.mixin;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.blaze3d.vertex.PoseStack;
 import org.jspecify.annotations.Nullable;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.module.impl.render.Chams;
@@ -10,16 +13,18 @@ import daunleak.base.module.impl.render.ShaderSky;
 import daunleak.base.module.impl.render.WorldTweaks;
 import daunleak.base.utils.render.ShaderSkyRenderer;
 import daunleak.base.utils.render.WorldPostPipeline;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.SkyRendering;
-import net.minecraft.client.render.state.SkyRenderState;
-import net.minecraft.client.util.ObjectAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.client.renderer.state.level.SkyRenderState;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,13 +34,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(net.minecraft.client.render.WorldRenderer.class)
+@Mixin(net.minecraft.client.renderer.LevelRenderer.class)
 public class WorldRendererMixin {
 
-    @Shadow private @Nullable Framebuffer entityOutlineFramebuffer;
+    @Shadow private @Nullable RenderTarget entityOutlineTarget;
 
-    @Inject(method = "drawEntityOutlinesFramebuffer", at = @At("HEAD"), cancellable = true, require = 0)
-    private void espCancelOutlineDraw(CallbackInfo ci) {
+    @Inject(method = "executeOutline", at = @At("HEAD"), cancellable = true)
+    private void espCancelOutlineDraw(FeatureRenderDispatcher.PreparedFrame frame, CallbackInfo ci) {
         ShaderEsp esp = ShaderEsp.getInstance();
         if (esp != null && esp.isEnabled() && !ShaderEsp.getAllTargets().isEmpty()) {
             ci.cancel();
@@ -48,15 +53,10 @@ public class WorldRendererMixin {
     }
 
     @Inject(
-            method = "method_62215",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/SkyRendering;renderTopSky(I)V",
-                    shift = At.Shift.AFTER
-            ),
-            require = 0
+            method = "lambda$addSkyPass$0",
+            at = @At("RETURN")
     )
-    private static void renderShaderSkyLayer(GpuBufferSlice fogBuffer, SkyRenderState skyRenderState, SkyRendering skyRendering, CallbackInfo ci) {
+    private static void renderShaderSkyLayer(GpuBufferSlice fogBuffer, SkyRenderState skyRenderState, CallbackInfo ci) {
         WorldTweaks worldTweaks = WorldTweaks.get();
         if (worldTweaks != null && worldTweaks.usesSky()) {
             ShaderSkyRenderer.getInstance().renderWorldSky(
@@ -75,18 +75,25 @@ public class WorldRendererMixin {
         ShaderSkyRenderer.getInstance().renderCelestialShader();
     }
 
+    @Inject(method = "submitFeatures", at = @At("RETURN"))
+    private void publishWorldRenderEvent(LevelRenderState state, SubmitNodeCollector queue, boolean renderBlockOutline, CallbackInfo ci) {
+        PoseStack stack = new PoseStack();
+        stack.mulPose(new Matrix4f(state.cameraRenderState.viewRotationMatrix));
+        Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
+        MultiBufferSource.setCurrentQueue(queue);
+        try {
+            new EventRender3D(stack, camera, state.worldPartialTicks, queue).hook();
+        } finally {
+            MultiBufferSource.setCurrentQueue(null);
+        }
+    }
+
     @Inject(method = "render", at = @At("RETURN"))
-    private void publishWorldRenderEvent(
-            ObjectAllocator allocator, RenderTickCounter tickCounter, boolean renderBlockOutline, Camera camera, Matrix4f positionMatrix, Matrix4f basicProjectionMatrix, Matrix4f projectionMatrix, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, CallbackInfo ci
+    private void publishWorldRenderEffects(
+            GraphicsResourceAllocator allocator, boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, boolean renderHand, CallbackInfo ci
     ) {
 
-        MatrixStack stack = new MatrixStack();
-        Matrix4f basePositionMatrix = new Matrix4f(positionMatrix);
-        stack.multiplyPositionMatrix(new Matrix4f(basePositionMatrix));
-
-        new EventRender3D(stack, camera, tickCounter.getTickProgress(true)).hook();
-
-        ShaderEsp.getInstance().customFboReference = this.entityOutlineFramebuffer;
+        ShaderEsp.getInstance().customFboReference = this.entityOutlineTarget;
 
         if(ShaderEsp.getInstance().isEnabled()) {
             ShaderEsp.getInstance().onRender3D();
@@ -113,28 +120,6 @@ public class WorldRendererMixin {
         }
     }
 
-    @Inject(method = "hasBlindnessOrDarkness", at = @At("HEAD"), cancellable = true)
-    private void onHasBlindnessOrDarkness(Camera camera, CallbackInfoReturnable<Boolean> cir) {
-        NoRender noRender = NoRender.getInstance();
-        if (noRender == null || !noRender.isEnabled()) return;
 
-        Entity entity = camera.getFocusedEntity();
-        if (!(entity instanceof LivingEntity livingEntity)) return;
-
-        boolean hasBlindness = livingEntity.hasStatusEffect(StatusEffects.BLINDNESS);
-        boolean hasDarkness = livingEntity.hasStatusEffect(StatusEffects.DARKNESS);
-
-        if (noRender.ignoreZalupa.getValue() && hasBlindness && !hasDarkness) {
-            cir.setReturnValue(false);
-        }
-
-        if (noRender.ignoreZalupa.getValue() && hasDarkness && !hasBlindness) {
-            cir.setReturnValue(false);
-        }
-
-        if (noRender.ignoreZalupa.getValue()) {
-            cir.setReturnValue(false);
-        }
-    }
 
 }

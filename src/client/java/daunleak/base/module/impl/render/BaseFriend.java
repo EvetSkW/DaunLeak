@@ -1,9 +1,13 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -13,15 +17,17 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -49,7 +55,7 @@ public class BaseFriend extends Module {
 
     private final Set<Block> targetBlocks = new HashSet<>();
     private volatile List<BlockPos> foundBlocks = new ArrayList<>();
-    private final BufferAllocator allocator = new BufferAllocator(1 << 18);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 18);
     private int scanTick = 5;
 
     private Set<Block> getActiveTargetBlocks() {
@@ -99,9 +105,9 @@ public class BaseFriend extends Module {
             targetBlocks.add(Blocks.WARPED_PLANKS);
 
             try {
-                for (Block block : Registries.BLOCK) {
+                for (Block block : BuiltInRegistries.BLOCK) {
                     if (block == null) continue;
-                    Identifier id = Registries.BLOCK.getId(block);
+                    Identifier id = BuiltInRegistries.BLOCK.getKey(block);
                     if (id != null) {
                         String path = id.getPath();
                         if (path.endsWith("_planks") || path.contains("planks")) {
@@ -129,7 +135,7 @@ public class BaseFriend extends Module {
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             foundBlocks = new ArrayList<>();
             return;
         }
@@ -149,31 +155,31 @@ public class BaseFriend extends Module {
         int px = mc.player.getBlockX();
         int py = mc.player.getBlockY();
         int pz = mc.player.getBlockZ();
-        int minY = mc.world.getBottomY();
-        int maxY = mc.world.getTopYInclusive();
+        int minY = mc.level.getMinY();
+        int maxY = mc.level.getMaxY();
 
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
 
         for (int dx = -r; dx <= r; dx++) {
             int x = px + dx;
             for (int dz = -r; dz <= r; dz++) {
                 int z = pz + dz;
-                if (!mc.world.isChunkLoaded(x >> 4, z >> 4)) continue;
+                if (!mc.level.hasChunk(x >> 4, z >> 4)) continue;
                 for (int dy = -r; dy <= r; dy++) {
                     int y = py + dy;
                     if (y < minY || y > maxY) continue;
                     if (dx * dx + dy * dy + dz * dz > rSq) continue;
 
                     mutable.set(x, y, z);
-                    Block block = mc.world.getBlockState(mutable).getBlock();
+                    Block block = mc.level.getBlockState(mutable).getBlock();
                     if (targets.contains(block)) {
-                        found.add(mutable.toImmutable());
+                        found.add(mutable.immutable());
                     }
                 }
             }
         }
 
-        found.sort((a, b) -> Double.compare(a.getSquaredDistance(px, py, pz), b.getSquaredDistance(px, py, pz)));
+        found.sort((a, b) -> Double.compare(a.distToLowCornerSqr(px, py, pz), b.distToLowCornerSqr(px, py, pz)));
 
         if (found.size() > 2000) {
             found = found.subList(0, 2000);
@@ -185,11 +191,11 @@ public class BaseFriend extends Module {
     @EventHandler
     public void onRender3D(EventRender3D e) {
         List<BlockPos> blocks = this.foundBlocks;
-        if (mc.world == null || mc.player == null || blocks == null || blocks.isEmpty()) return;
+        if (mc.level == null || mc.player == null || blocks == null || blocks.isEmpty()) return;
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
-        Matrix4f matrix = e.getMatrixStack().peek().getPositionMatrix();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
+        Matrix4f matrix = e.getMatrixStack().last().pose();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
 
         int color = ColorUtil.fade(1);
         int cB = ColorUtil.replAlpha(color, 0.35f);
@@ -217,7 +223,7 @@ public class BaseFriend extends Module {
 
         if (tracers.getValue()) {
             VertexConsumer lineBuf = immediate.getBuffer(LINE_LAYER);
-            Vec3d lookVec = Vec3d.fromPolar(mc.player.getPitch(), mc.player.getYaw());
+            Vec3 lookVec = Vec3.directionFromRotation(mc.player.getXRot(), mc.player.getYRot());
             float startX = (float) (lookVec.x * 0.15);
             float startY = (float) (lookVec.y * 0.15);
             float startZ = (float) (lookVec.z * 0.15);
@@ -227,12 +233,12 @@ public class BaseFriend extends Module {
                 float targetY = (float) (pos.getY() + 0.5 - cam.y);
                 float targetZ = (float) (pos.getZ() + 0.5 - cam.z);
 
-                lineBuf.vertex(matrix, startX, startY, startZ).color(r, g, b1, 220);
-                lineBuf.vertex(matrix, targetX, targetY, targetZ).color(r, g, b1, 220);
+                lineBuf.addVertex(matrix, startX, startY, startZ).setColor(r, g, b1, 220);
+                lineBuf.addVertex(matrix, targetX, targetY, targetZ).setColor(r, g, b1, 220);
             }
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     private static void drawGradientBox(VertexConsumer b, Matrix4f m,
@@ -240,35 +246,35 @@ public class BaseFriend extends Module {
                                         float x1, float y1, float z1,
                                         int cB, int cT) {
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
 
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
 
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z0).color(cT);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
 
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
     }
 
     private static void drawBoxOutline(VertexConsumer b, Matrix4f m,
@@ -276,51 +282,51 @@ public class BaseFriend extends Module {
                                        float x1, float y1, float z1,
                                        int r, int g, int b1, int a) {
 
-        b.vertex(m, x0, y0, z0).color(r, g, b1, a); b.vertex(m, x1, y0, z0).color(r, g, b1, a);
-        b.vertex(m, x1, y0, z0).color(r, g, b1, a); b.vertex(m, x1, y0, z1).color(r, g, b1, a);
-        b.vertex(m, x1, y0, z1).color(r, g, b1, a); b.vertex(m, x0, y0, z1).color(r, g, b1, a);
-        b.vertex(m, x0, y0, z1).color(r, g, b1, a); b.vertex(m, x0, y0, z0).color(r, g, b1, a);
+        b.addVertex(m, x0, y0, z0).setColor(r, g, b1, a); b.addVertex(m, x1, y0, z0).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y0, z0).setColor(r, g, b1, a); b.addVertex(m, x1, y0, z1).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y0, z1).setColor(r, g, b1, a); b.addVertex(m, x0, y0, z1).setColor(r, g, b1, a);
+        b.addVertex(m, x0, y0, z1).setColor(r, g, b1, a); b.addVertex(m, x0, y0, z0).setColor(r, g, b1, a);
 
-        b.vertex(m, x0, y1, z0).color(r, g, b1, a); b.vertex(m, x1, y1, z0).color(r, g, b1, a);
-        b.vertex(m, x1, y1, z0).color(r, g, b1, a); b.vertex(m, x1, y1, z1).color(r, g, b1, a);
-        b.vertex(m, x1, y1, z1).color(r, g, b1, a); b.vertex(m, x0, y1, z1).color(r, g, b1, a);
-        b.vertex(m, x0, y1, z1).color(r, g, b1, a); b.vertex(m, x0, y1, z0).color(r, g, b1, a);
+        b.addVertex(m, x0, y1, z0).setColor(r, g, b1, a); b.addVertex(m, x1, y1, z0).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y1, z0).setColor(r, g, b1, a); b.addVertex(m, x1, y1, z1).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y1, z1).setColor(r, g, b1, a); b.addVertex(m, x0, y1, z1).setColor(r, g, b1, a);
+        b.addVertex(m, x0, y1, z1).setColor(r, g, b1, a); b.addVertex(m, x0, y1, z0).setColor(r, g, b1, a);
 
-        b.vertex(m, x0, y0, z0).color(r, g, b1, a); b.vertex(m, x0, y1, z0).color(r, g, b1, a);
-        b.vertex(m, x1, y0, z0).color(r, g, b1, a); b.vertex(m, x1, y1, z0).color(r, g, b1, a);
-        b.vertex(m, x1, y0, z1).color(r, g, b1, a); b.vertex(m, x1, y1, z1).color(r, g, b1, a);
-        b.vertex(m, x0, y0, z1).color(r, g, b1, a); b.vertex(m, x0, y1, z1).color(r, g, b1, a);
+        b.addVertex(m, x0, y0, z0).setColor(r, g, b1, a); b.addVertex(m, x0, y1, z0).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y0, z0).setColor(r, g, b1, a); b.addVertex(m, x1, y1, z0).setColor(r, g, b1, a);
+        b.addVertex(m, x1, y0, z1).setColor(r, g, b1, a); b.addVertex(m, x1, y1, z1).setColor(r, g, b1, a);
+        b.addVertex(m, x0, y0, z1).setColor(r, g, b1, a); b.addVertex(m, x0, y1, z1).setColor(r, g, b1, a);
     }
 
-    private static final RenderPipeline BOX_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "base_friend_box"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline BOX_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "base_friend_box"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "base_friend_line"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "base_friend_line"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer BOX_LAYER = RenderLayer.of(
+    private static final RenderType BOX_LAYER = RenderType.create(
             "base_friend_box",
-            RenderSetup.builder(BOX_PIPELINE).expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(BOX_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderLayer LINE_LAYER = RenderLayer.of(
+    private static final RenderType LINE_LAYER = RenderType.create(
             "base_friend_line",
-            RenderSetup.builder(LINE_PIPELINE).expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(LINE_PIPELINE).createRenderSetup()
     );
 }

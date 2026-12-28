@@ -16,27 +16,27 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Locale;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
 
 public final class SharedWorldKey {
-    public static String serverAddress(MinecraftClient client) {
-        if (client == null || client.world == null) {
+    public static String serverAddress(Minecraft client) {
+        if (client == null || client.level == null) {
             return null;
         }
-        ServerInfo info = client.getCurrentServerEntry();
-        if (info != null && info.address != null && !info.address.isBlank()) {
-            return SharedWorldKey.displayAddress(info.address);
+        ServerData info = client.getCurrentServer();
+        if (info != null && info.ip != null && !info.ip.isBlank()) {
+            return SharedWorldKey.displayAddress(info.ip);
         }
-        if (client.getServer() != null) {
+        if (client.getSingleplayerServer() != null) {
             return null;
         }
         String actual = SharedWorldKey.actualAddress(client, false);
         return actual == null || actual.startsWith("local:") ? null : actual;
     }
 
-    public static String get(MinecraftClient client) {
-        if (client == null || client.world == null) {
+    public static String get(Minecraft client) {
+        if (client == null || client.level == null) {
             return null;
         }
         String singleplayer = SharedWorldKey.singleplayerWorld(client);
@@ -47,17 +47,17 @@ public final class SharedWorldKey {
         if (connectedAddress != null && connectedAddress.startsWith("local:")) {
             return SharedWorldKey.hash(connectedAddress);
         }
-        ServerInfo info = client.getCurrentServerEntry();
-        String address = info != null && info.address != null && !info.address.isBlank() ? SharedWorldKey.canonicalConfiguredAddress(info.address) : SharedWorldKey.actualAddress(client);
+        ServerData info = client.getCurrentServer();
+        String address = info != null && info.ip != null && !info.ip.isBlank() ? SharedWorldKey.canonicalConfiguredAddress(info.ip) : SharedWorldKey.actualAddress(client);
         return SharedWorldKey.hash(address);
     }
 
-    private static String singleplayerWorld(MinecraftClient client) {
-        if (client.getServer() == null) {
+    private static String singleplayerWorld(Minecraft client) {
+        if (client.getSingleplayerServer() == null) {
             return null;
         }
         try {
-            String name = client.getServer().getSaveProperties().getLevelName();
+            String name = client.getSingleplayerServer().getWorldData().getLevelName();
             return name == null || name.isBlank() ? null : "singleplayer:" + name.trim().toLowerCase(Locale.ROOT);
         }
         catch (Throwable ignored) {
@@ -65,31 +65,31 @@ public final class SharedWorldKey {
         }
     }
 
-    public static String legacy(MinecraftClient client) {
-        if (client == null || client.world == null) {
+    public static String legacy(Minecraft client) {
+        if (client == null || client.level == null) {
             return null;
         }
         String address = null;
-        ServerInfo info = client.getCurrentServerEntry();
-        if (info != null && info.address != null && !info.address.isBlank()) {
-            address = SharedWorldKey.normalize(info.address);
-        } else if (client.getServer() != null && client.getServer().getServerPort() > 0) {
-            address = "local:" + client.getServer().getServerPort();
+        ServerData info = client.getCurrentServer();
+        if (info != null && info.ip != null && !info.ip.isBlank()) {
+            address = SharedWorldKey.normalize(info.ip);
+        } else if (client.getSingleplayerServer() != null && client.getSingleplayerServer().getPort() > 0) {
+            address = "local:" + client.getSingleplayerServer().getPort();
         }
         return SharedWorldKey.hash(address);
     }
 
-    public static String actual(MinecraftClient client) {
-        return client == null || client.world == null ? null : SharedWorldKey.hash(SharedWorldKey.actualAddress(client, false));
+    public static String actual(Minecraft client) {
+        return client == null || client.level == null ? null : SharedWorldKey.hash(SharedWorldKey.actualAddress(client, false));
     }
 
-    private static String actualAddress(MinecraftClient client) {
+    private static String actualAddress(Minecraft client) {
         return SharedWorldKey.actualAddress(client, true);
     }
 
-    private static String actualAddress(MinecraftClient client, boolean includeLocalInterfaces) {
+    private static String actualAddress(Minecraft client, boolean includeLocalInterfaces) {
         SocketAddress remote;
-        if (client.getNetworkHandler() != null && (remote = client.getNetworkHandler().getConnection().getAddress()) instanceof InetSocketAddress) {
+        if (client.getConnection() != null && (remote = client.getConnection().getConnection().getRemoteAddress()) instanceof InetSocketAddress) {
             InetSocketAddress inet = (InetSocketAddress)remote;
             String host = inet.getAddress() == null ? inet.getHostString() : inet.getAddress().getHostAddress();
             if (inet.getAddress() != null && (inet.getAddress().isLoopbackAddress() || includeLocalInterfaces && SharedWorldKey.isThisComputer(inet.getAddress()))) {
@@ -100,11 +100,11 @@ public final class SharedWorldKey {
             }
             return SharedWorldKey.normalize(host + ":" + inet.getPort());
         }
-        if (client.getServer() != null && client.getServer().getServerPort() > 0) {
-            return "local:" + client.getServer().getServerPort();
+        if (client.getSingleplayerServer() != null && client.getSingleplayerServer().getPort() > 0) {
+            return "local:" + client.getSingleplayerServer().getPort();
         }
-        ServerInfo info = client.getCurrentServerEntry();
-        return info == null ? null : SharedWorldKey.normalize(info.address);
+        ServerData info = client.getCurrentServer();
+        return info == null ? null : SharedWorldKey.normalize(info.ip);
     }
 
     private static boolean isThisComputer(InetAddress address) {
@@ -180,8 +180,8 @@ public final class SharedWorldKey {
         return host.endsWith(".aternos.me") || host.endsWith(".minehut.gg") || host.endsWith(".falixsrv.me") || host.endsWith(".server.pro");
     }
 
-    public static String dimension(MinecraftClient client) {
-        return client == null || client.world == null ? null : client.world.getRegistryKey().getValue().toString();
+    public static String dimension(Minecraft client) {
+        return client == null || client.level == null ? null : client.level.dimension().identifier().toString();
     }
 
     private static String normalize(String value) {

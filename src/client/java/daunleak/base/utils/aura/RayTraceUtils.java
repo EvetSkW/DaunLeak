@@ -2,21 +2,20 @@ package daunleak.base.utils.aura;
 
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.experimental.UtilityClass;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.projectile.ProjectileUtil;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.World;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -24,41 +23,41 @@ import java.util.function.Predicate;
 public class RayTraceUtils implements IMinecraft {
 
     public static boolean isFullBlock(BlockState state, BlockPos pos) {
-        if (state == null || state.isAir() || mc.world == null) return false;
-        VoxelShape collisionShape = state.getCollisionShape(mc.world, pos);
+        if (state == null || state.isAir() || mc.level == null) return false;
+        VoxelShape collisionShape = state.getCollisionShape(mc.level, pos);
         if (collisionShape.isEmpty()) return false;
-        return state.isFullCube(mc.world, pos);
+        return state.isCollisionShapeFullBlock(mc.level, pos);
     }
 
     public static boolean isIncompleteBlock(BlockState state, BlockPos pos) {
-        if (state == null || state.isAir() || mc.world == null) return false;
-        VoxelShape collisionShape = state.getCollisionShape(mc.world, pos);
+        if (state == null || state.isAir() || mc.level == null) return false;
+        VoxelShape collisionShape = state.getCollisionShape(mc.level, pos);
         if (collisionShape.isEmpty()) return false;
-        return !state.isFullCube(mc.world, pos);
+        return !state.isCollisionShapeFullBlock(mc.level, pos);
     }
 
-    public static boolean canSeeThroughBlocks(Vec3d start, Vec3d end, boolean allowIncomplete, boolean allowFull) {
-        if (mc.world == null) return false;
+    public static boolean canSeeThroughBlocks(Vec3 start, Vec3 end, boolean allowIncomplete, boolean allowFull) {
+        if (mc.level == null) return false;
 
         if (allowIncomplete && allowFull) {
             return true;
         }
 
-        Vec3d currentStart = start;
-        Vec3d direction = end.subtract(start);
+        Vec3 currentStart = start;
+        Vec3 direction = end.subtract(start);
         double totalDistance = direction.length();
         if (totalDistance < 1.0E-5) return true;
-        Vec3d dirNorm = direction.normalize();
+        Vec3 dirNorm = direction.normalize();
 
         int maxIterations = 32;
         int iterations = 0;
 
         while (iterations++ < maxIterations) {
-            HitResult hit = mc.world.raycast(new RaycastContext(
+            HitResult hit = mc.level.clip(new ClipContext(
                     currentStart,
                     end,
-                    RaycastContext.ShapeType.COLLIDER,
-                    RaycastContext.FluidHandling.NONE,
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
                     mc.player
             ));
 
@@ -68,7 +67,7 @@ public class RayTraceUtils implements IMinecraft {
 
             if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult blockHit) {
                 BlockPos pos = blockHit.getBlockPos();
-                BlockState state = mc.world.getBlockState(pos);
+                BlockState state = mc.level.getBlockState(pos);
 
                 boolean isFull = isFullBlock(state, pos);
                 if (isFull) {
@@ -81,8 +80,8 @@ public class RayTraceUtils implements IMinecraft {
                     }
                 }
 
-                Vec3d hitPos = blockHit.getPos();
-                currentStart = hitPos.add(dirNorm.multiply(0.01));
+                Vec3 hitPos = blockHit.getLocation();
+                currentStart = hitPos.add(dirNorm.scale(0.01));
 
                 if (currentStart.subtract(start).length() >= totalDistance || currentStart.distanceTo(end) < 0.02) {
                     return true;
@@ -95,27 +94,27 @@ public class RayTraceUtils implements IMinecraft {
         return true;
     }
 
-    public static boolean isPointVisible(Vec3d start, Vec3d end) {
-        if (mc.world == null || mc.player == null) return false;
-        HitResult hit = mc.world.raycast(new RaycastContext(
+    public static boolean isPointVisible(Vec3 start, Vec3 end) {
+        if (mc.level == null || mc.player == null) return false;
+        HitResult hit = mc.level.clip(new ClipContext(
                 start,
                 end,
-                RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
                 mc.player
         ));
         return hit == null || hit.getType() == HitResult.Type.MISS;
     }
 
     public static boolean canSeeEntityThroughBlocks(LivingEntity target, boolean allowIncomplete, boolean allowFull) {
-        if (mc.player == null || target == null || mc.world == null) return false;
+        if (mc.player == null || target == null || mc.level == null) return false;
 
-        if (mc.player.canSee(target)) return true;
+        if (mc.player.hasLineOfSight(target)) return true;
 
         if (allowFull) return true;
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Box box = target.getBoundingBox();
+        Vec3 eyePos = mc.player.getEyePosition();
+        AABB box = target.getBoundingBox();
 
         double minY = box.minY;
         double height = box.maxY - box.minY;
@@ -128,33 +127,33 @@ public class RayTraceUtils implements IMinecraft {
 
         for (double hf : heightFactors) {
             double y = minY + height * hf;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX, y, centerZ), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX + hx, y, centerZ), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX - hx, y, centerZ), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX, y, centerZ + hz), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX, y, centerZ - hz), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX + hx, y, centerZ + hz), allowIncomplete, allowFull)) return true;
-            if (canSeeThroughBlocks(eyePos, new Vec3d(centerX - hx, y, centerZ - hz), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX, y, centerZ), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX + hx, y, centerZ), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX - hx, y, centerZ), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX, y, centerZ + hz), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX, y, centerZ - hz), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX + hx, y, centerZ + hz), allowIncomplete, allowFull)) return true;
+            if (canSeeThroughBlocks(eyePos, new Vec3(centerX - hx, y, centerZ - hz), allowIncomplete, allowFull)) return true;
         }
 
         return false;
     }
 
-    public static EntityHitResult traceEntities(Entity shooter, Vec3d startVector, Vec3d endVector, Box boundingBox, Predicate<Entity> filter, double distance) {
-        World world = shooter.getEntityWorld();
+    public static EntityHitResult traceEntities(Entity shooter, Vec3 startVector, Vec3 endVector, AABB boundingBox, Predicate<Entity> filter, double distance) {
+        Level world = shooter.level();
         double closestDistance = distance;
         Entity closestEntity = null;
-        Vec3d closestHitVector = null;
+        Vec3 closestHitVector = null;
 
-        for (Entity entity : world.getOtherEntities(shooter, boundingBox, filter)) {
+        for (Entity entity : world.getEntities(shooter, boundingBox, filter)) {
 
-            Box entityBoundingBox = entity.getBoundingBox().expand(entity.getTargetingMargin());
+            AABB entityBoundingBox = entity.getBoundingBox().inflate(entity.getPickRadius());
 
-            Optional<Vec3d> optional = entityBoundingBox.raycast(startVector, endVector);
+            Optional<Vec3> optional = entityBoundingBox.clip(startVector, endVector);
 
             if (entityBoundingBox.contains(startVector) || optional.isPresent()) {
 
-                double distanceToHit = optional.map(startVector::squaredDistanceTo).orElse(0.0D);
+                double distanceToHit = optional.map(startVector::distanceToSqr).orElse(0.0D);
                 distanceToHit = Math.sqrt(distanceToHit);
                 if (distanceToHit < closestDistance || closestDistance == 0.0D) {
                     if (entity.getRootVehicle() != shooter.getRootVehicle()) {
@@ -171,29 +170,29 @@ public class RayTraceUtils implements IMinecraft {
 
     public HitResult calculateRayTrace(double distance, float yaw, float pitch, Entity entity, boolean ignoreBlocks) {
 
-        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
+        float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 
-        Vec3d startVector = mc.player.getCameraPosVec(tickDelta);
-        Vec3d directionVector = getVectorForRotation(pitch, yaw);
+        Vec3 startVector = mc.player.getEyePosition(tickDelta);
+        Vec3 directionVector = getVectorForRotation(pitch, yaw);
 
-        Vec3d endVector = startVector.add(directionVector.multiply(distance));
+        Vec3 endVector = startVector.add(directionVector.scale(distance));
 
-        HitResult blockResult = traceBlock(startVector, endVector, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE);
+        HitResult blockResult = traceBlock(startVector, endVector, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE);
 
-        double entityDistance = blockResult.getPos().squaredDistanceTo(startVector);
+        double entityDistance = blockResult.getLocation().distanceToSqr(startVector);
 
-        Box entityBoundingBox = entity.getBoundingBox().stretch(directionVector.multiply(distance)).expand(1.0D);
+        AABB entityBoundingBox = entity.getBoundingBox().expandTowards(directionVector.scale(distance)).inflate(1.0D);
 
-        EntityHitResult entityHitResult = ProjectileUtil.raycast(
+        EntityHitResult entityHitResult = ProjectileUtil.getEntityHitResult(
                 entity,
                 startVector,
                 endVector,
                 entityBoundingBox,
-                (x) -> !x.isSpectator() && x.isAlive() && x.canHit(),
+                (x) -> !x.isSpectator() && x.isAlive() && x.isPickable(),
                 distance * distance
         );
 
-        if (entityHitResult != null && (ignoreBlocks || entityHitResult.getPos().squaredDistanceTo(startVector) < entityDistance)) {
+        if (entityHitResult != null && (ignoreBlocks || entityHitResult.getLocation().distanceToSqr(startVector) < entityDistance)) {
             return entityHitResult;
         }
 
@@ -201,33 +200,33 @@ public class RayTraceUtils implements IMinecraft {
     }
 
     public static boolean rayTraceEntity(float yaw, float pitch, double distance, Entity entity) {
-        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
-        Vec3d eyeVec = mc.player.getCameraPosVec(tickDelta);
-        Vec3d lookVec = getVectorForRotation(pitch, yaw);
-        Vec3d endVec = eyeVec.add(lookVec.multiply(distance));
-        if(mc.player != null && mc.player.isGliding() && entity.distanceTo(entity) > distance * 3) {
+        float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        Vec3 eyeVec = mc.player.getEyePosition(tickDelta);
+        Vec3 lookVec = getVectorForRotation(pitch, yaw);
+        Vec3 endVec = eyeVec.add(lookVec.scale(distance));
+        if(mc.player != null && mc.player.isFallFlying() && entity.distanceTo(entity) > distance * 3) {
             return true;
         }
 
-        Box entityBox = entity.getBoundingBox();
-        return entityBox.contains(eyeVec) || entityBox.raycast(eyeVec, endVec).isPresent();
+        AABB entityBox = entity.getBoundingBox();
+        return entityBox.contains(eyeVec) || entityBox.clip(eyeVec, endVec).isPresent();
     }
 
-    public static Vec3d getVectorForRotation(float pitch, float yaw) {
+    public static Vec3 getVectorForRotation(float pitch, float yaw) {
         float yawRadians = -yaw * ((float) Math.PI / 180) - (float) Math.PI;
         float pitchRadians = -pitch * ((float) Math.PI / 180);
 
-        float cosYaw = MathHelper.cos(yawRadians);
-        float sinYaw = MathHelper.sin(yawRadians);
-        float cosPitch = -MathHelper.cos(pitchRadians);
-        float sinPitch = MathHelper.sin(pitchRadians);
+        float cosYaw = Mth.cos(yawRadians);
+        float sinYaw = Mth.sin(yawRadians);
+        float cosPitch = -Mth.cos(pitchRadians);
+        float sinPitch = Mth.sin(pitchRadians);
 
-        return new Vec3d(sinYaw * cosPitch, sinPitch, cosYaw * cosPitch);
+        return new Vec3(sinYaw * cosPitch, sinPitch, cosYaw * cosPitch);
     }
 
-    public HitResult traceBlock(Vec3d startVec, Vec3d endVec, RaycastContext.ShapeType blockMode, RaycastContext.FluidHandling fluidMode) {
+    public HitResult traceBlock(Vec3 startVec, Vec3 endVec, ClipContext.Block blockMode, ClipContext.Fluid fluidMode) {
 
-        return mc.world.raycast(new RaycastContext(
+        return mc.level.clip(new ClipContext(
                 startVec,
                 endVec,
                 blockMode,
@@ -236,15 +235,15 @@ public class RayTraceUtils implements IMinecraft {
         );
     }
 
-    public Vec3d calculateViewVector(float yaw, float pitch) {
+    public Vec3 calculateViewVector(float yaw, float pitch) {
         float pitchRad = (float) (pitch * (Math.PI / 180F));
         float yawRad = (float) (-yaw * (Math.PI / 180F));
 
-        float cosYaw = MathHelper.cos(yawRad);
-        float sinYaw = MathHelper.sin(yawRad);
-        float cosPitch = MathHelper.cos(pitchRad);
-        float sinPitch = MathHelper.sin(pitchRad);
+        float cosYaw = Mth.cos(yawRad);
+        float sinYaw = Mth.sin(yawRad);
+        float cosPitch = Mth.cos(pitchRad);
+        float sinPitch = Mth.sin(pitchRad);
 
-        return new Vec3d(sinYaw * cosPitch, -sinPitch, cosYaw * cosPitch);
+        return new Vec3(sinYaw * cosPitch, -sinPitch, cosYaw * cosPitch);
     }
 }

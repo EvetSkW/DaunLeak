@@ -13,16 +13,16 @@ import daunleak.base.utils.other.GuiSounds;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
 import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
 import java.util.HashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 
 public class ScriptsPanel {
     private final Vector4f bounds = new Vector4f(0.0f, 0.0f, 175.0f, 295.0f);
@@ -53,9 +53,9 @@ public class ScriptsPanel {
 
     public static String getClipboardString() {
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.keyboard != null) {
-                String str = mc.keyboard.getClipboard();
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.keyboardHandler != null) {
+                String str = mc.keyboardHandler.getClipboard();
                 if (str != null && !str.isEmpty()) return str;
             }
         } catch (Throwable ignored) {}
@@ -69,9 +69,9 @@ public class ScriptsPanel {
     public static void setClipboardString(String text) {
         if (text == null) text = "";
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.keyboard != null) {
-                mc.keyboard.setClipboard(text);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.keyboardHandler != null) {
+                mc.keyboardHandler.setClipboard(text);
             }
         } catch (Throwable ignored) {}
         try {
@@ -95,7 +95,7 @@ public class ScriptsPanel {
         }
     }
 
-    public void render(DrawContext context, double mouseX, double mouseY, float delta, float globalAlpha) {
+    public void render(GuiGraphicsExtractor context, double mouseX, double mouseY, float delta, float globalAlpha) {
         float scale = getScale();
         float x = bounds.x;
         float y = bounds.y;
@@ -322,13 +322,13 @@ public class ScriptsPanel {
         return false;
     }
 
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         int key = input.key();
         boolean isControl = (input.modifiers() & 2) != 0 || (input.modifiers() & 8) != 0
-                || GLFW.glfwGetKey(MinecraftClient.getInstance().getWindow().getHandle(), GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(MinecraftClient.getInstance().getWindow().getHandle(), GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
+                || InputCodes.getKeyState(Minecraft.getInstance().getWindow().handle(), InputCodes.KEY_LEFT_CONTROL) == InputCodes.PRESS
+                || InputCodes.getKeyState(Minecraft.getInstance().getWindow().handle(), InputCodes.KEY_RIGHT_CONTROL) == InputCodes.PRESS;
 
-        if ((key == 86 || key == GLFW.GLFW_KEY_V) && isControl) {
+        if ((key == 86 || key == InputCodes.KEY_V) && isControl) {
             String clip = getClipboardString();
             if (clip != null && !clip.isEmpty()) {
                 clip = clip.replace("\r\n", "\n").replace("\r", "\n");
@@ -372,20 +372,20 @@ public class ScriptsPanel {
             return true;
         }
 
-        if ((key == 67 || key == 65 || key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_A) && isControl) {
+        if ((key == 67 || key == 65 || key == InputCodes.KEY_C || key == InputCodes.KEY_A) && isControl) {
             setClipboardString(currentText);
             GuiSounds.type();
             return true;
         }
 
-        if ((key == 88 || key == GLFW.GLFW_KEY_X) && isControl) {
+        if ((key == 88 || key == InputCodes.KEY_X) && isControl) {
             setClipboardString(currentText);
             mgr.setScriptText("");
             GuiSounds.erase();
             return true;
         }
 
-        if ((key == 83 || key == GLFW.GLFW_KEY_S) && isControl) {
+        if ((key == 83 || key == InputCodes.KEY_S) && isControl) {
             mgr.saveCurrentScript();
             GuiSounds.editCommit();
             return true;
@@ -394,11 +394,11 @@ public class ScriptsPanel {
         return false;
     }
 
-    public boolean charTyped(CharInput input) {
+    public boolean charTyped(CharacterEvent input) {
         if (!codeEditing) return false;
-        if (input.isValidChar()) {
+        if (input.isAllowedChatCharacter()) {
             ScriptManager mgr = ScriptManager.get();
-            mgr.setScriptText(mgr.getScriptText() + input.asString());
+            mgr.setScriptText(mgr.getScriptText() + input.codepointAsString());
             GuiSounds.type();
             return true;
         }

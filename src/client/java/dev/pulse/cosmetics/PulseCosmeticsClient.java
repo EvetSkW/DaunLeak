@@ -9,11 +9,11 @@
  *  net.minecraft.client.gui.screen.Screen
  *  net.minecraft.client.option.KeyBinding
  *  net.minecraft.client.option.KeyBinding$Category
- *  net.minecraft.client.render.entity.PlayerEntityRenderer
- *  net.minecraft.client.render.entity.feature.FeatureRenderer
- *  net.minecraft.client.render.entity.feature.FeatureRendererContext
- *  net.minecraft.client.render.entity.model.PlayerEntityModel
- *  net.minecraft.client.render.entity.state.PlayerEntityRenderState
+ *  net.minecraft.client.renderer.entity.PlayerEntityRenderer
+ *  net.minecraft.client.renderer.entity.feature.FeatureRenderer
+ *  net.minecraft.client.renderer.entity.feature.FeatureRendererContext
+ *  net.minecraft.client.renderer.entity.model.PlayerEntityModel
+ *  net.minecraft.client.renderer.entity.state.PlayerEntityRenderState
  *  net.minecraft.client.util.InputUtil$Type
  *  net.minecraft.util.Identifier
  */
@@ -28,22 +28,17 @@ import dev.pulse.cosmetics.PulseCosmeticsFeatureRenderer;
 import dev.pulse.cosmetics.PulseOnlineCosmetics;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
-import net.minecraft.client.render.entity.PlayerEntityRenderer;
-import net.minecraft.client.render.entity.feature.FeatureRenderer;
-import net.minecraft.client.render.entity.feature.FeatureRendererContext;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
+import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 
 public final class PulseCosmeticsClient
 implements ClientModInitializer {
     public void onInitializeClient() {
         CosmeticSelection.get(CosmeticCategory.WINGS);
         CosmeticWarmup.warmLocalSelections();
-        LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
-            if (entityRenderer instanceof PlayerEntityRenderer) {
-                PlayerEntityRenderer playerRenderer = (PlayerEntityRenderer)entityRenderer;
-                registrationHelper.register((FeatureRenderer)new PulseCosmeticsFeatureRenderer((FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel>)playerRenderer));
+        LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
+            if (entityRenderer instanceof AvatarRenderer<?> avatarRenderer) {
+                registrationHelper.register(new PulseCosmeticsFeatureRenderer(avatarRenderer));
             }
         });
         PetWorldRenderer.register();

@@ -1,6 +1,5 @@
 package daunleak.base.display.interfaceimpl;
 
-import net.minecraft.client.gui.screen.ChatScreen;
 import daunleak.base.Client;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
@@ -13,6 +12,7 @@ import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
 
 import java.util.List;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 public class ArrayListHud implements element {
 
@@ -25,7 +25,7 @@ public class ArrayListHud implements element {
 
     @Override
     public void onRender(DragSetting dragSetting, InterFace interFace) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
 
@@ -45,7 +45,7 @@ public class ArrayListHud implements element {
                 })
                 .toList();
 
-        boolean chatOpen = mc.currentScreen instanceof ChatScreen;
+        boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
         if (activeModules.isEmpty() && !chatOpen) {
             dragSetting.active = false;
             return;
@@ -62,8 +62,8 @@ public class ArrayListHud implements element {
         float dragX = dragSetting.position.x;
         float dragY = dragSetting.position.y;
 
-        float scaleFix = (float) mc.getWindow().getScaleFactor();
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
+        float scaleFix = (float) mc.getWindow().getGuiScale();
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
         boolean rightSide = dragX + listW / 2F > screenWidth / 2F;
 
         float yOffset = dragY;

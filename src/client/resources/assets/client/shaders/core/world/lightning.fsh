@@ -1,14 +1,15 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 // Ленты молний маркера цели. Вершинник — общий с AA-линиями (core/world/line.vsh): он
 // расширяет сегмент в screen-space и отдаёт знаковое пиксельное расстояние до оси (edgePx)
 // и полуширину ленты (halfPx). Здесь по этому сечению рисуем раскалённую нить: тонкое
 // добела-белое ядро постоянной пиксельной ширины + мягкое цветное гало на всю ширину ленты.
-in vec4 vertexColor;
-in float edgePx;   // знаковое расстояние от оси ленты до фрагмента, в пикселях
-in float halfPx;   // половина толщины ленты, в пикселях
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in float edgePx;   // знаковое расстояние от оси ленты до фрагмента, в пикселях
+layout(location = 2) in float halfPx;   // половина толщины ленты, в пикселях
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Ширина ядра в пикселях (сигма гаусса) — абсолютная, поэтому нить одинаковой толщины на
 // «core»-проходе и не раздувается на широком «halo»-проходе.

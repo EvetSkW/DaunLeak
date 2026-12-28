@@ -3,8 +3,8 @@ package daunleak.base.mixin;
 import daunleak.base.Client;
 import daunleak.base.module.impl.utils.UnHook;
 import daunleak.base.screen.MainMenuScreen;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,7 +21,7 @@ public class TitleScreenMixin {
             if (!welcomed) {
                 welcomed = true;
             } else {
-                MinecraftClient.getInstance().setScreen(new MainMenuScreen());
+                Minecraft.getInstance().gui.setScreen(new MainMenuScreen());
             }
         }
     }

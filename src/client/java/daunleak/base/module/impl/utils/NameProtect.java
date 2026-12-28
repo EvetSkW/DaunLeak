@@ -12,19 +12,18 @@ import daunleak.base.module.api.settings.impl.ColorSetting;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.module.api.settings.impl.MultiBooleanSetting;
 import daunleak.base.module.api.settings.impl.StringSetting;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 
 @ModuleInfo(
         name = "Name Protect",
@@ -171,7 +170,7 @@ public class NameProtect extends Module {
             e.replaceRegex("(?ui)Анархия-(?:(?:1\\d{3})|(?:[1-9]\\d{0,2})|2000)", replacement);
         }
 
-        e.replaceText(mc.getSession().getUsername(), "Exclusive");
+        e.replaceText(mc.getUser().getName(), "Exclusive");
 
         e.replaceRegex("funtime", "Панамкатайм");
         e.replaceRegex("spookytime", "Скуфтайм");
@@ -194,7 +193,7 @@ public class NameProtect extends Module {
     public void onScoreboard(ScoreboardEvent event) {
         if (!isEnabled()) return;
 
-        Text title = event.getText();
+        Component title = event.getText();
         if (title == null) return;
 
         if (shouldProtectScoreboard() && server.is("VonTam")) {
@@ -223,18 +222,18 @@ public class NameProtect extends Module {
         Client.get().friendManager().getFriends().forEach(friend -> e.replaceText(friend, "Exclusive Client"));
     }
 
-    private Text replaceLabel(Text text, String label, String newValue) {
-        MutableText rebuilt = Text.empty();
+    private Component replaceLabel(Component text, String label, String newValue) {
+        MutableComponent rebuilt = Component.empty();
         StringBuilder seen = new StringBuilder();
         text.visit((style, part) -> {
             int previousLength = seen.length();
             seen.append(part);
             int labelIndex = seen.indexOf(label);
             if (labelIndex == -1 || labelIndex + label.length() <= previousLength) {
-                rebuilt.append(Text.literal(part).setStyle(style));
+                rebuilt.append(Component.literal(part).setStyle(style));
                 return Optional.empty();
             }
-            rebuilt.append(Text.literal(part.substring(0, (labelIndex + label.length()) - previousLength)).setStyle(style));
+            rebuilt.append(Component.literal(part.substring(0, (labelIndex + label.length()) - previousLength)).setStyle(style));
 
             Style valueStyle;
             if ("Ранг: ".equals(label)) {
@@ -243,24 +242,24 @@ public class NameProtect extends Module {
                 valueStyle = style;
             }
 
-            rebuilt.append(Text.literal(newValue).setStyle(valueStyle));
+            rebuilt.append(Component.literal(newValue).setStyle(valueStyle));
             return Optional.of(true);
         }, Style.EMPTY);
         return rebuilt.getSiblings().isEmpty() ? text : rebuilt;
     }
 
-    public Formatting getRankFormatting(String rankName) {
+    public ChatFormatting getRankFormatting(String rankName) {
         return switch (rankName) {
-            case "Страж" -> Formatting.YELLOW;
-            case "Барон", "Сквид" -> Formatting.AQUA;
-            case "Герой" -> Formatting.GREEN;
-            case "Аспид" -> Formatting.DARK_AQUA;
-            case "Глава", "Титан" -> Formatting.GOLD;
-            case "Элита" -> Formatting.DARK_PURPLE;
-            case "Принц", "Князь" -> Formatting.RED;
-            case "Герцог" -> Formatting.DARK_RED;
-            case "Игрок" -> Formatting.GRAY;
-            default -> Formatting.WHITE;
+            case "Страж" -> ChatFormatting.YELLOW;
+            case "Барон", "Сквид" -> ChatFormatting.AQUA;
+            case "Герой" -> ChatFormatting.GREEN;
+            case "Аспид" -> ChatFormatting.DARK_AQUA;
+            case "Глава", "Титан" -> ChatFormatting.GOLD;
+            case "Элита" -> ChatFormatting.DARK_PURPLE;
+            case "Принц", "Князь" -> ChatFormatting.RED;
+            case "Герцог" -> ChatFormatting.DARK_RED;
+            case "Игрок" -> ChatFormatting.GRAY;
+            default -> ChatFormatting.WHITE;
         };
     }
 
@@ -286,17 +285,17 @@ public class NameProtect extends Module {
         if (colorMode.is("Кастом")) {
             return Style.EMPTY.withColor(customRankColor.getValue());
         }
-        return Style.EMPTY.withFormatting(getRankFormatting(rankName));
+        return Style.EMPTY.applyFormat(getRankFormatting(rankName));
     }
 
-    public Text formatTabPlayerName(PlayerListEntry entry, Text original) {
+    public Component formatTabPlayerName(PlayerInfo entry, Component original) {
         if (!isEnabled() || original == null || entry == null) return original;
 
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         boolean isLocal = false;
-        if (client.player != null && entry.getProfile() != null && entry.getProfile().id().equals(client.player.getUuid())) {
+        if (client.player != null && entry.getProfile() != null && entry.getProfile().id().equals(client.player.getUUID())) {
             isLocal = true;
-        } else if (client.getSession() != null && entry.getProfile() != null && entry.getProfile().name().equalsIgnoreCase(client.getSession().getUsername())) {
+        } else if (client.getUser() != null && entry.getProfile() != null && entry.getProfile().name().equalsIgnoreCase(client.getUser().getName())) {
             isLocal = true;
         }
 
@@ -307,7 +306,7 @@ public class NameProtect extends Module {
                 String targetRank = rank.getValue();
                 Style rankStyle = getRankStyle(targetRank);
                 String raw = original.getString();
-                String realName = client.getSession() != null ? client.getSession().getUsername() : (entry.getProfile() != null ? entry.getProfile().name() : "");
+                String realName = client.getUser() != null ? client.getUser().getName() : (entry.getProfile() != null ? entry.getProfile().name() : "");
 
                 int nameIdx = -1;
                 int nameLen = 0;
@@ -320,14 +319,14 @@ public class NameProtect extends Module {
                     if (nameIdx != -1) nameLen = "Exclusive".length();
                 }
 
-                MutableText result = Text.empty();
-                result.append(Text.literal(targetRank + " ").setStyle(rankStyle));
-                result.append(Text.literal("Exclusive").setStyle(Style.EMPTY.withFormatting(Formatting.WHITE)));
+                MutableComponent result = Component.empty();
+                result.append(Component.literal(targetRank + " ").setStyle(rankStyle));
+                result.append(Component.literal("Exclusive").setStyle(Style.EMPTY.applyFormat(ChatFormatting.WHITE)));
 
                 if (nameIdx != -1) {
                     int suffixStart = nameIdx + nameLen;
                     if (suffixStart < raw.length()) {
-                        Text suffixText = extractSuffix(original, suffixStart);
+                        Component suffixText = extractSuffix(original, suffixStart);
                         if (suffixText != null && !suffixText.getString().isEmpty()) {
                             result.append(suffixText);
                         }
@@ -335,7 +334,7 @@ public class NameProtect extends Module {
                 }
                 return result;
             } else if (server.is("ReallyWorld")) {
-                String realName = client.getSession() != null ? client.getSession().getUsername() : (entry.getProfile() != null ? entry.getProfile().name() : "");
+                String realName = client.getUser() != null ? client.getUser().getName() : (entry.getProfile() != null ? entry.getProfile().name() : "");
                 if (!realName.isEmpty()) {
                     return replaceTextInComponent(original, realName, "Exclusive");
                 }
@@ -353,8 +352,8 @@ public class NameProtect extends Module {
         return original;
     }
 
-    private Text extractSuffix(Text original, int suffixStartIndex) {
-        MutableText suffixText = Text.empty();
+    private Component extractSuffix(Component original, int suffixStartIndex) {
+        MutableComponent suffixText = Component.empty();
         int[] currentIndex = {0};
 
         original.visit((style, textPart) -> {
@@ -370,7 +369,7 @@ public class NameProtect extends Module {
             int sliceFrom = Math.max(0, suffixStartIndex - partStart);
             String sliced = textPart.substring(sliceFrom);
             if (!sliced.isEmpty()) {
-                suffixText.append(Text.literal(sliced).setStyle(style));
+                suffixText.append(Component.literal(sliced).setStyle(style));
             }
             return Optional.empty();
         }, Style.EMPTY);
@@ -378,13 +377,13 @@ public class NameProtect extends Module {
         return suffixText;
     }
 
-    private Text replaceTextInComponent(Text original, String target, String replacement) {
-        MutableText rebuilt = Text.empty();
+    private Component replaceTextInComponent(Component original, String target, String replacement) {
+        MutableComponent rebuilt = Component.empty();
         original.visit((style, part) -> {
             if (part.contains(target)) {
-                rebuilt.append(Text.literal(part.replace(target, replacement)).setStyle(style));
+                rebuilt.append(Component.literal(part.replace(target, replacement)).setStyle(style));
             } else {
-                rebuilt.append(Text.literal(part).setStyle(style));
+                rebuilt.append(Component.literal(part).setStyle(style));
             }
             return Optional.empty();
         }, Style.EMPTY);

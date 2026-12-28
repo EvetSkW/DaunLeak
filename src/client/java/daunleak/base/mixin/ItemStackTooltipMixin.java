@@ -1,15 +1,5 @@
 package daunleak.base.mixin;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.LoreComponent;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,6 +10,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.ItemLore;
 
 @Mixin(ItemStack.class)
 public abstract class ItemStackTooltipMixin {
@@ -27,15 +27,15 @@ public abstract class ItemStackTooltipMixin {
     @Unique
     private static final Pattern PRICE_PATTERN = Pattern.compile("Цен[аaAАыЫ]?:?\\s*([\\d,\\s\\.]+)", Pattern.CASE_INSENSITIVE);
 
-    @Inject(method = "getTooltip", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getTooltipLines", at = @At("RETURN"), cancellable = true)
     private void appendUnitPrice(Item.TooltipContext context,
-                                 PlayerEntity player,
-                                 TooltipType type,
-                                 CallbackInfoReturnable<List<Text>> cir) {
+                                 Player player,
+                                 TooltipFlag type,
+                                 CallbackInfoReturnable<List<Component>> cir) {
         try {
-            MinecraftClient mc = MinecraftClient.getInstance();
+            Minecraft mc = Minecraft.getInstance();
 
-            if (!(mc.currentScreen instanceof GenericContainerScreen)) {
+            if (!(mc.gui.screen() instanceof ContainerScreen)) {
                 return;
             }
 
@@ -54,14 +54,14 @@ public abstract class ItemStackTooltipMixin {
                 unitPrice = 1;
             }
 
-            List<Text> tooltip = new ArrayList<>(cir.getReturnValue());
+            List<Component> tooltip = new ArrayList<>(cir.getReturnValue());
 
             int priceLineIndex = findPriceLineIndex(tooltip);
 
-            Text unitLine = Text.literal("")
-                    .append(Text.literal("$ ").formatted(Formatting.DARK_GREEN))
-                    .append(Text.literal("За 1 шт: ").formatted(Formatting.WHITE))
-                    .append(Text.literal(formatPrice(unitPrice)).formatted(Formatting.GREEN));
+            Component unitLine = Component.literal("")
+                    .append(Component.literal("$ ").withStyle(ChatFormatting.DARK_GREEN))
+                    .append(Component.literal("За 1 шт: ").withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(formatPrice(unitPrice)).withStyle(ChatFormatting.GREEN));
 
             if (priceLineIndex >= 0 && priceLineIndex + 1 <= tooltip.size()) {
                 tooltip.add(priceLineIndex + 1, unitLine);
@@ -75,11 +75,11 @@ public abstract class ItemStackTooltipMixin {
     }
     @Unique
     private static int parsePriceFromLore(ItemStack stack) {
-        LoreComponent loreComp = stack.get(DataComponentTypes.LORE);
+        ItemLore loreComp = stack.get(DataComponents.LORE);
         if (loreComp == null) return 0;
 
-        for (Text text : loreComp.lines()) {
-            String line = Formatting.strip(text.getString());
+        for (Component text : loreComp.lines()) {
+            String line = ChatFormatting.stripFormatting(text.getString());
             if (line == null) continue;
 
             Matcher m = PRICE_PATTERN.matcher(line);
@@ -93,9 +93,9 @@ public abstract class ItemStackTooltipMixin {
         return 0;
     }
     @Unique
-    private static int findPriceLineIndex(List<Text> tooltip) {
+    private static int findPriceLineIndex(List<Component> tooltip) {
         for (int i = 0; i < tooltip.size(); i++) {
-            String line = Formatting.strip(tooltip.get(i).getString());
+            String line = ChatFormatting.stripFormatting(tooltip.get(i).getString());
             if (line == null) continue;
 
             Matcher m = PRICE_PATTERN.matcher(line);

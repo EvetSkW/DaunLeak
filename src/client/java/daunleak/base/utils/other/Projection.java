@@ -1,37 +1,43 @@
 package daunleak.base.utils.other;
 
+import org.joml.Vector4f;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.render.RenderUtil;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.Frustum;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.*;
+import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.util.*;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.joml.*;
 
 import java.lang.Math;
 
 import static java.lang.Math.hypot;
 import static java.lang.Math.toDegrees;
-import static net.minecraft.util.math.MathHelper.wrapDegrees;
+import static net.minecraft.util.Mth.wrapDegrees;
 
 @UtilityClass
 public class Projection implements IMinecraft {
 
     private static final double NEAR_PLANE = 0.05;
 
-    public Vec3d worldSpaceToScreenSpace(Vec3d pos) {
+    public Vec3 worldSpaceToScreenSpace(Vec3 pos) {
         Camera camera = mc.getEntityRenderDispatcher().camera;
-        if (camera == null) return Vec3d.ZERO;
+        if (camera == null) return Vec3.ZERO;
 
-        int displayHeight = mc.getWindow().getFramebufferHeight();
+        int displayHeight = mc.getWindow().getHeight();
 
-        int[] viewport = {0, 0, mc.getWindow().getFramebufferWidth(), displayHeight};
+        int[] viewport = {0, 0, mc.getWindow().getWidth(), displayHeight};
         Vector3f target = new Vector3f();
 
-        double deltaX = pos.x - camera.getCameraPos().x;
-        double deltaY = pos.y - camera.getCameraPos().y;
-        double deltaZ = pos.z - camera.getCameraPos().z;
+        double deltaX = pos.x - camera.position().x;
+        double deltaY = pos.y - camera.position().y;
+        double deltaZ = pos.z - camera.position().z;
 
         Vector4f transformedCoordinates = new Vector4f((float) deltaX, (float) deltaY, (float) deltaZ, 1.0F);
         transformedCoordinates.mul(RenderUtil.Render3D.lastWorldSpaceMatrix);
@@ -41,7 +47,7 @@ public class Projection implements IMinecraft {
 
         matrixProj.mul(matrixModel).project(transformedCoordinates.x(), transformedCoordinates.y(), transformedCoordinates.z(), viewport, target);
 
-        return new Vec3d(
+        return new Vec3(
                 target.x / 2.0,
                 (displayHeight - target.y) / 2.0,
                 target.z
@@ -57,7 +63,7 @@ public class Projection implements IMinecraft {
         return result;
     }
 
-    private double getViewZ(Vec3d pos, Vec3d cameraPos) {
+    private double getViewZ(Vec3 pos, Vec3 cameraPos) {
         double deltaX = pos.x - cameraPos.x;
         double deltaY = pos.y - cameraPos.y;
         double deltaZ = pos.z - cameraPos.z;
@@ -69,7 +75,7 @@ public class Projection implements IMinecraft {
         return -view.z;
     }
 
-    private ClipResult worldSpaceToClipSpaceDouble(Vec3d pos, Vec3d cameraPos) {
+    private ClipResult worldSpaceToClipSpaceDouble(Vec3 pos, Vec3 cameraPos) {
         double deltaX = pos.x - cameraPos.x;
         double deltaY = pos.y - cameraPos.y;
         double deltaZ = pos.z - cameraPos.z;
@@ -90,10 +96,10 @@ public class Projection implements IMinecraft {
         return new ClipResult(clipX, clipY, clipZ, clipW, -view.z);
     }
 
-    private Vec3d clipToScreenDouble(ClipResult clip, int[] viewport, int displayHeight, double scale) {
+    private Vec3 clipToScreenDouble(ClipResult clip, int[] viewport, int displayHeight, double scale) {
         double w = clip.w;
         if (Math.abs(w) < 1e-14) {
-            return new Vec3d(viewport[2] / scale / 2.0, displayHeight / scale / 2.0, 0);
+            return new Vec3(viewport[2] / scale / 2.0, displayHeight / scale / 2.0, 0);
         }
 
         double invW = 1.0 / w;
@@ -105,69 +111,69 @@ public class Projection implements IMinecraft {
         double screenY = (displayHeight - (ndcY * 0.5 + 0.5) * viewport[3]) / scale;
         double screenZ = ndcZ * 0.5 + 0.5;
 
-        return new Vec3d(screenX, screenY, w > 0 ? screenZ : -1);
+        return new Vec3(screenX, screenY, w > 0 ? screenZ : -1);
     }
 
     public static double getDistanceToGround() {
-        if (mc.player == null || mc.world == null) return 256;
+        if (mc.player == null || mc.level == null) return 256;
         for (double y = mc.player.getY(); y > 0; y -= 0.1) {
-            if (!mc.world.getBlockState(mc.player.getBlockPos().down((int) ((mc.player.getY() - y) + 1))).isAir()) {
+            if (!mc.level.getBlockState(mc.player.blockPosition().below((int) ((mc.player.getY() - y) + 1))).isAir()) {
                 return mc.player.getY() - y;
             }
         }
         return 256;
     }
 
-    public Vec3d interpolate(Entity entity) {
-        float tickDelta = mc.getRenderTickCounter().getTickProgress(true);
-        return entity.getLerpedPos(tickDelta);
+    public Vec3 interpolate(Entity entity) {
+        float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        return entity.getPosition(tickDelta);
     }
 
-    public Vec3d interpolate(Entity entity, float tickDelta) {
-        return entity.getLerpedPos(tickDelta);
+    public Vec3 interpolate(Entity entity, float tickDelta) {
+        return entity.getPosition(tickDelta);
     }
 
     public Vector4d getVector4D(Entity ent) {
-        return getVector4D(ent, mc.getRenderTickCounter().getTickProgress(true));
+        return getVector4D(ent, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
     }
 
     public Vector4d getVector4D(Entity ent, float tickDelta) {
         if (ent == null) return null;
-        Vec3d interp = ent.getLerpedPos(tickDelta);
-        Vec3d entityPos = ent.getEntityPos();
-        Box box = ent.getBoundingBox().offset(interp.subtract(entityPos));
+        Vec3 interp = ent.getPosition(tickDelta);
+        Vec3 entityPos = ent.position();
+        AABB box = ent.getBoundingBox().move(interp.subtract(entityPos));
         return getVector4D(box);
     }
 
-    public Vector4d getVector4D(Box box) {
+    public Vector4d getVector4D(AABB box) {
         if (box == null) return null;
         Camera camera = mc.getEntityRenderDispatcher().camera;
         if (camera == null) return null;
 
-        Vec3d cameraPos = camera.getCameraPos();
-        Vec3d boxCenter = box.getCenter();
+        Vec3 cameraPos = camera.position();
+        Vec3 boxCenter = box.getCenter();
 
         double centerViewZ = getViewZ(boxCenter, cameraPos);
         if (centerViewZ < -5.0) {
             return null;
         }
 
-        int displayHeight = mc.getWindow().getFramebufferHeight();
-        int[] viewport = {0, 0, mc.getWindow().getFramebufferWidth(), displayHeight};
+        int displayHeight = mc.getWindow().getHeight();
+        int[] viewport = {0, 0, mc.getWindow().getWidth(), displayHeight};
         double scale = 2.0;
 
-        double screenW = mc.getWindow().getFramebufferWidth() / 2.0;
-        double screenH = mc.getWindow().getFramebufferHeight() / 2.0;
+        double screenW = mc.getWindow().getWidth() / 2.0;
+        double screenH = mc.getWindow().getHeight() / 2.0;
 
-        Vec3d[] corners = new Vec3d[]{
-                new Vec3d(box.minX, box.minY, box.minZ),
-                new Vec3d(box.minX, box.minY, box.maxZ),
-                new Vec3d(box.maxX, box.minY, box.minZ),
-                new Vec3d(box.maxX, box.minY, box.maxZ),
-                new Vec3d(box.minX, box.maxY, box.minZ),
-                new Vec3d(box.minX, box.maxY, box.maxZ),
-                new Vec3d(box.maxX, box.maxY, box.minZ),
-                new Vec3d(box.maxX, box.maxY, box.maxZ)
+        Vec3[] corners = new Vec3[]{
+                new Vec3(box.minX, box.minY, box.minZ),
+                new Vec3(box.minX, box.minY, box.maxZ),
+                new Vec3(box.maxX, box.minY, box.minZ),
+                new Vec3(box.maxX, box.minY, box.maxZ),
+                new Vec3(box.minX, box.maxY, box.minZ),
+                new Vec3(box.minX, box.maxY, box.maxZ),
+                new Vec3(box.maxX, box.maxY, box.minZ),
+                new Vec3(box.maxX, box.maxY, box.maxZ)
         };
 
         int[][] edges = {
@@ -193,7 +199,7 @@ public class Projection implements IMinecraft {
             ClipResult clip = clipResults[i];
             if (clip.viewZ > NEAR_PLANE) {
                 visibleCount++;
-                Vec3d screen = clipToScreenDouble(clip, viewport, displayHeight, scale);
+                Vec3 screen = clipToScreenDouble(clip, viewport, displayHeight, scale);
                 double px = clampScreenX(screen.x, screenW);
                 double py = clampScreenY(screen.y, screenH);
 
@@ -226,7 +232,7 @@ public class Projection implements IMinecraft {
                         NEAR_PLANE
                 );
 
-                Vec3d screen = clipToScreenDouble(clipped, viewport, displayHeight, scale);
+                Vec3 screen = clipToScreenDouble(clipped, viewport, displayHeight, scale);
                 double px = clampScreenX(screen.x, screenW);
                 double py = clampScreenY(screen.y, screenH);
 
@@ -259,13 +265,13 @@ public class Projection implements IMinecraft {
         return Math.max(-screenH * 2, Math.min(screenH * 3, y));
     }
 
-    private boolean isPointInFrontDouble(Vec3d point, Vec3d cameraPos, Camera camera) {
+    private boolean isPointInFrontDouble(Vec3 point, Vec3 cameraPos, Camera camera) {
         double toPointX = point.x - cameraPos.x;
         double toPointY = point.y - cameraPos.y;
         double toPointZ = point.z - cameraPos.z;
 
-        double yaw = camera.getYaw();
-        double pitch = camera.getPitch();
+        double yaw = camera.yRot();
+        double pitch = camera.xRot();
 
         double yawRad = Math.toRadians(yaw);
         double pitchRad = Math.toRadians(pitch);
@@ -280,30 +286,30 @@ public class Projection implements IMinecraft {
         return dot > -10.0;
     }
 
-    public boolean canSee(Vec3d vec3d) {
-        Camera camera = mc.gameRenderer.getCamera();
+    public boolean canSee(Vec3 vec3d) {
+        Camera camera = mc.gameRenderer.mainCamera();
         if (camera == null) return false;
-        Vec2f angle = fromVec3d(vec3d.subtract(camera.getCameraPos()));
-        return (Math.abs(MathHelper.wrapDegrees(angle.x - camera.getYaw())) < 90 &&
-                Math.abs(MathHelper.wrapDegrees(angle.y - camera.getPitch())) < 60) ||
-                canSee(new Box(BlockPos.ofFloored(vec3d)));
+        Vec2 angle = fromVec3d(vec3d.subtract(camera.position()));
+        return (Math.abs(Mth.wrapDegrees(angle.x - camera.yRot())) < 90 &&
+                Math.abs(Mth.wrapDegrees(angle.y - camera.xRot())) < 60) ||
+                canSee(new AABB(BlockPos.containing(vec3d)));
     }
-    public Vec2f fromVec3d(Vec3d vector) {
-        return new Vec2f((float) wrapDegrees(toDegrees(Math.atan2(vector.z, vector.x)) - 90), (float) wrapDegrees(toDegrees(-Math.atan2(vector.y, hypot(vector.x, vector.z)))));
+    public Vec2 fromVec3d(Vec3 vector) {
+        return new Vec2((float) wrapDegrees(toDegrees(Math.atan2(vector.z, vector.x)) - 90), (float) wrapDegrees(toDegrees(-Math.atan2(vector.y, hypot(vector.x, vector.z)))));
     }
-    public boolean canSee(Box box) {
+    public boolean canSee(AABB box) {
         if (box == null || mc.gameRenderer == null) return false;
 
-        Camera camera = mc.gameRenderer.getCamera();
-        if (camera == null || !camera.isReady()) return false;
+        Camera camera = mc.gameRenderer.mainCamera();
+        if (camera == null || !camera.isInitialized()) return false;
 
-        Vec3d cameraPos = camera.getCameraPos();
+        Vec3 cameraPos = camera.position();
 
-        Matrix4f viewMatrix = new Matrix4f().rotation(camera.getRotation());
-        Matrix4f projectionMatrix = mc.gameRenderer.getBasicProjectionMatrix(mc.options.getFov().getValue().floatValue());
+        Matrix4f viewMatrix = new Matrix4f().rotation(camera.rotation());
+        Matrix4f projectionMatrix = daunleak.base.utils.render.RenderProjections.withFov(mc, mc.options.fov().get().floatValue());
 
         Frustum frustum = new Frustum(viewMatrix, projectionMatrix);
-        frustum.setPosition(cameraPos.x, cameraPos.y, cameraPos.z);
+        frustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
 
         return frustum.isVisible(box);
     }
@@ -311,8 +317,8 @@ public class Projection implements IMinecraft {
     public boolean cantSee(Vector4d vec) {
         if (vec == null) return true;
 
-        double screenWidth  = mc.getWindow().getFramebufferWidth()  / 2.0;
-        double screenHeight = mc.getWindow().getFramebufferHeight() / 2.0;
+        double screenWidth  = mc.getWindow().getWidth()  / 2.0;
+        double screenHeight = mc.getWindow().getHeight() / 2.0;
 
         if (Double.isNaN(vec.x) || Double.isNaN(vec.y) || Double.isNaN(vec.z) || Double.isNaN(vec.w)) return true;
         if (Double.isInfinite(vec.x) || Double.isInfinite(vec.y) || Double.isInfinite(vec.z) || Double.isInfinite(vec.w)) return true;
@@ -327,11 +333,11 @@ public class Projection implements IMinecraft {
         return vec.x + (vec.z - vec.x) / 2;
     }
 
-    public boolean isInFrontOfCamera(Vec3d worldPos) {
-        Camera camera = mc.gameRenderer.getCamera();
-        if (camera == null || !camera.isReady()) return false;
+    public boolean isInFrontOfCamera(Vec3 worldPos) {
+        Camera camera = mc.gameRenderer.mainCamera();
+        if (camera == null || !camera.isInitialized()) return false;
 
-        return isPointInFrontDouble(worldPos, camera.getCameraPos(), camera);
+        return isPointInFrontDouble(worldPos, camera.position(), camera);
     }
 
     private record ClipResult(double x, double y, double z, double w, double viewZ) {}

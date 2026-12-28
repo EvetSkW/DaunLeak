@@ -1,11 +1,12 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0; // размытый слой пушинок (premultiplied: капча блендилась в чёрный)
 
-in vec2 texCoord0;
-in vec4 tint; // a = сила свечения (bloom), rgb не используется
+layout(location = 0) in vec2 texCoord0;
+layout(location = 1) in vec4 tint; // a = сила свечения (bloom), rgb не используется
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Композит пушинок поверх кадра (premultiplied-over, ONE / ONE_MINUS_SRC_ALPHA):
 // видно ТОЛЬКО bloom — мягкое размытое пятно, цвет усиливается сверх альфы и

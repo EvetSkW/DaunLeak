@@ -14,31 +14,30 @@ import daunleak.base.module.api.settings.impl.StringSetting;
 import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.math.StopGPT;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.GenericContainerScreenHandler;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Auto Mine",
@@ -75,12 +74,12 @@ public class AutoMine extends Module {
     private static final double START_POINT_Y = 82.0;
     private static final double START_POINT_Z = 0.0;
 
-    private static final Vec3d[] WAIT_COORDINATES = {
-            new Vec3d(-70, 72, -1),
-            new Vec3d(-73, 72, 7),
-            new Vec3d(-72, 72, 14),
-            new Vec3d(-84, 72, 13),
-            new Vec3d(-82, 72, 1)
+    private static final Vec3[] WAIT_COORDINATES = {
+            new Vec3(-70, 72, -1),
+            new Vec3(-73, 72, 7),
+            new Vec3(-72, 72, 14),
+            new Vec3(-84, 72, 13),
+            new Vec3(-82, 72, 1)
     };
 
     private static final Pattern TIME_PATTERN = Pattern.compile("(\\d+):(\\d+)(?::(\\d+))?");
@@ -126,7 +125,7 @@ public class AutoMine extends Module {
     private BlockPos currentTargetBlock = null;
     private int breakAttempts = 0;
     private int lastAnarchyId = -1;
-    private Vec3d targetWaitPoint = null;
+    private Vec3 targetWaitPoint = null;
     private int expBottlesBought = 0;
     private boolean pickaxeNeedsRepair = false;
     private int auctionSearchAttempts = 0;
@@ -178,8 +177,8 @@ public class AutoMine extends Module {
         targetWaitPoint = null;
 
         if (mc.player != null) {
-            clientYaw = mc.player.getYaw();
-            clientPitch = mc.player.getPitch();
+            clientYaw = mc.player.getYRot();
+            clientPitch = mc.player.getXRot();
             freeLookEnabled = true;
             selectBestPickaxe();
         }
@@ -215,11 +214,11 @@ public class AutoMine extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.level == null || mc.gameMode == null) return;
 
         if (freeLookEnabled && (state == State.MINING || state == State.MOVE_TO_START_POINT)) {
-            mc.player.setYaw(clientYaw);
-            mc.player.setPitch(clientPitch);
+            mc.player.setYRot(clientYaw);
+            mc.player.setXRot(clientPitch);
         } else {
 
             freeLookEnabled = false;
@@ -265,7 +264,7 @@ public class AutoMine extends Module {
         int highestPriority = -1;
 
         for (int slot = 0; slot < 9; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (!stack.isEmpty()) {
                 int priority = getPickaxePriority(stack);
                 if (priority > highestPriority) {
@@ -281,12 +280,12 @@ public class AutoMine extends Module {
     }
 
     private int getPickaxePriority(ItemStack stack) {
-        if (stack.isOf(Items.NETHERITE_PICKAXE)) return 6;
-        if (stack.isOf(Items.DIAMOND_PICKAXE)) return 5;
-        if (stack.isOf(Items.IRON_PICKAXE)) return 4;
-        if (stack.isOf(Items.GOLDEN_PICKAXE)) return 3;
-        if (stack.isOf(Items.STONE_PICKAXE)) return 2;
-        if (stack.isOf(Items.WOODEN_PICKAXE)) return 1;
+        if (stack.is(Items.NETHERITE_PICKAXE)) return 6;
+        if (stack.is(Items.DIAMOND_PICKAXE)) return 5;
+        if (stack.is(Items.IRON_PICKAXE)) return 4;
+        if (stack.is(Items.GOLDEN_PICKAXE)) return 3;
+        if (stack.is(Items.STONE_PICKAXE)) return 2;
+        if (stack.is(Items.WOODEN_PICKAXE)) return 1;
         String name = stack.getItem().toString().toLowerCase();
         if (name.contains("pickaxe") || name.contains("кирка")) return 1;
         return 0;
@@ -376,9 +375,9 @@ public class AutoMine extends Module {
 
         boolean bossBarGone = true;
 
-        if (mc.player != null && mc.world != null) {
+        if (mc.player != null && mc.level != null) {
 
-            var bossBarHud = mc.inGameHud.getBossBarHud();
+            var bossBarHud = mc.gui.hud.getBossOverlay();
             if (bossBarHud != null) {
                 try {
 
@@ -522,10 +521,10 @@ public class AutoMine extends Module {
     private void handleMoveToStartPoint() {
         if (mc.player == null) return;
 
-        Vec3d playerPos = new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ());
-        Vec3d startPoint = new Vec3d(START_POINT_X, START_POINT_Y, START_POINT_Z);
+        Vec3 playerPos = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+        Vec3 startPoint = new Vec3(START_POINT_X, START_POINT_Y, START_POINT_Z);
 
-        double distanceSq = playerPos.squaredDistanceTo(startPoint);
+        double distanceSq = playerPos.distanceToSqr(startPoint);
         double distance = Math.sqrt(distanceSq);
 
         if (distance < 2.0) {
@@ -561,7 +560,7 @@ public class AutoMine extends Module {
             }
         }
 
-        double distanceSq = mc.player.squaredDistanceTo(targetWaitPoint);
+        double distanceSq = mc.player.distanceToSqr(targetWaitPoint);
 
         if (distanceSq < 9.0) {
 
@@ -655,7 +654,7 @@ public class AutoMine extends Module {
             stopBaritone();
             resetMoveKeys();
             disableJumpKey();
-            mc.options.attackKey.setPressed(false);
+            mc.options.keyAttack.setDown(false);
             state = State.GO_HOME_ANARCHY;
             stateTimer.reset();
             return;
@@ -672,7 +671,7 @@ public class AutoMine extends Module {
                 stopBaritone();
                 resetMoveKeys();
                 disableJumpKey();
-                mc.options.attackKey.setPressed(false);
+                mc.options.keyAttack.setDown(false);
                 state = State.GO_HOME_ANARCHY;
                 stateTimer.reset();
                 return;
@@ -689,7 +688,7 @@ public class AutoMine extends Module {
             stopBaritone();
             resetMoveKeys();
             disableJumpKey();
-            mc.options.attackKey.setPressed(false);
+            mc.options.keyAttack.setDown(false);
             state = State.SCAN_HOLOGRAM;
             stateTimer.reset();
             return;
@@ -700,7 +699,7 @@ public class AutoMine extends Module {
         BlockPos target = ores.get(0);
         currentTargetBlock = target;
 
-        double distSq = mc.player.squaredDistanceTo(Vec3d.ofCenter(target));
+        double distSq = mc.player.distanceToSqr(Vec3.atCenterOf(target));
         double reach = reachRange.getValue();
 
         if (distSq <= 36.0) {
@@ -713,7 +712,7 @@ public class AutoMine extends Module {
     }
 
     private void digDown(BlockPos target) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         resetMoveKeys();
         disableJumpKey();
@@ -728,8 +727,8 @@ public class AutoMine extends Module {
             return;
         }
 
-        BlockPos underFeet = mc.player.getBlockPos().down();
-        BlockState underState = mc.world.getBlockState(underFeet);
+        BlockPos underFeet = mc.player.blockPosition().below();
+        BlockState underState = mc.level.getBlockState(underFeet);
 
         if (!underState.isAir()) {
 
@@ -740,8 +739,8 @@ public class AutoMine extends Module {
             mineBlockStationary(underFeet);
         } else {
 
-            BlockPos deeper = underFeet.down();
-            BlockState deeperState = mc.world.getBlockState(deeper);
+            BlockPos deeper = underFeet.below();
+            BlockState deeperState = mc.level.getBlockState(deeper);
 
             if (!deeperState.isAir()) {
                 mineBlockStationary(deeper);
@@ -752,7 +751,7 @@ public class AutoMine extends Module {
     private void handleGoHomeAnarchy() {
         stopBaritone();
         resetMoveKeys();
-        mc.options.attackKey.setPressed(false);
+        mc.options.keyAttack.setDown(false);
 
         String homeAn = homeAnarchy.getValue().trim();
         if (homeAn.isEmpty()) {
@@ -808,11 +807,11 @@ public class AutoMine extends Module {
             if (slot == pickaxeSlot) continue;
             if (slot == diamondStackSlot) continue;
 
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (!stack.isEmpty()) {
 
-                mc.player.dropItem(stack, true);
-                mc.player.getInventory().setStack(slot, ItemStack.EMPTY);
+                mc.player.drop(stack, true, net.minecraft.util.Prediction.PREDICTED);
+                mc.player.getInventory().setItem(slot, ItemStack.EMPTY);
             }
         }
 
@@ -837,8 +836,8 @@ public class AutoMine extends Module {
     private void distributeDiamonds() {
         if (mc.player == null || diamondStackSlot == -1) return;
 
-        ItemStack diamondStack = mc.player.getInventory().getStack(diamondStackSlot);
-        if (diamondStack.isEmpty() || !diamondStack.isOf(Items.DIAMOND)) return;
+        ItemStack diamondStack = mc.player.getInventory().getItem(diamondStackSlot);
+        if (diamondStack.isEmpty() || !diamondStack.is(Items.DIAMOND)) return;
 
         int totalDiamonds = diamondStack.getCount();
         int distributed = 0;
@@ -847,20 +846,20 @@ public class AutoMine extends Module {
             if (slot == pickaxeSlot) continue;
             if (slot == diamondStackSlot && distributed == 0) continue;
 
-            ItemStack currentStack = mc.player.getInventory().getStack(slot);
+            ItemStack currentStack = mc.player.getInventory().getItem(slot);
             if (currentStack.isEmpty()) {
 
                 ItemStack singleDiamond = new ItemStack(Items.DIAMOND, 1);
-                mc.player.getInventory().setStack(slot, singleDiamond);
+                mc.player.getInventory().setItem(slot, singleDiamond);
                 distributed++;
             }
         }
 
         int remaining = totalDiamonds - distributed;
         if (remaining > 0) {
-            mc.player.getInventory().setStack(diamondStackSlot, new ItemStack(Items.DIAMOND, remaining));
+            mc.player.getInventory().setItem(diamondStackSlot, new ItemStack(Items.DIAMOND, remaining));
         } else {
-            mc.player.getInventory().setStack(diamondStackSlot, ItemStack.EMPTY);
+            mc.player.getInventory().setItem(diamondStackSlot, ItemStack.EMPTY);
         }
 
         if (notifyChat.getValue()) {
@@ -882,10 +881,10 @@ public class AutoMine extends Module {
     private void handleSearchExp() {
         if (stateTimer.hasTimePassed(2000)) {
 
-            if (mc.player != null && mc.player.currentScreenHandler != null) {
-                ScreenHandler handler = mc.player.currentScreenHandler;
+            if (mc.player != null && mc.player.containerMenu != null) {
+                AbstractContainerMenu handler = mc.player.containerMenu;
 
-                if (handler instanceof GenericContainerScreenHandler) {
+                if (handler instanceof ChestMenu) {
 
                     parseAuctionItems(handler);
                 } else {
@@ -916,7 +915,7 @@ public class AutoMine extends Module {
 
             }
             if (mc.player != null) {
-                mc.player.closeHandledScreen();
+                mc.player.closeContainer();
             }
             state = State.REPAIR_PICKAXE;
             stateTimer.reset();
@@ -950,12 +949,12 @@ public class AutoMine extends Module {
         }
 
         if (pickaxeSlot != -1) {
-            ItemStack pickaxe = mc.player.getInventory().getStack(pickaxeSlot);
-            ItemStack expBottle = mc.player.getInventory().getStack(expBottleSlot);
+            ItemStack pickaxe = mc.player.getInventory().getItem(pickaxeSlot);
+            ItemStack expBottle = mc.player.getInventory().getItem(expBottleSlot);
 
-            if (!expBottle.isEmpty() && expBottle.isOf(Items.EXPERIENCE_BOTTLE)) {
+            if (!expBottle.isEmpty() && expBottle.is(Items.EXPERIENCE_BOTTLE)) {
 
-                mc.player.getInventory().setStack(40, expBottle.copy());
+                mc.player.getInventory().setItem(40, expBottle.copy());
 
                 if (notifyChat.getValue()) {
 
@@ -965,7 +964,7 @@ public class AutoMine extends Module {
 
                 for (int i = 0; i < bottlesToUse; i++) {
 
-                    mc.interactionManager.interactItem(mc.player, Hand.OFF_HAND);
+                    mc.gameMode.useItem(mc.player, InteractionHand.OFF_HAND);
 
                     try {
                         Thread.sleep(50);
@@ -996,8 +995,8 @@ public class AutoMine extends Module {
 
         disableJumpKey();
 
-        Vec3d playerPos = new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ());
-        Vec3d targetPos = Vec3d.ofCenter(target);
+        Vec3 playerPos = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+        Vec3 targetPos = Vec3.atCenterOf(target);
 
         double dx = targetPos.x - playerPos.x;
         double dz = targetPos.z - playerPos.z;
@@ -1015,20 +1014,20 @@ public class AutoMine extends Module {
 
         }
 
-        Vec3d lookDir = Vec3d.fromPolar(0, mc.player.getYaw()).normalize();
-        BlockPos frontPos = mc.player.getBlockPos().offset(Direction.getFacing(lookDir.x, 0, lookDir.z));
-        BlockPos frontPosUp = frontPos.up();
+        Vec3 lookDir = Vec3.directionFromRotation(0, mc.player.getYRot()).normalize();
+        BlockPos frontPos = mc.player.blockPosition().relative(Direction.getApproximateNearest(lookDir.x, 0, lookDir.z));
+        BlockPos frontPosUp = frontPos.above();
 
-        BlockState frontBlock = mc.world.getBlockState(frontPos);
-        BlockState frontBlockUp = mc.world.getBlockState(frontPosUp);
+        BlockState frontBlock = mc.level.getBlockState(frontPos);
+        BlockState frontBlockUp = mc.level.getBlockState(frontPosUp);
 
-        if (!frontBlockUp.isAir() && !frontBlockUp.isTransparent()) {
+        if (!frontBlockUp.isAir() && !frontBlockUp.propagatesSkylightDown()) {
             mineBlockStationary(frontPosUp);
 
             return;
         }
 
-        if (!frontBlock.isAir() && !frontBlock.isTransparent()) {
+        if (!frontBlock.isAir() && !frontBlock.propagatesSkylightDown()) {
             mineBlockStationary(frontPos);
 
             return;
@@ -1039,7 +1038,7 @@ public class AutoMine extends Module {
         while (targetYaw > 180) targetYaw -= 360;
         while (targetYaw < -180) targetYaw += 360;
 
-        setServerRotation(targetYaw, mc.player.getPitch());
+        setServerRotation(targetYaw, mc.player.getXRot());
 
         double yDiff = targetPos.y - playerPos.y;
 
@@ -1055,22 +1054,22 @@ public class AutoMine extends Module {
             return;
         }
 
-        mc.options.forwardKey.setPressed(true);
-        mc.options.backKey.setPressed(false);
-        mc.options.leftKey.setPressed(false);
-        mc.options.rightKey.setPressed(false);
+        mc.options.keyUp.setDown(true);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
     }
 
     private void mineBlockStationary(BlockPos pos) {
 
         if (pickaxeNeedsRepair) {
             if (mc.options != null) {
-                mc.options.forwardKey.setPressed(false);
-                mc.options.backKey.setPressed(false);
-                mc.options.leftKey.setPressed(false);
-                mc.options.rightKey.setPressed(false);
-                mc.options.jumpKey.setPressed(false);
-                mc.options.attackKey.setPressed(false);
+                mc.options.keyUp.setDown(false);
+                mc.options.keyDown.setDown(false);
+                mc.options.keyLeft.setDown(false);
+                mc.options.keyRight.setDown(false);
+                mc.options.keyJump.setDown(false);
+                mc.options.keyAttack.setDown(false);
             }
             return;
         }
@@ -1079,7 +1078,7 @@ public class AutoMine extends Module {
         if (currentTime < nextMiningPause) {
 
             if (mc.options != null) {
-                mc.options.attackKey.setPressed(false);
+                mc.options.keyAttack.setDown(false);
             }
             return;
         }
@@ -1093,16 +1092,16 @@ public class AutoMine extends Module {
         lastMiningAction = currentTime;
 
         if (mc.options != null) {
-            mc.options.forwardKey.setPressed(false);
-            mc.options.backKey.setPressed(false);
-            mc.options.leftKey.setPressed(false);
-            mc.options.rightKey.setPressed(false);
-            mc.options.jumpKey.setPressed(false);
+            mc.options.keyUp.setDown(false);
+            mc.options.keyDown.setDown(false);
+            mc.options.keyLeft.setDown(false);
+            mc.options.keyRight.setDown(false);
+            mc.options.keyJump.setDown(false);
 
-            mc.options.attackKey.setPressed(true);
+            mc.options.keyAttack.setDown(true);
         }
 
-        Vec3d blockCenter = Vec3d.ofCenter(pos);
+        Vec3 blockCenter = Vec3.atCenterOf(pos);
 
         blockCenter = blockCenter.add(
                 (Math.random() - 0.5) * 0.4,
@@ -1118,18 +1117,18 @@ public class AutoMine extends Module {
         Direction side = Direction.UP;
 
         if (hitResult != null && hitResult.getBlockPos().equals(pos)) {
-            side = hitResult.getSide();
+            side = hitResult.getDirection();
         }
 
-        if (mc.interactionManager != null && mc.player != null) {
-            mc.interactionManager.updateBlockBreakingProgress(pos, side);
-            mc.player.swingHand(Hand.MAIN_HAND);
+        if (mc.gameMode != null && mc.player != null) {
+            mc.gameMode.continueDestroyBlock(pos, side);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
         }
 
         if (mc.player != null && disableJumping.getValue()) {
-            Vec3d vel = mc.player.getVelocity();
+            Vec3 vel = mc.player.getDeltaMovement();
             if (vel.y > 0) {
-                mc.player.setVelocity(vel.x, 0, vel.z);
+                mc.player.setDeltaMovement(vel.x, 0, vel.z);
             }
         }
     }
@@ -1137,12 +1136,12 @@ public class AutoMine extends Module {
     private void setServerRotation(float yaw, float pitch) {
         if (mc.player == null) return;
 
-        clientYaw = mc.player.getYaw();
-        clientPitch = mc.player.getPitch();
+        clientYaw = mc.player.getYRot();
+        clientPitch = mc.player.getXRot();
         freeLookEnabled = true;
 
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
+        float currentYaw = mc.player.getYRot();
+        float currentPitch = mc.player.getXRot();
 
         float deltaYaw = wrapDegrees(yaw - currentYaw);
         float deltaPitch = pitch - currentPitch;
@@ -1159,8 +1158,8 @@ public class AutoMine extends Module {
 
         newPitch = Math.max(-90, Math.min(90, newPitch));
 
-        mc.player.setYaw(newYaw);
-        mc.player.setPitch(newPitch);
+        mc.player.setYRot(newYaw);
+        mc.player.setXRot(newPitch);
 
     }
 
@@ -1171,27 +1170,27 @@ public class AutoMine extends Module {
     }
 
     private BlockPos findObstructionToBlock(BlockPos target) {
-        if (mc.player == null || mc.world == null) return null;
+        if (mc.player == null || mc.level == null) return null;
 
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d targetPos = Vec3d.ofCenter(target);
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 targetPos = Vec3.atCenterOf(target);
 
-        Vec3d direction = targetPos.subtract(eyePos).normalize();
+        Vec3 direction = targetPos.subtract(eyePos).normalize();
         double distance = eyePos.distanceTo(targetPos);
 
         for (double d = 0.5; d < distance; d += 0.5) {
-            Vec3d checkPos = eyePos.add(direction.multiply(d));
-            BlockPos blockPos = BlockPos.ofFloored(checkPos);
+            Vec3 checkPos = eyePos.add(direction.scale(d));
+            BlockPos blockPos = BlockPos.containing(checkPos);
 
-            if (blockPos.equals(mc.player.getBlockPos()) ||
-                    blockPos.equals(mc.player.getBlockPos().up()) ||
+            if (blockPos.equals(mc.player.blockPosition()) ||
+                    blockPos.equals(mc.player.blockPosition().above()) ||
                     blockPos.equals(target)) {
                 continue;
             }
 
-            BlockState state = mc.world.getBlockState(blockPos);
+            BlockState state = mc.level.getBlockState(blockPos);
 
-            if (!state.isAir() && !state.isTransparent()) {
+            if (!state.isAir() && !state.propagatesSkylightDown()) {
                 return blockPos;
             }
         }
@@ -1200,7 +1199,7 @@ public class AutoMine extends Module {
     }
 
     private void mineBlock(BlockPos pos) {
-        Vec3d blockCenter = Vec3d.ofCenter(pos);
+        Vec3 blockCenter = Vec3.atCenterOf(pos);
         Rotation targetRotation = calculateRotation(blockCenter);
 
         disableJumpKey();
@@ -1208,38 +1207,38 @@ public class AutoMine extends Module {
         smoothRotate(targetRotation);
 
         BlockHitResult hitResult = raycastTarget(pos);
-        Direction side = (hitResult != null) ? hitResult.getSide() : Direction.UP;
+        Direction side = (hitResult != null) ? hitResult.getDirection() : Direction.UP;
 
-        if (mc.interactionManager != null) {
-            mc.interactionManager.updateBlockBreakingProgress(pos, side);
-            mc.player.swingHand(Hand.MAIN_HAND);
+        if (mc.gameMode != null) {
+            mc.gameMode.continueDestroyBlock(pos, side);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
         }
 
-        if (mc.player.isOnGround() && disableJumping.getValue()) {
-            mc.player.setVelocity(mc.player.getVelocity().x, 0, mc.player.getVelocity().z);
+        if (mc.player.onGround() && disableJumping.getValue()) {
+            mc.player.setDeltaMovement(mc.player.getDeltaMovement().x, 0, mc.player.getDeltaMovement().z);
         }
     }
 
     private void smoothRotate(Rotation target) {
         if (mc.player == null) return;
 
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
+        float currentYaw = mc.player.getYRot();
+        float currentPitch = mc.player.getXRot();
 
-        float yawDelta = MathHelper.wrapDegrees(target.getYaw() - currentYaw);
+        float yawDelta = Mth.wrapDegrees(target.getYaw() - currentYaw);
         float pitchDelta = target.getPitch() - currentPitch;
 
         float maxSpeed = 30.0f;
-        float clampedYaw = MathHelper.clamp(yawDelta, -maxSpeed, maxSpeed);
-        float clampedPitch = MathHelper.clamp(pitchDelta, -maxSpeed, maxSpeed);
+        float clampedYaw = Mth.clamp(yawDelta, -maxSpeed, maxSpeed);
+        float clampedPitch = Mth.clamp(pitchDelta, -maxSpeed, maxSpeed);
 
-        mc.player.setYaw(currentYaw + GCD.getSensitivity(clampedYaw));
-        mc.player.setPitch(MathHelper.clamp(currentPitch + GCD.getSensitivity(clampedPitch), -90f, 90f));
+        mc.player.setYRot(currentYaw + GCD.getSensitivity(clampedYaw));
+        mc.player.setXRot(Mth.clamp(currentPitch + GCD.getSensitivity(clampedPitch), -90f, 90f));
     }
 
-    private Rotation calculateRotation(Vec3d target) {
+    private Rotation calculateRotation(Vec3 target) {
         if (mc.player == null) return new Rotation(0, 0);
-        Vec3d eyes = mc.player.getEyePos();
+        Vec3 eyes = mc.player.getEyePosition();
         double dx = target.x - eyes.x;
         double dy = target.y - eyes.y;
         double dz = target.z - eyes.z;
@@ -1250,22 +1249,22 @@ public class AutoMine extends Module {
     }
 
     private BlockHitResult raycastTarget(BlockPos pos) {
-        if (mc.player == null || mc.world == null) return null;
-        Vec3d eyes = mc.player.getEyePos();
-        Vec3d target = Vec3d.ofCenter(pos);
-        return mc.world.raycast(new RaycastContext(
+        if (mc.player == null || mc.level == null) return null;
+        Vec3 eyes = mc.player.getEyePosition();
+        Vec3 target = Vec3.atCenterOf(pos);
+        return mc.level.clip(new ClipContext(
                 eyes, target,
-                RaycastContext.ShapeType.OUTLINE,
-                RaycastContext.FluidHandling.NONE,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
                 mc.player
         ));
     }
 
     private List<BlockPos> scanReachableDiamonds() {
         Set<BlockPos> set = new HashSet<>();
-        if (mc.player == null || mc.world == null) return new ArrayList<>();
+        if (mc.player == null || mc.level == null) return new ArrayList<>();
 
-        BlockPos groundPos = mc.player.getBlockPos();
+        BlockPos groundPos = mc.player.blockPosition();
         int groundY = groundPos.getY();
 
         double playerX = mc.player.getX();
@@ -1286,10 +1285,10 @@ public class AutoMine extends Module {
                 for (int y = minY; y <= maxY; y++) {
                     BlockPos p = new BlockPos(x, y, z);
 
-                    double distSq = mc.player.squaredDistanceTo(Vec3d.ofCenter(p));
+                    double distSq = mc.player.distanceToSqr(Vec3.atCenterOf(p));
                     if (distSq > searchRadius * searchRadius) continue;
 
-                    BlockState state = mc.world.getBlockState(p);
+                    BlockState state = mc.level.getBlockState(p);
                     if (isDiamond(state.getBlock())) {
                         set.add(p);
                     }
@@ -1301,7 +1300,7 @@ public class AutoMine extends Module {
             List<BlockPos> espBlocks = BlockEsp.getInstance().getFoundBlocks();
             for (BlockPos p : espBlocks) {
 
-                double distSq = mc.player.squaredDistanceTo(Vec3d.ofCenter(p));
+                double distSq = mc.player.distanceToSqr(Vec3.atCenterOf(p));
                 if (distSq > searchRadius * searchRadius) continue;
 
                 if (p.getY() < minY || p.getY() > maxY) continue;
@@ -1309,7 +1308,7 @@ public class AutoMine extends Module {
                 if (p.getX() >= minX && p.getX() <= maxX &&
                         p.getZ() >= minZ && p.getZ() <= maxZ) {
 
-                    BlockState state = mc.world.getBlockState(p);
+                    BlockState state = mc.level.getBlockState(p);
                     if (isDiamond(state.getBlock())) {
                         set.add(p);
                     }
@@ -1319,7 +1318,7 @@ public class AutoMine extends Module {
 
         List<BlockPos> found = new ArrayList<>(set);
 
-        found.sort(Comparator.comparingDouble(p -> mc.player.squaredDistanceTo(Vec3d.ofCenter(p))));
+        found.sort(Comparator.comparingDouble(p -> mc.player.distanceToSqr(Vec3.atCenterOf(p))));
 
         return found;
     }
@@ -1372,9 +1371,9 @@ public class AutoMine extends Module {
                     sideStepDurationTimer.reset();
 
                     if (sideStepDirection == 1) {
-                        mc.options.rightKey.setPressed(true);
+                        mc.options.keyRight.setDown(true);
                     } else {
-                        mc.options.leftKey.setPressed(true);
+                        mc.options.keyLeft.setDown(true);
                     }
                 }
             } else {
@@ -1395,14 +1394,14 @@ public class AutoMine extends Module {
 
     private void resetMoveKeys() {
         if (mc.options != null) {
-            mc.options.leftKey.setPressed(false);
-            mc.options.rightKey.setPressed(false);
+            mc.options.keyLeft.setDown(false);
+            mc.options.keyRight.setDown(false);
         }
     }
 
     private void disableJumpKey() {
         if (mc.options != null && disableJumping.getValue()) {
-            mc.options.jumpKey.setPressed(false);
+            mc.options.keyJump.setDown(false);
         }
     }
 
@@ -1422,14 +1421,14 @@ public class AutoMine extends Module {
     }
 
     private void sendCommand(String cmd) {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendChatCommand(cmd.startsWith("/") ? cmd.substring(1) : cmd);
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.sendCommand(cmd.startsWith("/") ? cmd.substring(1) : cmd);
         }
     }
 
     private void sendChatMessage(String msg) {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendChatMessage(msg);
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.sendChat(msg);
         }
     }
 
@@ -1445,19 +1444,19 @@ public class AutoMine extends Module {
     }
 
     private HologramInfo findMineHologram() {
-        if (mc.world == null || mc.player == null) return null;
+        if (mc.level == null || mc.player == null) return null;
 
-        Box searchBox = mc.player.getBoundingBox().expand(35.0);
-        List<Entity> entities = mc.world.getOtherEntities(mc.player, searchBox);
+        AABB searchBox = mc.player.getBoundingBox().inflate(35.0);
+        List<Entity> entities = mc.level.getEntities(mc.player, searchBox);
 
         HologramInfo info = new HologramInfo();
         boolean foundHolo = false;
 
         for (Entity entity : entities) {
             String rawName = null;
-            if (entity instanceof ArmorStandEntity stand && stand.hasCustomName() && stand.getCustomName() != null) {
+            if (entity instanceof ArmorStand stand && stand.hasCustomName() && stand.getCustomName() != null) {
                 rawName = stand.getCustomName().getString();
-            } else if (entity instanceof DisplayEntity.TextDisplayEntity textDisplay && textDisplay.getDataTracker() != null) {
+            } else if (entity instanceof Display.TextDisplay textDisplay && textDisplay.getEntityData() != null) {
                 if (textDisplay.getText() != null) {
                     rawName = textDisplay.getText().getString();
                 }
@@ -1563,11 +1562,11 @@ public class AutoMine extends Module {
         int slot = findPickaxeSlot();
         if (slot == -1) return;
 
-        ItemStack pickaxe = mc.player.getInventory().getStack(slot);
-        if (pickaxe.isEmpty() || !pickaxe.isDamageable()) return;
+        ItemStack pickaxe = mc.player.getInventory().getItem(slot);
+        if (pickaxe.isEmpty() || !pickaxe.isDamageableItem()) return;
 
         int maxDamage = pickaxe.getMaxDamage();
-        int currentDamage = pickaxe.getDamage();
+        int currentDamage = pickaxe.getDamageValue();
         int remaining = maxDamage - currentDamage;
 
         if (remaining < 100 && !pickaxeNeedsRepair) {
@@ -1582,7 +1581,7 @@ public class AutoMine extends Module {
         if (mc.player == null) return -1;
 
         for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
+            ItemStack stack = mc.player.getInventory().getItem(slot);
             if (getPickaxePriority(stack) > 0) {
                 return slot;
             }
@@ -1595,8 +1594,8 @@ public class AutoMine extends Module {
         if (mc.player == null) return -1;
 
         for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
-            if (stack.isOf(Items.DIAMOND)) {
+            ItemStack stack = mc.player.getInventory().getItem(slot);
+            if (stack.is(Items.DIAMOND)) {
                 return slot;
             }
         }
@@ -1608,8 +1607,8 @@ public class AutoMine extends Module {
         if (mc.player == null) return -1;
 
         for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = mc.player.getInventory().getStack(slot);
-            if (stack.isOf(Items.EXPERIENCE_BOTTLE)) {
+            ItemStack stack = mc.player.getInventory().getItem(slot);
+            if (stack.is(Items.EXPERIENCE_BOTTLE)) {
                 return slot;
             }
         }
@@ -1617,30 +1616,30 @@ public class AutoMine extends Module {
         return -1;
     }
 
-    private void parseAuctionItems(ScreenHandler handler) {
-        if (!(handler instanceof GenericContainerScreenHandler container)) return;
+    private void parseAuctionItems(AbstractContainerMenu handler) {
+        if (!(handler instanceof ChestMenu container)) return;
 
         float maxPrice = expBottlePrice.getValue();
 
         for (Slot slot : container.slots) {
-            ItemStack stack = slot.getStack();
+            ItemStack stack = slot.getItem();
             if (stack.isEmpty()) continue;
 
-            if (stack.isOf(Items.EXPERIENCE_BOTTLE)) {
+            if (stack.is(Items.EXPERIENCE_BOTTLE)) {
 
-                Text displayName = stack.getName();
+                Component displayName = stack.getHoverName();
                 String name = displayName.getString();
 
                 long price = parsePriceFromText(name);
 
                 if (price > 0 && price <= maxPrice) {
 
-                    if (mc.interactionManager != null) {
-                        mc.interactionManager.clickSlot(
-                                container.syncId,
-                                slot.id,
+                    if (mc.gameMode != null) {
+                        mc.gameMode.handleContainerInput(
+                                container.containerId,
+                                slot.index,
                                 0,
-                                SlotActionType.PICKUP,
+                                ContainerInput.PICKUP,
                                 mc.player
                         );
 
@@ -1666,7 +1665,7 @@ public class AutoMine extends Module {
         }
 
         if (mc.player != null) {
-            mc.player.closeHandledScreen();
+            mc.player.closeContainer();
         }
         state = State.REPAIR_PICKAXE;
         stateTimer.reset();

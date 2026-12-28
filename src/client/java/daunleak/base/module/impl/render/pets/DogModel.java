@@ -2,25 +2,24 @@ package daunleak.base.module.impl.render.pets;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
-
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import java.util.HashMap;
 import java.util.Map;
 
 @Environment(EnvType.CLIENT)
 public class DogModel {
-   public static final Identifier TEXTURE = Identifier.of("client", "textures/taksa.png");
-   private static final Map<Identifier, RenderLayer> LAYERS = new HashMap<>();
+   public static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("client", "textures/taksa.png");
+   private static final Map<Identifier, RenderType> LAYERS = new HashMap<>();
 
    private static final float TW = 60.0F;
    private static final float TH = 36.0F;
@@ -41,15 +40,14 @@ public class DogModel {
    private boolean lay;
    private float biteProgress;
 
-   public static RenderLayer getLayer(Identifier texture) {
-      return LAYERS.computeIfAbsent(texture, id -> RenderLayer.of(
+   public static RenderType getLayer(Identifier texture) {
+      return LAYERS.computeIfAbsent(texture, id -> RenderType.create(
               "dog_model_" + id.getPath().replace('/', '_').replace('.', '_'),
-              RenderSetup.builder(RenderPipelines.ENTITY_CUTOUT_NO_CULL)
-                      .texture("Sampler0", id)
+              RenderSetup.builder(RenderPipelines.ENTITY_CUTOUT)
+                      .withTexture("Sampler0", id)
                       .useLightmap()
                       .useOverlay()
-                      .expectedBufferSize(1 << 16)
-                      .build()
+                      .createRenderSetup()
       ));
    }
 
@@ -65,10 +63,10 @@ public class DogModel {
       this.biteProgress = brain.getBiteProgress(tickDelta);
       float swing = brain.limbSwing;
       float amount = brain.limbSwingAmount;
-      this.frontLeftLegX = MathHelper.cos(swing * 0.6662F) * 1.4F * amount;
-      this.frontRightLegX = MathHelper.cos(swing * 0.6662F + (float) Math.PI) * 1.4F * amount;
-      this.backLeftLegX = MathHelper.cos(swing * 0.6662F + (float) Math.PI) * 1.4F * amount;
-      this.backRightLegX = MathHelper.cos(swing * 0.6662F) * 1.4F * amount;
+      this.frontLeftLegX = Mth.cos(swing * 0.6662F) * 1.4F * amount;
+      this.frontRightLegX = Mth.cos(swing * 0.6662F + (float) Math.PI) * 1.4F * amount;
+      this.backLeftLegX = Mth.cos(swing * 0.6662F + (float) Math.PI) * 1.4F * amount;
+      this.backRightLegX = Mth.cos(swing * 0.6662F) * 1.4F * amount;
       if (this.lay) {
          this.frontLeftLegX = (float)Math.toRadians(-90.0);
          this.frontRightLegX = (float)Math.toRadians(-90.0);
@@ -89,107 +87,107 @@ public class DogModel {
       this.tailZ = (float)Math.cos(ageInTicks * tailSpeed) * tailAmp;
    }
 
-   public void render(MatrixStack ms, VertexConsumerProvider vcp, DogBrain brain, int light) {
+   public void render(PoseStack ms, MultiBufferSource vcp, DogBrain brain, int light) {
       VertexConsumer vc = vcp.getBuffer(getLayer(TEXTURE));
-      int overlay = OverlayTexture.DEFAULT_UV;
-      ms.push();
+      int overlay = OverlayTexture.NO_OVERLAY;
+      ms.pushPose();
       ms.translate(0.0, 1.4F - (this.lay ? 0.3F : 0.0F), 0.0);
-      ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180.0F));
-      ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(this.bodyYaw));
+      ms.rotate(Axis.XP.rotationDegrees(180.0F));
+      ms.rotate(Axis.YP.rotationDegrees(this.bodyYaw));
       this.renderHead(ms, vc, light, overlay);
       this.renderNeck(ms, vc, light, overlay);
       this.renderBody(ms, vc, light, overlay);
       this.renderLegs(ms, vc, light, overlay);
       this.renderTail(ms, vc, light, overlay);
-      ms.pop();
+      ms.popPose();
    }
 
-   private void renderHead(MatrixStack ms, VertexConsumer vc, int light, int overlay) {
-      ms.push();
+   private void renderHead(PoseStack ms, VertexConsumer vc, int light, int overlay) {
+      ms.pushPose();
       float biteOffset = this.biteProgress;
       ms.translate(0.0F, 0.65625F + biteOffset * 0.04F, -0.425F - biteOffset * 0.12F);
-      ms.multiply(RotationAxis.POSITIVE_Y.rotation(this.headYaw));
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.headPitch + biteOffset * 0.35F));
+      ms.rotate(Axis.YP.rotation(this.headYaw));
+      ms.rotate(Axis.XP.rotation(this.headPitch + biteOffset * 0.35F));
       this.cube(ms, vc, light, overlay, -3.0F, -3.0F, -4.0F, 6.0F, 6.0F, 4.0F, 0, 0, false);
-      ms.push();
+      ms.pushPose();
       if (biteOffset > 0.01F) {
          ms.translate(0.0F, biteOffset * 0.03F, -biteOffset * 0.04F);
       }
       this.cube(ms, vc, light, overlay, -1.5F, 0.0F, -7.0F, 3.0F, 3.0F, 3.0F, 21, 0, false);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(0.1875F, 0.1875F, -0.125F);
       this.cube(ms, vc, light, overlay, 0.0F, -5.0F, -1.5F, 1.0F, 3.0F, 3.0F, 32, 4, false);
       this.cube(ms, vc, light, overlay, 0.0F, -5.5F, -0.75F, 1.0F, 1.0F, 1.5F, 34, 1, false);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(-0.1875F, 0.1875F, -0.125F);
       this.cube(ms, vc, light, overlay, -1.0F, -5.0F, -1.5F, 1.0F, 3.0F, 3.0F, 32, 4, true);
       this.cube(ms, vc, light, overlay, -1.0F, -5.5F, -0.75F, 1.0F, 1.0F, 1.5F, 34, 1, true);
-      ms.pop();
-      ms.pop();
+      ms.popPose();
+      ms.popPose();
    }
 
-   private void renderNeck(MatrixStack ms, VertexConsumer vc, int light, int overlay) {
-      ms.push();
+   private void renderNeck(PoseStack ms, VertexConsumer vc, int light, int overlay) {
+      ms.pushPose();
       ms.translate(0.0F, 0.65625F, -0.3125F);
-      ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-25.0F));
+      ms.rotate(Axis.XP.rotationDegrees(-25.0F));
       this.cube(ms, vc, light, overlay, -2.95F, -1.0F, -4.0F, 5.9F, 5.0F, 6.0F, 15, 7, false);
-      ms.pop();
+      ms.popPose();
    }
 
-   private void renderBody(MatrixStack ms, VertexConsumer vc, int light, int overlay) {
-      ms.push();
+   private void renderBody(PoseStack ms, VertexConsumer vc, int light, int overlay) {
+      ms.pushPose();
       ms.translate(0.0F, 0.84375F, -0.3125F);
-      ms.push();
+      ms.pushPose();
       ms.translate(0.0F, 0.0F, 0.1875F);
       this.cube(ms, vc, light, overlay, -4.0F, -3.5F, -3.0F, 8.0F, 7.0F, 6.0F, 32, 13, false);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(0.0F, -0.03125F, 0.34375F);
       this.cube(ms, vc, light, overlay, -3.0F, -3.0F, -0.5F, 6.0F, 6.0F, 11.0F, 3, 19, false);
-      ms.pop();
-      ms.pop();
+      ms.popPose();
+      ms.popPose();
    }
 
-   private void renderLegs(MatrixStack ms, VertexConsumer vc, int light, int overlay) {
-      ms.push();
+   private void renderLegs(PoseStack ms, VertexConsumer vc, int light, int overlay) {
+      ms.pushPose();
       ms.translate(0.09375F, 1.0F, -0.1875F);
-      ms.multiply(RotationAxis.POSITIVE_Y.rotation(this.frontLeftLegY));
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.frontLeftLegX));
+      ms.rotate(Axis.YP.rotation(this.frontLeftLegY));
+      ms.rotate(Axis.XP.rotation(this.frontLeftLegX));
       this.cube(ms, vc, light, overlay, -1.0F, 0.0F, -1.0F, 2.0F, 5.0F, 2.0F, 42, 0, false);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(-0.09375F, 1.0F, -0.1875F);
-      ms.multiply(RotationAxis.POSITIVE_Y.rotation(this.frontRightLegY));
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.frontRightLegX));
+      ms.rotate(Axis.YP.rotation(this.frontRightLegY));
+      ms.rotate(Axis.XP.rotation(this.frontRightLegX));
       this.cube(ms, vc, light, overlay, -1.0F, 0.0F, -1.0F, 2.0F, 5.0F, 2.0F, 42, 0, true);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(0.09375F, 1.0F, 0.5625F);
-      ms.multiply(RotationAxis.POSITIVE_Y.rotation(this.backLeftLegY));
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.backLeftLegX));
+      ms.rotate(Axis.YP.rotation(this.backLeftLegY));
+      ms.rotate(Axis.XP.rotation(this.backLeftLegX));
       this.cube(ms, vc, light, overlay, -1.0F, 0.0F, -1.0F, 2.0F, 5.0F, 2.0F, 52, 0, false);
-      ms.pop();
-      ms.push();
+      ms.popPose();
+      ms.pushPose();
       ms.translate(-0.09375F, 1.0F, 0.5625F);
-      ms.multiply(RotationAxis.POSITIVE_Y.rotation(this.backRightLegY));
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.backRightLegX));
+      ms.rotate(Axis.YP.rotation(this.backRightLegY));
+      ms.rotate(Axis.XP.rotation(this.backRightLegX));
       this.cube(ms, vc, light, overlay, -1.0F, 0.0F, -1.0F, 2.0F, 5.0F, 2.0F, 52, 0, true);
-      ms.pop();
+      ms.popPose();
    }
 
-   private void renderTail(MatrixStack ms, VertexConsumer vc, int light, int overlay) {
-      ms.push();
+   private void renderTail(PoseStack ms, VertexConsumer vc, int light, int overlay) {
+      ms.pushPose();
       ms.translate(0.0F, 0.5625F, 0.625F);
-      ms.multiply(RotationAxis.POSITIVE_X.rotation(this.tailX));
-      ms.multiply(RotationAxis.POSITIVE_Z.rotation(this.tailZ));
+      ms.rotate(Axis.XP.rotation(this.tailX));
+      ms.rotate(Axis.ZP.rotation(this.tailZ));
       this.cube(ms, vc, light, overlay, -1.0F, 2.0F, -1.0F, 2.0F, 8.0F, 2.0F, 2, 12, false);
-      ms.pop();
+      ms.popPose();
    }
 
    private void cube(
-      MatrixStack ms, VertexConsumer vc, int light, int overlay, float ox, float oy, float oz, float w, float h, float d, int u, int v, boolean mirror
+      PoseStack ms, VertexConsumer vc, int light, int overlay, float ox, float oy, float oz, float w, float h, float d, int u, int v, boolean mirror
    ) {
       float x0 = ox * S;
       float x1 = (ox + w) * S;
@@ -203,8 +201,8 @@ public class DogModel {
          x1 = t;
       }
 
-      Matrix4f m4 = ms.peek().getPositionMatrix();
-      MatrixStack.Entry entry = ms.peek();
+      Matrix4f m4 = ms.last().pose();
+      PoseStack.Pose entry = ms.last();
       this.quad(
          vc,
          m4,
@@ -390,7 +388,7 @@ public class DogModel {
    private void quad(
       VertexConsumer vc,
       Matrix4f m4,
-      MatrixStack.Entry entry,
+      PoseStack.Pose entry,
       int light,
       int overlay,
       float x0,
@@ -417,29 +415,29 @@ public class DogModel {
       float ny,
       float nz
    ) {
-      vc.vertex(m4, x0, y0, z0)
-         .texture(u0, v0)
-         .color(1.0F, 1.0F, 1.0F, 1.0F)
-         .overlay(overlay)
-         .light(light)
-         .normal(entry, nx, ny, nz);
-      vc.vertex(m4, x1, y1, z1)
-         .texture(u1, v1)
-         .color(1.0F, 1.0F, 1.0F, 1.0F)
-         .overlay(overlay)
-         .light(light)
-         .normal(entry, nx, ny, nz);
-      vc.vertex(m4, x2, y2, z2)
-         .texture(u2, v2)
-         .color(1.0F, 1.0F, 1.0F, 1.0F)
-         .overlay(overlay)
-         .light(light)
-         .normal(entry, nx, ny, nz);
-      vc.vertex(m4, x3, y3, z3)
-         .texture(u3, v3)
-         .color(1.0F, 1.0F, 1.0F, 1.0F)
-         .overlay(overlay)
-         .light(light)
-         .normal(entry, nx, ny, nz);
+      vc.addVertex(m4, x0, y0, z0)
+         .setUv(u0, v0)
+         .setColor(1.0F, 1.0F, 1.0F, 1.0F)
+         .setOverlay(overlay)
+         .setLight(light)
+         .setNormal(entry, nx, ny, nz);
+      vc.addVertex(m4, x1, y1, z1)
+         .setUv(u1, v1)
+         .setColor(1.0F, 1.0F, 1.0F, 1.0F)
+         .setOverlay(overlay)
+         .setLight(light)
+         .setNormal(entry, nx, ny, nz);
+      vc.addVertex(m4, x2, y2, z2)
+         .setUv(u2, v2)
+         .setColor(1.0F, 1.0F, 1.0F, 1.0F)
+         .setOverlay(overlay)
+         .setLight(light)
+         .setNormal(entry, nx, ny, nz);
+      vc.addVertex(m4, x3, y3, z3)
+         .setUv(u3, v3)
+         .setColor(1.0F, 1.0F, 1.0F, 1.0F)
+         .setOverlay(overlay)
+         .setLight(light)
+         .setNormal(entry, nx, ny, nz);
    }
 }

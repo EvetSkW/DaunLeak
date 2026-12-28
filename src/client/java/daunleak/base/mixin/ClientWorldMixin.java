@@ -2,7 +2,7 @@ package daunleak.base.mixin;
 
 import daunleak.base.manager.event_impl.WorldLoadEvent;
 import daunleak.base.utils.annotation.IMinecraft;
-import net.minecraft.client.world.ClientWorld;
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -10,12 +10,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ClientWorld.class)
+@Mixin(ClientLevel.class)
 public class ClientWorldMixin implements IMinecraft {
 
     @Shadow
     @Final
-    private ClientWorld.Properties clientWorldProperties;
+    private ClientLevel.ClientLevelData clientLevelData;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     public void initHook(CallbackInfo info) {

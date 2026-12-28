@@ -1,15 +1,18 @@
 package daunleak.base.utils.math;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.util.Window;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
 
 public class ScrollUtil {
 
-    private final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final List<ScrollUtil> INSTANCES = new ArrayList<>();
+
+    private final Minecraft mc = Minecraft.getInstance();
 
     private float target, scroll, max;
     private float speed = 8F;
@@ -19,10 +22,13 @@ public class ScrollUtil {
 
     public ScrollUtil() {
         setEnabled(true);
+        INSTANCES.add(this);
+    }
 
-        GLFW.glfwSetScrollCallback(mc.getWindow().getHandle(), (window, xOffset, yOffset) -> {
-            wheel += yOffset;
-        });
+    public static void onScroll(double xOffset, double yOffset) {
+        for (ScrollUtil instance : INSTANCES) {
+            instance.wheel += yOffset;
+        }
     }
 
     public void update() {

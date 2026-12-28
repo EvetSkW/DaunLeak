@@ -2,11 +2,11 @@
  * Decompiled with CFR 0.152.
  * 
  * Could not load the following classes:
- *  net.minecraft.client.render.OverlayTexture
- *  net.minecraft.client.render.VertexConsumer
- *  net.minecraft.client.render.VertexConsumerProvider
+ *  net.minecraft.client.renderer.OverlayTexture
+ *  net.minecraft.client.renderer.VertexConsumer
+ *  net.minecraft.client.renderer.VertexConsumerProvider
  *  net.minecraft.client.util.math.MatrixStack
- *  net.minecraft.util.math.RotationAxis
+ *  net.minecraft.util.RotationAxis
  *  org.joml.Matrix3f
  *  org.joml.Matrix4f
  *  org.joml.Matrix4fc
@@ -15,6 +15,9 @@
  */
 package dev.pulse.cosmetics.pulserender;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.VersionCompat;
 import dev.pulse.cosmetics.pulserender.GeckoRenderHelper;
@@ -25,11 +28,8 @@ import dev.pulse.cosmetics.pulserender.geo.GeoCube;
 import dev.pulse.cosmetics.pulserender.geo.GeoQuad;
 import dev.pulse.cosmetics.pulserender.geo.GeoVertex;
 import java.util.Map;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -40,7 +40,7 @@ public final class PulseGeoRenderer {
     /*
      * WARNING - Removed try catching itself - possible behaviour change.
      */
-    public static boolean render(CosmeticEntry entry, MatrixStack matrices, VertexConsumerProvider providers, int light, boolean gliding, boolean swimming, boolean sneaking, boolean moving, float timeSeconds) {
+    public static boolean render(CosmeticEntry entry, PoseStack matrices, MultiBufferSource providers, int light, boolean gliding, boolean swimming, boolean sneaking, boolean moving, float timeSeconds) {
         PulseSourceModel.AnimationData animation;
         PulseSourceModel source = PulseSourceModelLoader.get(entry);
         if (source == null || entry.textureId() == null) {
@@ -51,27 +51,27 @@ public final class PulseGeoRenderer {
         if (animationName != null && (animation = source.animations.get(animationName)) != null) {
             PulseGeoRenderer.applyAnimation(source, animation, timeSeconds);
         }
-        matrices.push();
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(180.0f));
+        matrices.pushPose();
+        matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(180.0f));
         matrices.translate(source.x, source.y, source.z);
         if (source.yaw != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(source.yaw));
+            matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(source.yaw));
         }
         if (source.pitch != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_X.rotationDegrees(source.pitch));
+            matrices.rotate((Quaternionfc)Axis.XP.rotationDegrees(source.pitch));
         }
         if (source.roll != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(source.roll));
+            matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(source.roll));
         }
         matrices.scale(source.scale, source.scale, source.scale);
         VertexConsumer consumer = providers.getBuffer(VersionCompat.entityCutoutNoCull(entry.textureId()));
         try {
             for (GeoBone bone : source.model.topLevelBones) {
-                PulseGeoRenderer.renderBone(bone, matrices, consumer, light, OverlayTexture.DEFAULT_UV);
+                PulseGeoRenderer.renderBone(bone, matrices, consumer, light, OverlayTexture.NO_OVERLAY);
             }
         }
         finally {
-            matrices.pop();
+            matrices.popPose();
         }
         return true;
     }
@@ -79,7 +79,7 @@ public final class PulseGeoRenderer {
     /*
      * WARNING - Removed try catching itself - possible behaviour change.
      */
-    public static boolean renderPet(CosmeticEntry entry, MatrixStack matrices, VertexConsumerProvider providers, int light, boolean gliding, boolean swimming, boolean sneaking, boolean moving, float timeSeconds) {
+    public static boolean renderPet(CosmeticEntry entry, PoseStack matrices, MultiBufferSource providers, int light, boolean gliding, boolean swimming, boolean sneaking, boolean moving, float timeSeconds) {
         PulseSourceModel.AnimationData animation;
         PulseSourceModel source = PulseSourceModelLoader.get(entry);
         if (source == null || entry.textureId() == null) {
@@ -90,16 +90,16 @@ public final class PulseGeoRenderer {
         if (animationName != null && (animation = source.animations.get(animationName)) != null) {
             PulseGeoRenderer.applyAnimation(source, animation, timeSeconds);
         }
-        matrices.push();
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(180.0f));
+        matrices.pushPose();
+        matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(180.0f));
         if (source.yaw != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(source.yaw));
+            matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(source.yaw));
         }
         if (source.pitch != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_X.rotationDegrees(source.pitch));
+            matrices.rotate((Quaternionfc)Axis.XP.rotationDegrees(source.pitch));
         }
         if (source.roll != 0.0f) {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(source.roll));
+            matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(source.roll));
         }
         matrices.scale(source.scale, source.scale, source.scale);
         if (!source.model.topLevelBones.isEmpty()) {
@@ -108,21 +108,21 @@ public final class PulseGeoRenderer {
             float py = root.getPivotY() / 16.0f;
             float pz = root.getPivotZ() / 16.0f;
             matrices.translate(px, py, pz);
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(180.0f));
+            matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(180.0f));
             matrices.scale(1.0f, -1.0f, 1.0f);
             matrices.translate(-px, -py, -pz);
         } else {
-            matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(180.0f));
+            matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(180.0f));
             matrices.scale(1.0f, -1.0f, 1.0f);
         }
         VertexConsumer consumer = providers.getBuffer(VersionCompat.entityCutoutNoCull(entry.textureId()));
         try {
             for (GeoBone bone : source.model.topLevelBones) {
-                PulseGeoRenderer.renderBone(bone, matrices, consumer, light, OverlayTexture.DEFAULT_UV);
+                PulseGeoRenderer.renderBone(bone, matrices, consumer, light, OverlayTexture.NO_OVERLAY);
             }
         }
         finally {
-            matrices.pop();
+            matrices.popPose();
         }
         return true;
     }
@@ -158,11 +158,11 @@ public final class PulseGeoRenderer {
         }
     }
 
-    private static void renderBone(GeoBone bone, MatrixStack matrices, VertexConsumer consumer, int light, int overlay) {
+    private static void renderBone(GeoBone bone, PoseStack matrices, VertexConsumer consumer, int light, int overlay) {
         if (bone.isHidden) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         GeckoRenderHelper.translate(bone, matrices);
         GeckoRenderHelper.moveToPivot(bone, matrices);
         GeckoRenderHelper.rotate(bone, matrices);
@@ -174,16 +174,16 @@ public final class PulseGeoRenderer {
         for (GeoBone child : bone.childBones) {
             PulseGeoRenderer.renderBone(child, matrices, consumer, light, overlay);
         }
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private static void renderCube(GeoCube cube, MatrixStack matrices, VertexConsumer consumer, int light, int overlay) {
-        matrices.push();
+    private static void renderCube(GeoCube cube, PoseStack matrices, VertexConsumer consumer, int light, int overlay) {
+        matrices.pushPose();
         GeckoRenderHelper.moveToPivot(cube, matrices);
         GeckoRenderHelper.rotate(cube, matrices);
         GeckoRenderHelper.moveBackFromPivot(cube, matrices);
-        Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
-        Matrix3f normalMatrix = matrices.peek().getNormalMatrix();
+        Matrix4f positionMatrix = matrices.last().pose();
+        Matrix3f normalMatrix = matrices.last().normal();
         for (GeoQuad quad : cube.quads) {
             if (quad == null) continue;
             Vector3f normal = new Vector3f(quad.normal.getX(), quad.normal.getY(), quad.normal.getZ());
@@ -201,10 +201,10 @@ public final class PulseGeoRenderer {
                 nz = -nz;
             }
             for (GeoVertex vertex : quad.vertices) {
-                consumer.vertex((Matrix4fc)positionMatrix, vertex.position.getX(), vertex.position.getY(), vertex.position.getZ()).color(255, 255, 255, 255).texture(vertex.textureU, vertex.textureV).overlay(overlay).light(light).normal(nx, ny, nz);
+                consumer.addVertex((Matrix4fc)positionMatrix, vertex.position.getX(), vertex.position.getY(), vertex.position.getZ()).setColor(255, 255, 255, 255).setUv(vertex.textureU, vertex.textureV).setOverlay(overlay).setLight(light).setNormal(nx, ny, nz);
             }
         }
-        matrices.pop();
+        matrices.popPose();
     }
 
     private PulseGeoRenderer() {

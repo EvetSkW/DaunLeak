@@ -1,6 +1,6 @@
 package daunleak.base.utils.annotation;
 
-import net.minecraft.client.util.Window;
+import com.mojang.blaze3d.platform.Window;
 
 public interface IWindow  extends IMinecraft {
 

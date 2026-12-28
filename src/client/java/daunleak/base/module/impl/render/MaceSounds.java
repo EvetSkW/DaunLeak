@@ -12,15 +12,14 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.notification.NotificationManager;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.other.SoundUtil;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.MaceItem;
-import net.minecraft.network.packet.s2c.play.PlaySoundFromEntityS2CPacket;
-import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
-
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -57,9 +56,9 @@ public class MaceSounds extends Module {
     }
 
     public static File getSoundsDir() {
-        File dir = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+        File dir = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
         if (!dir.exists()) {
-            File alt = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+            File alt = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
             if (alt.exists()) {
                 return alt;
             }
@@ -154,15 +153,15 @@ public class MaceSounds extends Module {
 
     public static boolean isMace(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
     @EventHandler
     public void onAttack(AttackEvent event) {
         if (mc.player == null) return;
-        ItemStack stack = mc.player.getMainHandStack();
+        ItemStack stack = mc.player.getMainHandItem();
         if (isMace(stack)) {
             playMaceSound();
         }
@@ -171,14 +170,14 @@ public class MaceSounds extends Module {
     @EventHandler
     public void onPacket(EventPacket event) {
         if (event.getType() != EventPacket.Type.RECEIVE || event.getPacket() == null) return;
-        if (event.getPacket() instanceof PlaySoundS2CPacket soundPacket) {
-            String soundId = soundPacket.getSound().value().id().getPath();
+        if (event.getPacket() instanceof ClientboundSoundPacket soundPacket) {
+            String soundId = soundPacket.getSound().value().location().getPath();
             if (isMaceSound(soundId)) {
                 event.cancel();
                 playMaceSound();
             }
-        } else if (event.getPacket() instanceof PlaySoundFromEntityS2CPacket entitySoundPacket) {
-            String soundId = entitySoundPacket.getSound().value().id().getPath();
+        } else if (event.getPacket() instanceof ClientboundSoundEntityPacket entitySoundPacket) {
+            String soundId = entitySoundPacket.getSound().value().location().getPath();
             if (isMaceSound(soundId)) {
                 event.cancel();
                 playMaceSound();

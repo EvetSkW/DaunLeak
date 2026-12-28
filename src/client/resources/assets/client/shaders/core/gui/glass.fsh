@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -10,16 +11,16 @@ layout(std140) uniform DynamicTransforms {
 uniform sampler2D Sampler0; // размытый фон (сэмплим по screenUv)
 uniform sampler2D Sampler1; // LUT кривой затухания тени (Nx1), сэмплим по X в [0,1]
 
-in vec4 tintColor;
-in vec2 quadCoord;
-in float radiusData;
-in float tintAmount;
-in vec3 shadowColor;
-in float shadowStrength;
-in float spreadPx;
-in vec2 screenUv;
+layout(location = 0) in vec4 tintColor;
+layout(location = 1) in vec2 quadCoord;
+layout(location = 2) in float radiusData;
+layout(location = 3) in float tintAmount;
+layout(location = 4) in vec3 shadowColor;
+layout(location = 5) in float shadowStrength;
+layout(location = 6) in float spreadPx;
+layout(location = 7) in vec2 screenUv;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Та же SDF скругления, что и в shape/glass_shadow: знак радиуса = режим
 // (>=0 дуга окружности, <0 squircle/непрерывная кривизна суперэллипса).

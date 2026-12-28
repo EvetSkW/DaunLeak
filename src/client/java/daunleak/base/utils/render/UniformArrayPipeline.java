@@ -1,15 +1,15 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.MinecraftClient;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import net.minecraft.client.Minecraft;
 
 public abstract class UniformArrayPipeline implements DrawBatcher.Batched {
 
@@ -108,9 +108,9 @@ public abstract class UniformArrayPipeline implements DrawBatcher.Batched {
     private void sealChunk() {
         if (batchedItems == 0) return;
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        float fixedScreenWidth = client.getWindow().getFramebufferWidth() / FIXED_GUI_SCALE;
-        float fixedScreenHeight = client.getWindow().getFramebufferHeight() / FIXED_GUI_SCALE;
+        Minecraft client = Minecraft.getInstance();
+        float fixedScreenWidth = client.getWindow().getWidth() / FIXED_GUI_SCALE;
+        float fixedScreenHeight = client.getWindow().getHeight() / FIXED_GUI_SCALE;
 
         int endPosition = dataBuffer.position();
         dataBuffer.position(0);
@@ -139,12 +139,12 @@ public abstract class UniformArrayPipeline implements DrawBatcher.Batched {
     public final void drawBatch(RenderPass pass) {
         if (chunks.isEmpty()) return;
 
-        pass.setPipeline(renderPipeline);
-        pass.setVertexBuffer(0, dummyVertexBuffer);
+        pass.setPipeline(RenderSystem.getCompiledPipeline(renderPipeline));
+        pass.setVertexBuffer(0, dummyVertexBuffer.slice());
 
         for (Chunk chunk : chunks) {
             pass.setUniform(uniformName, chunk.buffer());
-            pass.draw(0, chunk.count() * 6);
+            pass.draw(0, chunk.count() * 6, 0, 1);
         }
 
         chunks.clear();

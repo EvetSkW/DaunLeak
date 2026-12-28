@@ -1,9 +1,5 @@
 package daunleak.base.module.impl.combat.aura.rotation;
 
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import daunleak.base.manager.rotation.FreeLookUtil;
 import daunleak.base.manager.rotation.Rotation;
 import daunleak.base.manager.rotation.RotationProcess;
@@ -13,6 +9,9 @@ import daunleak.base.utils.aura.AuraUtility;
 import daunleak.base.utils.aura.GCD;
 import daunleak.base.utils.aura.UpdateAttack;
 import daunleak.base.utils.math.MathUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 public class ReallyWorldRotation implements RotationAura {
 
@@ -40,16 +39,16 @@ public class ReallyWorldRotation implements RotationAura {
     public void onRotation(AttackAura aura, LivingEntity target, float[] ranges, boolean canAttack) {
         if (mc.player == null || target == null) return;
 
-        if (!mc.player.isSubmergedInWater()) {
+        if (!mc.player.isUnderWater()) {
             FreeLookUtil.active = true;
 
-            Vec3d vec = AuraUtility.getVector6(target);
-            if (vec == null || vec.equals(Vec3d.ZERO)) {
+            Vec3 vec = AuraUtility.getVector6(target);
+            if (vec == null || vec.equals(Vec3.ZERO)) {
                 vec = AuraUtility.getVector2(target);
             }
 
             float rawYaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z));
-            float rawPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90F, 90F);
+            float rawPitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90F, 90F);
 
             canAttack = UpdateAttack.shouldAttack(target, false, true, true, (long) -MathUtil.random(40, 75), ranges);
 
@@ -67,8 +66,8 @@ public class ReallyWorldRotation implements RotationAura {
             float cameraPitch = FreeLookUtil.freePitch;
 
             if (!smoothInitialized) {
-                smoothedYaw = mc.player.getYaw();
-                smoothedPitch = mc.player.getPitch();
+                smoothedYaw = mc.player.getYRot();
+                smoothedPitch = mc.player.getXRot();
                 smoothInitialized = true;
             }
 
@@ -93,10 +92,10 @@ public class ReallyWorldRotation implements RotationAura {
             }
 
             if (!aura.pitchFlickActive) {
-                float yawDiff = MathHelper.wrapDegrees(goalYaw - smoothedYaw);
+                float yawDiff = Mth.wrapDegrees(goalYaw - smoothedYaw);
                 smoothedYaw += yawDiff * lerpFactor;
                 smoothedPitch += (goalPitch - smoothedPitch) * lerpFactor;
-                smoothedPitch = MathHelper.clamp(smoothedPitch, -90F, 90F);
+                smoothedPitch = Mth.clamp(smoothedPitch, -90F, 90F);
 
                 AttackAura.lastYaw = smoothedYaw;
                 AttackAura.lastPitch = smoothedPitch;
@@ -135,10 +134,10 @@ public class ReallyWorldRotation implements RotationAura {
             }
 
             float finalYaw = AttackAura.lastYaw + hitJerkYaw;
-            float finalPitch = MathHelper.clamp(AttackAura.lastPitch + hitJerkPitch, -90F, 90F);
+            float finalPitch = Mth.clamp(AttackAura.lastPitch + hitJerkPitch, -90F, 90F);
 
-            finalYaw = GCD.applyGCDYaw(finalYaw, mc.player.getYaw());
-            finalPitch = GCD.applyGCDPitch(finalPitch, mc.player.getPitch());
+            finalYaw = GCD.applyGCDYaw(finalYaw, mc.player.getYRot());
+            finalPitch = GCD.applyGCDPitch(finalPitch, mc.player.getXRot());
 
             float returnSpeed = (aura != null && aura.typeOtvodka != null && aura.typeOtvodka.is("Плавная")) ? MathUtil.randomLerp(30.0F, 45.0F) : 360.0F;
 

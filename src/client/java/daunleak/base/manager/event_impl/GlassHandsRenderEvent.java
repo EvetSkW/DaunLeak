@@ -1,7 +1,7 @@
 package daunleak.base.manager.event_impl;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.manager.events.CancellableEvent;
-import net.minecraft.client.util.math.MatrixStack;
 
 public class GlassHandsRenderEvent extends CancellableEvent {
 
@@ -11,10 +11,10 @@ public class GlassHandsRenderEvent extends CancellableEvent {
     }
 
     private final Phase phase;
-    private final MatrixStack matrices;
+    private final PoseStack matrices;
     private final float tickDelta;
 
-    public GlassHandsRenderEvent(Phase phase, MatrixStack matrices, float tickDelta) {
+    public GlassHandsRenderEvent(Phase phase, PoseStack matrices, float tickDelta) {
         this.phase = phase;
         this.matrices = matrices;
         this.tickDelta = tickDelta;
@@ -24,7 +24,7 @@ public class GlassHandsRenderEvent extends CancellableEvent {
         return phase;
     }
 
-    public MatrixStack getMatrices() {
+    public PoseStack getMatrices() {
         return matrices;
     }
 

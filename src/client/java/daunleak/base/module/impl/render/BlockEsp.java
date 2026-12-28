@@ -1,9 +1,13 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -12,14 +16,16 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.colors.ColorUtil;
-import net.minecraft.block.Block;
-import net.minecraft.registry.Registries;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -37,7 +43,7 @@ public class BlockEsp extends Module {
     private static BlockEsp instance;
     private final List<String> blockIds = new CopyOnWriteArrayList<>();
     private final List<BlockPos> foundBlocks = new CopyOnWriteArrayList<>();
-    private final BufferAllocator allocator = new BufferAllocator(1 << 18);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 18);
     private int scanTick = 0;
 
     public BlockEsp() {
@@ -49,7 +55,7 @@ public class BlockEsp extends Module {
     }
 
     public boolean addBlock(Block block) {
-        String id = Registries.BLOCK.getId(block).toString();
+        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
         if (blockIds.contains(id)) return false;
         blockIds.add(id);
         rescan();
@@ -57,7 +63,7 @@ public class BlockEsp extends Module {
     }
 
     public boolean removeBlock(Block block) {
-        boolean removed = blockIds.remove(Registries.BLOCK.getId(block).toString());
+        boolean removed = blockIds.remove(BuiltInRegistries.BLOCK.getKey(block).toString());
         if (removed) rescan();
         return removed;
     }
@@ -74,7 +80,7 @@ public class BlockEsp extends Module {
         for (String id : blockIds) {
             Identifier identifier = Identifier.tryParse(id);
             if (identifier != null) {
-                Registries.BLOCK.getOptionalValue(identifier).ifPresent(targetBlocks::add);
+                BuiltInRegistries.BLOCK.getOptional(identifier).ifPresent(targetBlocks::add);
             }
         }
         return targetBlocks;
@@ -96,7 +102,7 @@ public class BlockEsp extends Module {
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.world == null || mc.player == null) {
+        if (mc.level == null || mc.player == null) {
             foundBlocks.clear();
             return;
         }
@@ -113,19 +119,19 @@ public class BlockEsp extends Module {
         int px = mc.player.getBlockX();
         int py = mc.player.getBlockY();
         int pz = mc.player.getBlockZ();
-        int minY = mc.world.getBottomY();
-        int maxY = mc.world.getTopYInclusive();
+        int minY = mc.level.getMinY();
+        int maxY = mc.level.getMaxY();
 
-        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         outer:
         for (int x = px - r; x <= px + r; x++) {
             for (int z = pz - r; z <= pz + r; z++) {
-                if (!mc.world.isChunkLoaded(x >> 4, z >> 4)) continue;
+                if (!mc.level.hasChunk(x >> 4, z >> 4)) continue;
                 for (int y = Math.max(minY, py - r); y <= Math.min(maxY, py + r); y++) {
                     mutable.set(x, y, z);
-                    Block block = mc.world.getBlockState(mutable).getBlock();
+                    Block block = mc.level.getBlockState(mutable).getBlock();
                     if (targetBlocks.contains(block)) {
-                        found.add(mutable.toImmutable());
+                        found.add(mutable.immutable());
                         if (found.size() >= 2000) break outer;
                     }
                 }
@@ -138,11 +144,11 @@ public class BlockEsp extends Module {
 
     @EventHandler
     public void onRender3D(EventRender3D e) {
-        if (mc.world == null || mc.player == null || foundBlocks.isEmpty()) return;
+        if (mc.level == null || mc.player == null || foundBlocks.isEmpty()) return;
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
-        Matrix4f matrix = e.getMatrixStack().peek().getPositionMatrix();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
+        Matrix4f matrix = e.getMatrixStack().last().pose();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
 
         int color = ColorUtil.fade(1);
         int cB = ColorUtil.replAlpha(color, 0.7f);
@@ -157,7 +163,7 @@ public class BlockEsp extends Module {
             drawGradientBox(buffer, matrix, x0, y0, z0, x0 + 1f, y0 + 1f, z0 + 1f, cB, cT);
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     private static void drawGradientBox(VertexConsumer b, Matrix4f m,
@@ -165,50 +171,50 @@ public class BlockEsp extends Module {
                                         float x1, float y1, float z1,
                                         int cB, int cT) {
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
 
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z1).color(cT);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
 
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z0).color(cT);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
 
-        b.vertex(m, x0, y0, z0).color(cB);
-        b.vertex(m, x0, y0, z1).color(cB);
-        b.vertex(m, x0, y1, z1).color(cT);
-        b.vertex(m, x0, y1, z0).color(cT);
+        b.addVertex(m, x0, y0, z0).setColor(cB);
+        b.addVertex(m, x0, y0, z1).setColor(cB);
+        b.addVertex(m, x0, y1, z1).setColor(cT);
+        b.addVertex(m, x0, y1, z0).setColor(cT);
 
-        b.vertex(m, x1, y0, z1).color(cB);
-        b.vertex(m, x1, y0, z0).color(cB);
-        b.vertex(m, x1, y1, z0).color(cT);
-        b.vertex(m, x1, y1, z1).color(cT);
+        b.addVertex(m, x1, y0, z1).setColor(cB);
+        b.addVertex(m, x1, y0, z0).setColor(cB);
+        b.addVertex(m, x1, y1, z0).setColor(cT);
+        b.addVertex(m, x1, y1, z1).setColor(cT);
     }
 
-    private static final RenderPipeline BOX_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "block_esp"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline BOX_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "block_esp"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer BOX_LAYER = RenderLayer.of(
+    private static final RenderType BOX_LAYER = RenderType.create(
             "block_esp",
-            RenderSetup.builder(BOX_PIPELINE).expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(BOX_PIPELINE).createRenderSetup()
     );
 }

@@ -2,14 +2,7 @@ package daunleak.base.screen;
 
 import daunleak.base.utils.animation.satoshi.Animation;
 import daunleak.base.utils.annotation.IMinecraft;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.CharInput;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import daunleak.base.Client;
 import daunleak.base.inventorypreset.InventoryPreset;
 import daunleak.base.inventorypreset.InventoryPresetManager;
@@ -28,6 +21,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 public final class InventoryPresetScreen extends Screen implements IMinecraft {
 
@@ -63,7 +63,7 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     private InventoryPreset preview;
 
     public InventoryPresetScreen(Screen parent) {
-        super(Text.literal("Менеджер пресетов"));
+        super(Component.literal("Менеджер пресетов"));
         this.parent = parent;
     }
 
@@ -78,17 +78,17 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
     }
 
     @Override
-    public void render(DrawContext context, int rawMouseX, int rawMouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int rawMouseX, int rawMouseY, float delta) {
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         scaleFix = targetScale / currentScale;
 
-        float screenW = mc.getWindow().getScaledWidth() / scaleFix;
-        float screenH = mc.getWindow().getScaledHeight() / scaleFix;
+        float screenW = mc.getWindow().getGuiScaledWidth() / scaleFix;
+        float screenH = mc.getWindow().getGuiScaledHeight() / scaleFix;
 
         mouseX = rawMouseX / scaleFix;
         mouseY = rawMouseY / scaleFix;
@@ -245,7 +245,7 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
         return hovered;
     }
 
-    private void renderPreview(DrawContext context, Font font, InventoryPreset preset, float alpha,
+    private void renderPreview(GuiGraphicsExtractor context, Font font, InventoryPreset preset, float alpha,
                                int rawMouseX, int rawMouseY) {
         float baseX = panelX + LEFT_W + 12;
         float baseY = panelY + 34;
@@ -288,12 +288,12 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
 
         if (!hovered.isEmpty()) {
             Render2D.endOverlay();
-            context.drawItemTooltip(textRenderer, hovered, rawMouseX, rawMouseY);
+            context.setTooltipForNextFrame(net.minecraft.client.Minecraft.getInstance().font, hovered, rawMouseX, rawMouseY);
             Render2D.beginOverlay();
         }
     }
 
-    private boolean drawCell(DrawContext context, ItemStack stack, float x, float y, float alpha) {
+    private boolean drawCell(GuiGraphicsExtractor context, ItemStack stack, float x, float y, float alpha) {
         boolean hovered = inside(mouseX, mouseY, x, y, 17, 17);
 
         RenderUtil.Render2D.rect(x, y, 17, 17, ColorUtil.getColor(40, 0.15F * alpha), 4);
@@ -304,12 +304,12 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
         }
 
         if (!stack.isEmpty()) {
-            var matrices = context.getMatrices();
+            var matrices = context.pose();
             matrices.pushMatrix();
             matrices.translate((x + 8.5F) * scaleFix, (y + 8.5F) * scaleFix);
             matrices.scale(scaleFix, scaleFix);
-            context.drawItem(stack, -8, -8);
-            context.drawStackOverlay(textRenderer, stack, -8, -8);
+            context.item(stack, -8, -8);
+            context.itemDecorations(font, stack, -8, -8);
             matrices.popMatrix();
         }
 
@@ -327,7 +327,7 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean mouseClicked(Click click, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         if (click.button() != 0) return super.mouseClicked(click, doubled);
 
         float mx = (float) (click.x() / scaleFix);
@@ -352,7 +352,7 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
             }
             if (inside(mx, my, row.x, row.y, row.w - 18, row.h)) {
                 manager().activate(row.preset);
-                client.setScreen(parent);
+                minecraft.gui.setScreen(parent);
                 return true;
             }
         }
@@ -376,20 +376,20 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean keyPressed(KeyInput input) {
+    public boolean keyPressed(KeyEvent input) {
         if (focused) {
-            if (input.key() == GLFW.GLFW_KEY_ENTER) {
+            if (input.key() == InputCodes.KEY_ENTER) {
                 saveCurrent();
-            } else if (input.key() == GLFW.GLFW_KEY_BACKSPACE && !name.isEmpty()) {
+            } else if (input.key() == InputCodes.KEY_BACKSPACE && !name.isEmpty()) {
                 name = name.substring(0, name.length() - 1);
-            } else if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
+            } else if (input.key() == InputCodes.KEY_ESCAPE) {
                 focused = false;
             }
             return true;
         }
 
-        if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
-            client.setScreen(parent);
+        if (input.key() == InputCodes.KEY_ESCAPE) {
+            minecraft.gui.setScreen(parent);
             return true;
         }
 
@@ -397,9 +397,9 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public boolean charTyped(CharInput input) {
-        if (focused && input.isValidChar() && name.length() < 32) {
-            name += input.asString();
+    public boolean charTyped(CharacterEvent input) {
+        if (focused && input.isAllowedChatCharacter() && name.length() < 32) {
+            name += input.codepointAsString();
             return true;
         }
         return super.charTyped(input);
@@ -412,12 +412,12 @@ public final class InventoryPresetScreen extends Screen implements IMinecraft {
     }
 
     @Override
-    public void close() {
-        client.setScreen(parent);
+    public void onClose() {
+        minecraft.gui.setScreen(parent);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 

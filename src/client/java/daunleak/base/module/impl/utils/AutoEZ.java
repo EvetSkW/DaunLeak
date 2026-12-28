@@ -8,18 +8,17 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.StringSetting;
 import daunleak.base.module.impl.combat.AttackAura;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import daunleak.base.utils.math.InputCodes;
 
 @ModuleInfo(
         name = "AutoEZ",
         desc = "Автоматическое победное сообщение в чат после убийства",
         category = Category.OTHER,
-        key = GLFW.GLFW_KEY_R
+        key = InputCodes.KEY_R
 )
 public class AutoEZ extends Module {
 
@@ -34,23 +33,23 @@ public class AutoEZ extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
 
         LivingEntity current = AttackAura.target;
 
-        if (current instanceof PlayerEntity player) {
+        if (current instanceof Player player) {
             wasNakedOrInvis = isNakedOrInvis(player);
         }
 
         if (prevTarget != null && current == null) {
-            if (!prevTarget.isAlive() && prevTarget instanceof PlayerEntity player) {
+            if (!prevTarget.isAlive() && prevTarget instanceof Player player) {
                 boolean targetIsNakedOrInvis = wasNakedOrInvis || isNakedOrInvis(player);
                 if (!ignoreNakedOrInvis.getValue() || !targetIsNakedOrInvis) {
                     String name = player.getName().getString();
                     String msg = message.getValue().replace("%name%", name);
-                    mc.player.networkHandler.sendChatMessage(msg);
+                    mc.player.connection.sendChat(msg);
                 }
             }
             wasNakedOrInvis = false;
@@ -59,12 +58,12 @@ public class AutoEZ extends Module {
         prevTarget = current;
     }
 
-    private boolean isNakedOrInvis(PlayerEntity player) {
-        if (player.isInvisible() || player.hasStatusEffect(StatusEffects.INVISIBILITY)) {
+    private boolean isNakedOrInvis(Player player) {
+        if (player.isInvisible() || player.hasEffect(MobEffects.INVISIBILITY)) {
             return true;
         }
         for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            if (!player.getEquippedStack(slot).isEmpty()) {
+            if (!player.getItemBySlot(slot).isEmpty()) {
                 return false;
             }
         }

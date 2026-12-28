@@ -3,14 +3,13 @@ package daunleak.base.command.impl;
 import daunleak.base.command.Command;
 import daunleak.base.module.impl.render.BlockEsp;
 import daunleak.base.utils.math.ChatUtils;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
 public class BlockEspCommand extends Command {
 
@@ -43,10 +42,10 @@ public class BlockEspCommand extends Command {
                     return;
                 }
                 if (esp.addBlock(block)) {
-                    ChatUtils.addChatMessage("§aБлок §f" + Registries.BLOCK.getId(block).getPath() + " §aдобавлен в ESP!");
+                    ChatUtils.addChatMessage("§aБлок §f" + BuiltInRegistries.BLOCK.getKey(block).getPath() + " §aдобавлен в ESP!");
                     esp.rescan();
                 } else {
-                    ChatUtils.addChatMessage("§cБлок §f" + Registries.BLOCK.getId(block).getPath() + " §cуже в списке ESP!");
+                    ChatUtils.addChatMessage("§cБлок §f" + BuiltInRegistries.BLOCK.getKey(block).getPath() + " §cуже в списке ESP!");
                 }
             }
             case "remove" -> {
@@ -60,10 +59,10 @@ public class BlockEspCommand extends Command {
                     return;
                 }
                 if (esp.removeBlock(block)) {
-                    ChatUtils.addChatMessage("§aБлок §f" + Registries.BLOCK.getId(block).getPath() + " §aудален из ESP!");
+                    ChatUtils.addChatMessage("§aБлок §f" + BuiltInRegistries.BLOCK.getKey(block).getPath() + " §aудален из ESP!");
                     esp.rescan();
                 } else {
-                    ChatUtils.addChatMessage("§cБлок §f" + Registries.BLOCK.getId(block).getPath() + " §cне найден в списке ESP!");
+                    ChatUtils.addChatMessage("§cБлок §f" + BuiltInRegistries.BLOCK.getKey(block).getPath() + " §cне найден в списке ESP!");
                 }
             }
             case "list" -> {
@@ -71,7 +70,7 @@ public class BlockEspCommand extends Command {
                     ChatUtils.addChatMessage("§7Список блоков ESP пуст!");
                 } else {
                     String names = esp.getTargetBlocks().stream()
-                            .map(b -> Registries.BLOCK.getId(b).getPath())
+                            .map(b -> BuiltInRegistries.BLOCK.getKey(b).getPath())
                             .collect(Collectors.joining("§7, §a"));
                     ChatUtils.addChatMessage("§7Блоки в ESP: §a" + names);
                 }
@@ -88,8 +87,8 @@ public class BlockEspCommand extends Command {
     private Block findBlock(String name) {
         String raw = name.toLowerCase();
         Identifier id = Identifier.tryParse(raw.contains(":") ? raw : "minecraft:" + raw);
-        if (id == null || !Registries.BLOCK.containsId(id)) return null;
-        Block block = Registries.BLOCK.get(id);
+        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) return null;
+        Block block = BuiltInRegistries.BLOCK.getValue(id);
         if (block == Blocks.AIR && !raw.equals("air") && !raw.equals("minecraft:air")) return null;
         return block;
     }
@@ -108,7 +107,7 @@ public class BlockEspCommand extends Command {
         if (sub.equals("add") || sub.equals("remove")) {
             String blockPrefix = parts[1].toLowerCase();
             List<String> out = new ArrayList<>();
-            for (Identifier id : Registries.BLOCK.getIds()) {
+            for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
                 String path = id.getPath();
                 if (path.startsWith(blockPrefix)) {
                     out.add(sub + " " + path);

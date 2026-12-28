@@ -1,19 +1,19 @@
 package daunleak.base.mixin;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.api.utils.render.item.ItemEntityRenderStateAccessor;
 import daunleak.base.module.impl.render.ItemPhysics;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.render.entity.ItemEntityRenderer;
-import net.minecraft.client.render.entity.state.ItemEntityRenderState;
-import net.minecraft.client.render.state.CameraRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.ItemEntityRenderer;
+import net.minecraft.client.renderer.entity.state.ItemEntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -26,57 +26,57 @@ public abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity,
 
     @Shadow
     @Final
-    private Random random;
+    private RandomSource random;
 
-    protected ItemEntityRendererMixin(EntityRendererFactory.Context context) {
+    protected ItemEntityRendererMixin(EntityRendererProvider.Context context) {
         super(context);
     }
 
-    @Inject(method = "updateRenderState(Lnet/minecraft/entity/ItemEntity;Lnet/minecraft/client/render/entity/state/ItemEntityRenderState;F)V", at = @At("RETURN"))
+    @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;F)V", at = @At("RETURN"))
     private void onUpdateRenderState(ItemEntity itemEntity, ItemEntityRenderState itemEntityRenderState, float f, CallbackInfo ci) {
         if (itemEntityRenderState instanceof ItemEntityRenderStateAccessor accessor) {
-            Vec3d velocity = itemEntity.getVelocity();
-            boolean onGround = itemEntity.isOnGround() || itemEntity.groundCollision;
+            Vec3 velocity = itemEntity.getDeltaMovement();
+            boolean onGround = itemEntity.onGround() || itemEntity.verticalCollisionBelow;
 
-            if (!onGround && itemEntity.getEntityWorld() != null) {
+            if (!onGround && itemEntity.level() != null) {
                 // If the entity is resting on a block/surface even if onGround wasn't updated this frame
                 if (velocity.y <= 0.05 && velocity.y >= -0.15) {
-                    Box boxBelow = itemEntity.getBoundingBox().offset(0.0, -0.06, 0.0);
-                    if (!itemEntity.getEntityWorld().isSpaceEmpty(itemEntity, boxBelow)) {
+                    AABB boxBelow = itemEntity.getBoundingBox().move(0.0, -0.06, 0.0);
+                    if (!itemEntity.level().noCollision(itemEntity, boxBelow)) {
                         onGround = true;
                     }
                 }
             }
 
             accessor.itemPhysics$setOnGround(onGround);
-            accessor.itemPhysics$setStack(itemEntity.getStack());
+            accessor.itemPhysics$setStack(itemEntity.getItem());
             accessor.itemPhysics$setVelocity(velocity);
-            accessor.itemPhysics$setSubmergedInWater(itemEntity.isSubmergedInWater());
+            accessor.itemPhysics$setSubmergedInWater(itemEntity.isUnderWater());
         }
     }
 
     @Inject(
-            method = "render(Lnet/minecraft/client/render/entity/state/ItemEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void onRender(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState cameraRenderState, CallbackInfo ci) {
+    private void onRender(ItemEntityRenderState state, PoseStack matrices, SubmitNodeCollector queue, CameraRenderState cameraRenderState, CallbackInfo ci) {
         ItemPhysics itemPhysics = ItemPhysics.get();
         if (itemPhysics == null || !itemPhysics.isEnabled()) {
             return;
         }
 
-        if (state.itemRenderState.isEmpty()) {
+        if (state.item.isEmpty()) {
             return;
         }
 
-        matrices.push();
+        matrices.pushPose();
 
-        Box box = state.itemRenderState.getModelBoundingBox();
-        boolean is3DBlock = (box.maxZ - box.minZ) > 0.1 || state.itemRenderState.isSideLit();
+        AABB box = state.item.getModelBoundingBox();
+        boolean is3DBlock = (box.maxZ - box.minZ) > 0.1 || state.item.usesBlockLight();
 
         boolean onGround = false;
-        Vec3d velocity = Vec3d.ZERO;
+        Vec3 velocity = Vec3.ZERO;
         if (state instanceof ItemEntityRenderStateAccessor accessor) {
             onGround = accessor.itemPhysics$isOnGround();
             velocity = accessor.itemPhysics$getVelocity();
@@ -86,20 +86,20 @@ public abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity,
             matrices.scale(0.5F, 0.5F, 0.5F);
         }
 
-        boolean isStationary = onGround || (velocity == null || (velocity.horizontalLengthSquared() < 0.001 && Math.abs(velocity.y) < 0.05));
+        boolean isStationary = onGround || (velocity == null || (velocity.horizontalDistanceSqr() < 0.001 && Math.abs(velocity.y) < 0.05));
 
         if (isStationary) {
             if (is3DBlock) {
                 float groundY = (float) -box.minY + 0.02F;
                 matrices.translate(0.0F, groundY, 0.0F);
                 float yaw = (float) (Math.abs(state.seed % 360));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
+                matrices.rotate(Axis.YP.rotationDegrees(yaw));
             } else {
                 float groundY = (float) Math.max(0.03F, -box.minZ + 0.01F);
                 matrices.translate(0.0F, groundY, 0.0F);
                 float yaw = (float) (Math.abs(state.seed % 360));
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0F));
+                matrices.rotate(Axis.YP.rotationDegrees(yaw));
+                matrices.rotate(Axis.XP.rotationDegrees(90.0F));
             }
         } else {
             float f = (float) -box.minY + 0.0625F;
@@ -108,16 +108,16 @@ public abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity,
             double speed = velocity != null ? velocity.length() : 0.0;
             float speedMultiplier = (float) Math.min(3.0, 1.0 + speed * 4.0);
 
-            float rot = (state.age * 12.0F * speedMultiplier) + state.uniqueOffset * 60.0F;
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rot * 0.8F));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rot));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rot * 0.5F));
+            float rot = (state.ageInTicks * 12.0F * speedMultiplier) + state.bobOffset * 60.0F;
+            matrices.rotate(Axis.YP.rotationDegrees(rot * 0.8F));
+            matrices.rotate(Axis.XP.rotationDegrees(rot));
+            matrices.rotate(Axis.ZP.rotationDegrees(rot * 0.5F));
         }
 
-        ItemEntityRenderer.render(matrices, queue, state.light, state, this.random, box);
-        matrices.pop();
+        ItemEntityRenderer.submitMultipleFromCount(matrices, queue, state.lightCoords, state, this.random, box);
+        matrices.popPose();
 
-        super.render(state, matrices, queue, cameraRenderState);
+        super.submit(state, matrices, queue, cameraRenderState);
         ci.cancel();
     }
 }

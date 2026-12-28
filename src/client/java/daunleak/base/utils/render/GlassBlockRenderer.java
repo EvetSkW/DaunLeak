@@ -1,18 +1,18 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import net.minecraft.client.Minecraft;
 
 public class GlassBlockRenderer {
 
     private static GlassBlockRenderer instance;
 
-    private final MinecraftClient client;
+    private final Minecraft client;
     private KawaseBlurPipeline kawaseBlur;
     private GlassCompositePipeline glassComposite;
     private MaskDiffPipeline maskDiff;
@@ -52,7 +52,7 @@ public class GlassBlockRenderer {
     private int outlineGlowMode = 2;
 
     public GlassBlockRenderer() {
-        this.client = MinecraftClient.getInstance();
+        this.client = Minecraft.getInstance();
         instance = this;
     }
 
@@ -109,35 +109,35 @@ public class GlassBlockRenderer {
         sceneBeforeTexture = RenderSystem.getDevice().createTexture(
                 () -> "minecraft:glass_block_scene_before",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                TextureFormat.RGBA8, width, height, 1, 1
+                GpuFormat.RGBA8_UNORM, width, height, 1, 1
         );
         sceneBeforeTextureView = RenderSystem.getDevice().createTextureView(sceneBeforeTexture);
 
         sceneAfterTexture = RenderSystem.getDevice().createTexture(
                 () -> "minecraft:glass_block_scene_after",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                TextureFormat.RGBA8, width, height, 1, 1
+                GpuFormat.RGBA8_UNORM, width, height, 1, 1
         );
         sceneAfterTextureView = RenderSystem.getDevice().createTextureView(sceneAfterTexture);
 
         depthBeforeTexture = RenderSystem.getDevice().createTexture(
                 () -> "minecraft:glass_block_depth_before",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                TextureFormat.DEPTH32, width, height, 1, 1
+                GpuFormat.D32_FLOAT, width, height, 1, 1
         );
         depthBeforeTextureView = RenderSystem.getDevice().createTextureView(depthBeforeTexture);
 
         depthAfterTexture = RenderSystem.getDevice().createTexture(
                 () -> "minecraft:glass_block_depth_after",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                TextureFormat.DEPTH32, width, height, 1, 1
+                GpuFormat.D32_FLOAT, width, height, 1, 1
         );
         depthAfterTextureView = RenderSystem.getDevice().createTextureView(depthAfterTexture);
 
         maskTexture = RenderSystem.getDevice().createTexture(
                 () -> "minecraft:glass_block_mask",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
-                TextureFormat.RGBA8, width, height, 1, 1
+                GpuFormat.RGBA8_UNORM, width, height, 1, 1
         );
         maskTextureView = RenderSystem.getDevice().createTextureView(maskTexture);
 
@@ -162,17 +162,17 @@ public class GlassBlockRenderer {
         if (!enabled) return false;
         ensureInitialized();
 
-        Framebuffer fb = client.getFramebuffer();
-        if (fb == null || fb.getColorAttachment() == null) return false;
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(client);
+        if (fb == null || fb.getColorTexture() == null) return false;
 
-        int width = fb.textureWidth;
-        int height = fb.textureHeight;
+        int width = fb.width;
+        int height = fb.height;
         ensureTextures(width, height);
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(fb.getColorAttachment(), sceneBeforeTexture, 0, 0, 0, 0, 0, width, height);
-        if (fb.getDepthAttachment() != null) {
-            encoder.copyTextureToTexture(fb.getDepthAttachment(), depthBeforeTexture, 0, 0, 0, 0, 0, width, height);
+        encoder.copyTextureToTexture(fb.getColorTexture(), sceneBeforeTexture, 0, 0, 0, 0, 0, width, height);
+        if (fb.getDepthTexture() != null) {
+            encoder.copyTextureToTexture(fb.getDepthTexture(), depthBeforeTexture, 0, 0, 0, 0, 0, width, height);
         }
         capturing = true;
         return true;
@@ -181,21 +181,21 @@ public class GlassBlockRenderer {
     public void captureSceneAfterBlock() {
         if (!enabled || !capturing) return;
 
-        Framebuffer fb = client.getFramebuffer();
-        if (fb == null || fb.getColorAttachment() == null) return;
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(client);
+        if (fb == null || fb.getColorTexture() == null) return;
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(fb.getColorAttachment(), sceneAfterTexture, 0, 0, 0, 0, 0, lastWidth, lastHeight);
-        if (fb.getDepthAttachment() != null) {
-            encoder.copyTextureToTexture(fb.getDepthAttachment(), depthAfterTexture, 0, 0, 0, 0, 0, lastWidth, lastHeight);
+        encoder.copyTextureToTexture(fb.getColorTexture(), sceneAfterTexture, 0, 0, 0, 0, 0, lastWidth, lastHeight);
+        if (fb.getDepthTexture() != null) {
+            encoder.copyTextureToTexture(fb.getDepthTexture(), depthAfterTexture, 0, 0, 0, 0, 0, lastWidth, lastHeight);
         }
     }
 
     public void renderGlassEffect() {
         if (!enabled || !capturing) return;
 
-        Framebuffer fb = client.getFramebuffer();
-        if (fb == null || fb.getColorAttachment() == null) {
+        RenderTarget fb = daunleak.base.utils.render.RenderTargets.main(client);
+        if (fb == null || fb.getColorTexture() == null) {
             capturing = false;
             return;
         }
@@ -213,13 +213,13 @@ public class GlassBlockRenderer {
             }
         }
 
-        glassComposite.composite(fb.getColorAttachmentView(), sceneBeforeTextureView, glassView,
+        glassComposite.composite(fb.getColorTextureView(), sceneBeforeTextureView, glassView,
                 maskTextureView, lastWidth, lastHeight, saturation, reflect, tintColor, tintIntensity, 0.0f, 12.0f,
                 0.0f, 18.0f, 0.0f,
                 0.0f, 6.0f, 0.25f, 40.0f);
 
         if (outlineEnabled) {
-            glassOutline.renderOutline(maskTextureView, fb.getColorAttachmentView(),
+            glassOutline.renderOutline(maskTextureView, fb.getColorTextureView(),
                     lastWidth, lastHeight, outlineGlowStrength, outlineWidth,
                     outlineGlowMode, outlineColorFill, outlineColor);
         }

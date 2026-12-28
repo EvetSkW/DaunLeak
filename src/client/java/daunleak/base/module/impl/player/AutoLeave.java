@@ -11,12 +11,12 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.math.StopGPT;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Items;
-import net.minecraft.screen.GenericContainerScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(name = "Auto Leave",
         desc = "Автоматически выходит при опасности", category = Category.PLAYER)
@@ -46,7 +46,7 @@ public class AutoLeave extends Module {
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.player == null || mc.world == null)
+        if (mc.player == null || mc.level == null)
             return;
 
         if (didLeave && !leaveMode.is("/darena")) {
@@ -62,14 +62,14 @@ public class AutoLeave extends Module {
 
         if (waitingForDarenaMenu) {
             darenaClickTicks++;
-            if (mc.currentScreen instanceof GenericContainerScreen screen) {
-                GenericContainerScreenHandler handler = screen.getScreenHandler();
-                int containerSlots = handler.getRows() * 9;
+            if (mc.gui.screen() instanceof ContainerScreen screen) {
+                ChestMenu handler = screen.getMenu();
+                int containerSlots = handler.getRowCount() * 9;
                 for (int i = 0; i < containerSlots; i++) {
                     Slot slot = handler.getSlot(i);
-                    if (slot.hasStack() && slot.getStack().getItem() == Items.PUFFERFISH) {
-                        mc.interactionManager.clickSlot(handler.syncId, i, 0,
-                                SlotActionType.PICKUP, mc.player);
+                    if (slot.hasItem() && slot.getItem().getItem() == Items.PUFFERFISH) {
+                        mc.gameMode.handleContainerInput(handler.containerId, i, 0,
+                                ContainerInput.PICKUP, mc.player);
                         waitingForDarenaMenu = false;
                         darenaClickTicks = 0;
                         return;
@@ -97,7 +97,7 @@ public class AutoLeave extends Module {
 
         if (onPlayerNearby.getValue()) {
             float maxRange = playerRange.getValue();
-            for (PlayerEntity player : mc.world.getPlayers()) {
+            for (Player player : mc.level.players()) {
                 if (player == mc.player)
                     continue;
                 if (!player.isAlive())
@@ -131,15 +131,15 @@ public class AutoLeave extends Module {
 
         switch (mode) {
             case "/hub" -> {
-                mc.player.networkHandler.sendChatCommand("hub");
+                mc.player.connection.sendCommand("hub");
                 didLeave = true;
             }
             case "/spawn" -> {
-                mc.player.networkHandler.sendChatCommand("spawn");
+                mc.player.connection.sendCommand("spawn");
                 didLeave = true;
             }
             case "/darena" -> {
-                mc.player.networkHandler.sendChatCommand("darena");
+                mc.player.connection.sendCommand("darena");
                 waitingForDarenaMenu = true;
                 darenaMenuTimer.reset();
                 darenaClickTicks = 0;

@@ -9,10 +9,9 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.theme.ThemeColor;
 import daunleak.base.utils.animation.satoshi.EaseInOutQuad;
 import daunleak.base.utils.render.GifTexture;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.effect.StatusEffectInstance;
-
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.effect.MobEffectInstance;
 
 @ModuleInfo(
         name = "Hud",
@@ -85,9 +84,9 @@ public class Hud extends Module {
         boolean negative;
         int durationTicks;
         int lvl;
-        StatusEffectInstance effectInstance;
+        MobEffectInstance effectInstance;
 
-        public EffectData(String name, String duration, int lvl, boolean negative, int durationTicks, StatusEffectInstance effectInstance) {
+        public EffectData(String name, String duration, int lvl, boolean negative, int durationTicks, MobEffectInstance effectInstance) {
             this.name = name;
             this.duration = duration;
             this.lvl = lvl;
@@ -104,7 +103,7 @@ public class Hud extends Module {
     private final Map<String, EffectData> displayedEffects = new LinkedHashMap<>();
 
     Animation animation = new EaseInOutQuad(200, 1);
-    public MinecraftClient mc = MinecraftClient.getInstance();
+    public Minecraft mc = Minecraft.getInstance();
 
     private double prevX, prevY, prevZ;
     private long prevTime;

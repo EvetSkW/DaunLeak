@@ -1,8 +1,10 @@
 package daunleak.base.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import daunleak.base.Client;
 import daunleak.base.module.impl.render.NoRender;
 import daunleak.base.screen.Menu;
@@ -10,20 +12,19 @@ import daunleak.base.inventorypreset.InventoryPresetOverlay;
 import daunleak.base.screen.HandsEditor;
 import daunleak.base.utils.player.Spectator;
 import daunleak.base.utils.render.RenderUtil;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
-import net.minecraft.client.gui.render.state.GuiRenderState;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.GameRenderer;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.fog.FogRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Matrix4f;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
+import net.minecraft.client.renderer.state.OptionsRenderState;
+import net.minecraft.client.renderer.fog.FogRenderer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -48,19 +49,19 @@ public abstract class GameRenderMixin implements IGameRenderer {
         daunleak.base.utils.render.AtmospherePipeline.close();
     }
 
-    @Inject(method = "renderBlur", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "processBlurEffect", at = @At("HEAD"), cancellable = true, require = 0)
     private void onRenderBlur(CallbackInfo ci) {
-        if (client != null && (
-                client.currentScreen instanceof daunleak.base.screen.MenuScreen
-                || client.currentScreen instanceof daunleak.base.screen.CosmeticsGuiScreen
-                || client.currentScreen instanceof daunleak.base.screen.ScriptScreen
-                || client.currentScreen instanceof daunleak.base.screen.ThemesScreen
-                || client.currentScreen instanceof daunleak.base.screen.Menu
-                || client.currentScreen instanceof daunleak.base.screen.AltManagerScreen
-                || client.currentScreen instanceof daunleak.base.screen.MainMenuScreen
-                || client.currentScreen instanceof daunleak.base.screen.EspNameTagCustomizerScreen
-                || client.currentScreen instanceof daunleak.base.screen.InventoryPresetScreen
-                || client.currentScreen instanceof daunleak.base.screen.CustomSwingAnimationScreen
+        if (minecraft != null && (
+                minecraft.gui.screen() instanceof daunleak.base.screen.MenuScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.CosmeticsGuiScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.ScriptScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.ThemesScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.Menu
+                || minecraft.gui.screen() instanceof daunleak.base.screen.AltManagerScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.MainMenuScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.EspNameTagCustomizerScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.InventoryPresetScreen
+                || minecraft.gui.screen() instanceof daunleak.base.screen.CustomSwingAnimationScreen
         )) {
             ci.cancel();
         }
@@ -68,7 +69,7 @@ public abstract class GameRenderMixin implements IGameRenderer {
 
     @Shadow
     @Final
-    private MinecraftClient client;
+    private Minecraft minecraft;
 
     @Shadow
     @Final
@@ -77,10 +78,6 @@ public abstract class GameRenderMixin implements IGameRenderer {
     @Shadow
     @Final
     private FogRenderer fogRenderer;
-
-    @Shadow
-    @Final
-    GuiRenderState guiState;
 
     @Override
     public GuiRenderer daunleak$getGuiRenderer() {
@@ -94,46 +91,47 @@ public abstract class GameRenderMixin implements IGameRenderer {
 
     @Override
     public GuiRenderState daunleak$getGuiState() {
-        return this.guiState;
+        return ((GuiRendererAccessor) this.guiRenderer).daunleak$getRenderState();
     }
 
     @Override
     public void daunleak$flushGui() {
-        if (this.guiRenderer != null && this.fogRenderer != null && this.guiState != null) {
+        if (this.guiRenderer != null && this.fogRenderer != null) {
             try {
-                this.guiRenderer.render(this.fogRenderer.getFogBuffer(FogRenderer.FogType.NONE));
-                this.guiState.clear();
+                GuiRenderState state = ((GuiRendererAccessor) this.guiRenderer).daunleak$getRenderState();
+                this.guiRenderer.render();
+                state.reset();
             } catch (Exception ignored) {}
         }
     }
 
-    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", shift = At.Shift.AFTER))
-    private void afterGuiRender(RenderTickCounter tickCounter, boolean tick, CallbackInfo ci) {
-        if (client.world == null || client.player == null) return;
-        if (isLoadingScreen(client.currentScreen)) return;
-        if (client.getOverlay() != null) return;
-        if (!shouldRenderOnTop(client.currentScreen)) return;
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = At.Shift.AFTER))
+    private void afterGuiRender(CallbackInfo ci) {
+        if (minecraft.level == null || minecraft.player == null) return;
+        if (isLoadingScreen(minecraft.gui.screen())) return;
+        if (minecraft.gui.overlay() != null) return;
+        if (!shouldRenderOnTop(minecraft.gui.screen())) return;
 
-        guiState.clear();
+        GuiRenderState guiRenderState = ((GuiRendererAccessor) this.guiRenderer).daunleak$getRenderState();
+        guiRenderState.reset();
 
-        int mouseX = (int) client.mouse.getScaledX(client.getWindow());
-        int mouseY = (int) client.mouse.getScaledY(client.getWindow());
-        float tickDelta = tickCounter.getTickProgress(false);
+        int mouseX = (int) minecraft.mouseHandler.getScaledXPos(minecraft.getWindow());
+        int mouseY = (int) minecraft.mouseHandler.getScaledYPos(minecraft.getWindow());
 
-        DrawContext context = new DrawContext(client, guiState, mouseX, mouseY);
+        GuiGraphicsExtractor context = new GuiGraphicsExtractor(minecraft, guiRenderState, mouseX, mouseY);
 
-        if (client.currentScreen instanceof Menu menu) {
-            menu.renderOverlay(context, tickCounter);
+        if (minecraft.gui.screen() instanceof Menu menu) {
+            menu.renderOverlay(context);
         }
 
-        if (client.currentScreen instanceof InventoryScreen) {
+        if (minecraft.gui.screen() instanceof InventoryScreen) {
             InventoryPresetOverlay.render(context, mouseX, mouseY);
         }
 
-        guiRenderer.render(fogRenderer.getFogBuffer(FogRenderer.FogType.NONE));
+        guiRenderer.render();
     }
 
-    @ModifyExpressionValue(method = "renderWorld", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(FF)F", ordinal = 0))
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(FF)F", ordinal = 0))
     private float onNauseaDistortion(float original) {
         NoRender noRender = NoRender.getInstance();
         if (noRender != null && noRender.isEnabled() && noRender.ignoreZalupa.getValue()) {
@@ -142,21 +140,14 @@ public abstract class GameRenderMixin implements IGameRenderer {
         return original;
     }
 
-    @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)
-    private void onTiltViewWhenHurt(net.minecraft.client.util.math.MatrixStack matrices, float tickDelta, CallbackInfo ci) {
+    @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
+    private void onTiltViewWhenHurt(CameraRenderState cameraRenderState, PoseStack matrices, CallbackInfo ci) {
         NoRender noRender = NoRender.getInstance();
         if (noRender != null && noRender.isEnabled() && noRender.ignoreScreenShake.getValue()) {
             ci.cancel();
         }
     }
 
-    @Inject(method = "showFloatingItem", at = @At("HEAD"), cancellable = true)
-    private void onShowFloatingItem(net.minecraft.item.ItemStack stack, CallbackInfo ci) {
-        NoRender noRender = NoRender.getInstance();
-        if (noRender != null && noRender.isEnabled() && noRender.ignoreTotemPop.getValue()) {
-            ci.cancel();
-        }
-    }
     @Unique
     private boolean shouldRenderOnTop(Screen screen) {
         if (screen == null) return true;
@@ -188,50 +179,41 @@ public abstract class GameRenderMixin implements IGameRenderer {
     }
 
     @Shadow
-    public abstract float getFov(Camera camera, float tickDelta, boolean changingFov);
-
-    @Shadow
     @Final
-    private Camera camera;
+    private Camera mainCamera;
 
-    @Inject(method = "renderHand", at = @At("HEAD"), cancellable = true)
-    private void spectator$hideHand(CallbackInfo ci) {
+    @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
+    private void spectator$hideHand(CameraRenderState cameraRenderState, PlayerRenderState playerRenderState, GpuTextureView textureView, CallbackInfo ci) {
         if (Spectator.isActive()) {
             ci.cancel();
         }
     }
 
-    @Inject(
-            method = "renderWorld",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/VertexConsumerProvider$Immediate;draw()V",
-                    shift = At.Shift.AFTER
-            )
-    )
-    private void captureHandsForEditor(RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "render3dHud", at = @At("RETURN"))
+    private void captureHandsForEditor(CameraRenderState cameraRenderState, PlayerRenderState playerRenderState,
+                                       OptionsRenderState optionsRenderState, boolean renderHand, CallbackInfo ci) {
         HandsEditor editor = HandsEditor.getInstance();
         if (editor.isActive()) {
             editor.captureAfterHands();
         }
     }
 
-    @Inject(method = "renderWorld", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiler/Profiler;swap(Ljava/lang/String;)V", args = {"ldc=hand"}))
-    public void hookWorldRender(RenderTickCounter tickCounter, CallbackInfo ci, @Local(ordinal = 0) Matrix4f projection, @Local(ordinal = 1) Matrix4f view, @Local(ordinal = 0) float tickDelta, @Local MatrixStack matrixStack) {
-        if (client.world == null || client.player == null) return;
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = {"ldc=level"}))
+    public void hookWorldRender(CallbackInfo ci) {
+        if (minecraft.level == null || minecraft.player == null) return;
 
-        MatrixStack worldSpaceStack = new MatrixStack();
+        PoseStack worldSpaceStack = new PoseStack();
 
-        worldSpaceStack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
-        worldSpaceStack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(camera.getYaw() + 180.0F));
+        worldSpaceStack.rotate(Axis.XP.rotationDegrees(mainCamera.xRot()));
+        worldSpaceStack.rotate(Axis.YP.rotationDegrees(mainCamera.yRot() + 180.0F));
 
-        RenderUtil.Render3D.lastProjMat.set(client.gameRenderer.getBasicProjectionMatrix(getFov(camera, tickDelta, true)));
-        RenderUtil.Render3D.lastModMat.set(RenderSystem.getModelViewMatrix());
-        RenderUtil.Render3D.lastWorldSpaceMatrix.set(worldSpaceStack.peek().getPositionMatrix());
+        RenderUtil.Render3D.lastProjMat.set(daunleak.base.utils.render.RenderProjections.level(minecraft));
+        RenderUtil.Render3D.lastModMat.set(RenderSystem.getModelViewMatrixCopy());
+        RenderUtil.Render3D.lastWorldSpaceMatrix.set(worldSpaceStack.last().pose());
     }
 
-    @Inject(method = "renderWorld", at = @At("RETURN"))
-    private void hookMotionBlur(RenderTickCounter tickCounter, CallbackInfo ci) {
+    @Inject(method = "renderLevel", at = @At("RETURN"))
+    private void hookMotionBlur(CallbackInfo ci) {
         MotionBlur motionBlur = MotionBlur.get();
         if (motionBlur != null && motionBlur.isEnabled()) {
             motionBlur.render();

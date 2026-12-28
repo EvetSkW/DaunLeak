@@ -3,12 +3,11 @@ package daunleak.base.command.impl;
 import daunleak.base.Client;
 import daunleak.base.command.Command;
 import daunleak.base.utils.math.ChatUtils;
-import net.minecraft.registry.Registries;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 public class MaxDamageCommand extends Command {
     private static final List<String> SUBCOMMANDS = List.of("add", "delete", "remove", "list", "clear");
@@ -83,8 +82,8 @@ public class MaxDamageCommand extends Command {
         if (sub.equals("add")) {
             String query = parts.length > 1 ? parts[1].toLowerCase() : "";
             List<String> out = new ArrayList<>();
-            for (net.minecraft.item.Item item : Registries.ITEM) {
-                String name = item.getName().getString();
+            for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
+                String name = new net.minecraft.world.item.ItemStack(item).getHoverName().getString();
                 if (name != null && name.toLowerCase().contains(query)) {
                     out.add("add " + name);
                     if (out.size() >= 25) break;

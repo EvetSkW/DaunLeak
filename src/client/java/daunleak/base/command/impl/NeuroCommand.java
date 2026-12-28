@@ -11,8 +11,7 @@ import daunleak.base.module.impl.combat.aura.rotation.neuro.PythonRuntimeInstall
 import daunleak.base.utils.math.ChatUtils;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.MinecraftClient;
-
+import net.minecraft.client.Minecraft;
 import java.awt.Desktop;
 import java.io.BufferedReader;
 import java.io.File;
@@ -141,9 +140,9 @@ public class NeuroCommand extends Command {
         } catch (Exception ignored) {
         }
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.keyboard != null) {
-            mc.keyboard.setClipboard(path.toAbsolutePath().toString());
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.keyboardHandler != null) {
+            mc.keyboardHandler.setClipboard(path.toAbsolutePath().toString());
         }
 
         if (openFolderDesktop(path)) {
@@ -305,7 +304,7 @@ public class NeuroCommand extends Command {
                 }
                 if (code == 0) {
                     ChatUtils.addChatMessage("§aГотово. Включаю " + targetName + ".§r");
-                    MinecraftClient.getInstance().execute(() -> NeuroModel.setActive(targetName));
+                    Minecraft.getInstance().execute(() -> NeuroModel.setActive(targetName));
                 } else {
                     ChatUtils.addChatMessage("§cТренер упал, код " + code + ".§r");
                 }

@@ -1,14 +1,15 @@
 package daunleak.base.alt;
 
+import java.util.Optional;
 import com.google.gson.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.session.Session;
 import daunleak.base.mixin.MinecraftClientAccessor;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
 
 public class AltManager {
 
@@ -98,9 +99,9 @@ public class AltManager {
     private void applySession(Account account) {
         daunleak.base.utils.network.NetworkFixer.applyNetworkFixes();
         daunleak.base.utils.network.NetworkFixer.clearDnsCache();
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        Session session = new Session(
+        User session = new User(
                 account.name,
                 account.offlineUuid(),
                 "0",
@@ -112,8 +113,8 @@ public class AltManager {
 
     public void bootstrap() {
         if (booted) return;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.getSession() == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getUser() == null) return;
         booted = true;
         if (activeName == null) return;
         for (Account a : accounts) {
@@ -125,7 +126,7 @@ public class AltManager {
     }
 
     public String currentName() {
-        return MinecraftClient.getInstance().getSession().getUsername();
+        return Minecraft.getInstance().getUser().getName();
     }
 
     public void save() {

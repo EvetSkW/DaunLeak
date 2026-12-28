@@ -10,12 +10,12 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.math.InvUtil;
 import daunleak.base.utils.other.TimerUtil;
-import net.minecraft.block.Blocks;
-import net.minecraft.item.Items;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
 
 @ModuleInfo(
         name = "Auto Clan Upgrade",
@@ -33,26 +33,26 @@ public class AutoClanUpgrade extends Module {
 
         int slot = InvUtil.getItemInHotBar(Items.TORCH);
 
-        if (mc.world.getRegistryKey().getValue().getPath().equals("lobby")) {
-            if (mc.player.age % 200 == 0) {
+        if (mc.level.dimension().identifier().getPath().equals("lobby")) {
+            if (mc.player.tickCount % 200 == 0) {
 
             }
             return;
         }
 
         if (slot == -1) {
-            if (mc.player.age % 200 == 0) {
+            if (mc.player.tickCount % 200 == 0) {
 
             }
             return;
         }
 
-        BlockPos pos = mc.player.getBlockPos().down();
-        BlockPos torchPos = pos.up();
+        BlockPos pos = mc.player.blockPosition().below();
+        BlockPos torchPos = pos.above();
 
-        if (!mc.world.getBlockState(pos).isSolidBlock(mc.world, pos)) return;
+        if (!mc.level.getBlockState(pos).isRedstoneConductor(mc.level, pos)) return;
 
-        if (mc.player.age % 1 == 0) {
+        if (mc.player.tickCount % 1 == 0) {
             float yaw = 25;
             float pitch = 87.5f ;
 
@@ -63,13 +63,13 @@ public class AutoClanUpgrade extends Module {
         if (!timer.hasReached(delay)) return;
         timer.reset();
 
-        if (mc.world.getBlockState(torchPos).isAir()) {
+        if (mc.level.getBlockState(torchPos).isAir()) {
 
-            mc.interactionManager.interactBlock(
+            mc.gameMode.useItemOn(
                     mc.player,
-                    Hand.MAIN_HAND,
+                    InteractionHand.MAIN_HAND,
                     new BlockHitResult(
-                            pos.toCenterPos(),
+                            new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
                             Direction.UP,
                             pos,
                             false
@@ -78,9 +78,9 @@ public class AutoClanUpgrade extends Module {
 
         }
 
-        if (mc.world.getBlockState(torchPos).getBlock() == Blocks.TORCH) {
-            mc.interactionManager.attackBlock(torchPos, Direction.WEST);
-            mc.player.swingHand(Hand.MAIN_HAND);
+        if (mc.level.getBlockState(torchPos).getBlock() == Blocks.TORCH) {
+            mc.gameMode.startDestroyBlock(torchPos, Direction.WEST);
+            mc.player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
 
         }
 

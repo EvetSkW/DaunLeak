@@ -2,45 +2,45 @@
  * Decompiled with CFR 0.152.
  * 
  * Could not load the following classes:
- *  net.minecraft.client.render.OverlayTexture
- *  net.minecraft.client.render.VertexConsumer
- *  net.minecraft.client.render.command.OrderedRenderCommandQueue
- *  net.minecraft.client.render.entity.state.PlayerEntityRenderState
+ *  net.minecraft.client.renderer.OverlayTexture
+ *  net.minecraft.client.renderer.VertexConsumer
+ *  net.minecraft.client.renderer.command.OrderedRenderCommandQueue
+ *  net.minecraft.client.renderer.entity.state.PlayerEntityRenderState
  *  net.minecraft.client.util.math.MatrixStack
- *  net.minecraft.util.math.RotationAxis
+ *  net.minecraft.util.RotationAxis
  *  org.joml.Matrix4f
  *  org.joml.Matrix4fc
  *  org.joml.Quaternionfc
  */
 package dev.pulse.cosmetics;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import dev.pulse.cosmetics.CosmeticEntry;
 import dev.pulse.cosmetics.VersionCompat;
 import dev.pulse.cosmetics.mixin.PlayerCapeStateAccessor;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionfc;
 
 public final class PulseCommandCapeRenderer {
-    public static void render(CosmeticEntry cosmetic, MatrixStack matrices, OrderedRenderCommandQueue queue, int light, float timeSeconds, PlayerEntityRenderState state) {
+    public static void render(CosmeticEntry cosmetic, PoseStack matrices, SubmitNodeCollector queue, int light, float timeSeconds, AvatarRenderState state) {
         if (cosmetic == null || cosmetic.textureId() == null) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         PlayerCapeStateAccessor capeState = (PlayerCapeStateAccessor)state;
         matrices.translate(0.0, 0.0, 0.125);
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_X.rotationDegrees(6.0f + capeState.pulsecosmetics$capeLean() / 2.0f + capeState.pulsecosmetics$capeFlap()));
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Z.rotationDegrees(capeState.pulsecosmetics$capeLean2() / 2.0f));
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - capeState.pulsecosmetics$capeLean2() / 2.0f));
+        matrices.rotate((Quaternionfc)Axis.XP.rotationDegrees(6.0f + capeState.pulsecosmetics$capeLean() / 2.0f + capeState.pulsecosmetics$capeFlap()));
+        matrices.rotate((Quaternionfc)Axis.ZP.rotationDegrees(capeState.pulsecosmetics$capeLean2() / 2.0f));
+        matrices.rotate((Quaternionfc)Axis.YP.rotationDegrees(180.0f - capeState.pulsecosmetics$capeLean2() / 2.0f));
         Uv uv = PulseCommandCapeRenderer.frameUv(cosmetic, timeSeconds);
-        queue.submitCustom(matrices, VersionCompat.entityCutoutNoCull(cosmetic.textureId()), (entry, consumer) -> PulseCommandCapeRenderer.emit(consumer, entry.getPositionMatrix(), uv, light));
-        matrices.pop();
+        queue.submitCustomGeometry(matrices, VersionCompat.entityCutoutNoCull(cosmetic.textureId()), (entry, consumer) -> PulseCommandCapeRenderer.emit(consumer, entry.pose(), uv, light));
+        matrices.popPose();
     }
 
     private static void emit(VertexConsumer vc, Matrix4f m, Uv uv, int light) {
@@ -78,7 +78,7 @@ public final class PulseCommandCapeRenderer {
     }
 
     private static void vertex(VertexConsumer vc, Matrix4f m, float x, float y, float z, float u, float v, float nx, float ny, float nz, int light) {
-        vc.vertex((Matrix4fc)m, x, y, z).color(255, 255, 255, 255).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(nx, ny, nz);
+        vc.addVertex((Matrix4fc)m, x, y, z).setColor(255, 255, 255, 255).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(nx, ny, nz);
     }
 
     private PulseCommandCapeRenderer() {

@@ -1,34 +1,59 @@
 package daunleak.base.module.impl.combat;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.*;
 import daunleak.base.module.impl.movement.InventoryMove;
 import daunleak.base.module.impl.movement.Sprint;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.passive.*;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.player.LocalPlayer;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.animal.*;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.axolotl.Axolotl;
+import net.minecraft.world.entity.animal.dolphin.Dolphin;
+import net.minecraft.world.entity.animal.fish.AbstractFish;
+import net.minecraft.world.entity.animal.fish.AbstractSchoolingFish;
+import net.minecraft.world.entity.animal.fish.Cod;
+import net.minecraft.world.entity.animal.fish.Pufferfish;
+import net.minecraft.world.entity.animal.fish.Salmon;
+import net.minecraft.world.entity.animal.fish.TropicalFish;
+import net.minecraft.world.entity.animal.squid.GlowSquid;
+import net.minecraft.world.entity.animal.squid.Squid;
+import net.minecraft.world.entity.animal.turtle.Turtle;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.cubemob.Slime;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -57,29 +82,17 @@ import daunleak.base.utils.math.ServerUtil;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.other.TimerUtil;
 import daunleak.base.utils.player.MoveUtil;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.mob.SlimeEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 
 import java.util.concurrent.ThreadLocalRandom;
 
-import static net.minecraft.util.Hand.MAIN_HAND;
-
-import net.minecraft.entity.projectile.ProjectileUtil;
-import net.minecraft.util.hit.EntityHitResult;
+import static net.minecraft.world.InteractionHand.MAIN_HAND;
 
 @ModuleInfo(
         name = "Attack Aura",
         desc = "Автоматически наводится и атакует цель",
         category = Category.COMBAT,
-        key = GLFW.GLFW_KEY_R
+        key = InputCodes.KEY_R
 )
 public class AttackAura extends Module {
 
@@ -147,7 +160,7 @@ public class AttackAura extends Module {
 
     private boolean hasSwappedToMaxDamage = false;
     private String previousOffhandItemName = null;
-    private net.minecraft.item.Item previousOffhandItem = null;
+    private net.minecraft.world.item.Item previousOffhandItem = null;
     private int previousOffhandSlot = -1;
     private int swapTargetSlot = -1;
     private int swapBypassTicks = 0;
@@ -163,7 +176,7 @@ public class AttackAura extends Module {
     private float smoothTargetYaw;
     private float smoothTargetPitch;
     private boolean spaceTimesOtvodkaActive = false;
-    private Vec3d lastTargetPos = null;
+    private Vec3 lastTargetPos = null;
     private float lastTargetYaw = 0;
     private float lastTargetPitch = 0;
     private int spaceTimesHoldTicks = 0;
@@ -201,10 +214,10 @@ public class AttackAura extends Module {
                     RotationProcess.resetParentTimeout();
                 } else {
 
-                    float lastAuraYaw = mc.player.getYaw();
-                    float lastAuraPitch = mc.player.getPitch();
-                    mc.player.setYaw(lastAuraYaw);
-                    mc.player.setPitch(lastAuraPitch);
+                    float lastAuraYaw = mc.player.getYRot();
+                    float lastAuraPitch = mc.player.getXRot();
+                    mc.player.setYRot(lastAuraYaw);
+                    mc.player.setXRot(lastAuraPitch);
                     FreeLookUtil.freeYaw = lastAuraYaw;
                     FreeLookUtil.freePitch = lastAuraPitch;
                     RotationProcess.resetParentTimeout();
@@ -218,19 +231,19 @@ public class AttackAura extends Module {
             float goalPitch = lastTargetPitch;
 
             if (lastTargetPos != null) {
-                Vec3d eyePos = mc.player.getEyePos();
-                Vec3d diff = lastTargetPos.subtract(eyePos);
+                Vec3 eyePos = mc.player.getEyePosition();
+                Vec3 diff = lastTargetPos.subtract(eyePos);
                 double distSq = diff.x * diff.x + diff.z * diff.z;
                 if (distSq > 0.0001) {
                     goalYaw = (float) Math.toDegrees(Math.atan2(-diff.x, diff.z));
-                    goalPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(diff.y, Math.sqrt(distSq))), -90.0F, 90.0F);
+                    goalPitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(diff.y, Math.sqrt(distSq))), -90.0F, 90.0F);
                 }
             }
 
-            float currentYaw = mc.player.getYaw();
-            float currentPitch = mc.player.getPitch();
+            float currentYaw = mc.player.getYRot();
+            float currentPitch = mc.player.getXRot();
 
-            float yawDiff = MathHelper.wrapDegrees(goalYaw - currentYaw);
+            float yawDiff = Mth.wrapDegrees(goalYaw - currentYaw);
             float pitchDiff = goalPitch - currentPitch;
 
             float speed = 20.0F;
@@ -238,58 +251,58 @@ public class AttackAura extends Module {
             float stepPitch = Math.min(Math.abs(pitchDiff), speed * 0.75F);
 
             if (Math.abs(yawDiff) < 1.0F && Math.abs(pitchDiff) < 1.0F) {
-                mc.player.setYaw(goalYaw);
-                mc.player.headYaw = goalYaw;
-                mc.player.bodyYaw = goalYaw;
-                mc.player.setPitch(goalPitch);
+                mc.player.setYRot(goalYaw);
+                mc.player.yHeadRot = goalYaw;
+                mc.player.yBodyRot = goalYaw;
+                mc.player.setXRot(goalPitch);
                 spaceTimesHoldTicks++;
                 if (spaceTimesHoldTicks >= 3) {
                     spaceTimesOtvodkaActive = false;
-                    mc.player.setYaw(FreeLookUtil.freeYaw);
-                    mc.player.headYaw = FreeLookUtil.freeYaw;
-                    mc.player.bodyYaw = FreeLookUtil.freeYaw;
-                    mc.player.setPitch(FreeLookUtil.freePitch);
+                    mc.player.setYRot(FreeLookUtil.freeYaw);
+                    mc.player.yHeadRot = FreeLookUtil.freeYaw;
+                    mc.player.yBodyRot = FreeLookUtil.freeYaw;
+                    mc.player.setXRot(FreeLookUtil.freePitch);
                     FreeLookUtil.setActive(false);
                     RotationProcess.resetParentTimeout();
                 }
             } else {
-                float deltaYaw = GCD.getSensitivity(MathHelper.clamp(yawDiff, -stepYaw, stepYaw));
-                float deltaPitch = GCD.getSensitivity(MathHelper.clamp(pitchDiff, -stepPitch, stepPitch));
+                float deltaYaw = GCD.getSensitivity(Mth.clamp(yawDiff, -stepYaw, stepYaw));
+                float deltaPitch = GCD.getSensitivity(Mth.clamp(pitchDiff, -stepPitch, stepPitch));
 
                 float newYaw = currentYaw + deltaYaw;
-                float newPitch = MathHelper.clamp(currentPitch + deltaPitch, -90.0F, 90.0F);
+                float newPitch = Mth.clamp(currentPitch + deltaPitch, -90.0F, 90.0F);
 
-                mc.player.setYaw(newYaw);
-                mc.player.headYaw = newYaw;
-                mc.player.bodyYaw = newYaw;
-                mc.player.setPitch(newPitch);
+                mc.player.setYRot(newYaw);
+                mc.player.yHeadRot = newYaw;
+                mc.player.yBodyRot = newYaw;
+                mc.player.setXRot(newPitch);
             }
         }
 
         if (smoothOtvodkaActive && mc.player != null && target == null) {
             float speed = 10.0F;
-            float currentYaw = mc.player.getYaw();
-            float currentPitch = mc.player.getPitch();
+            float currentYaw = mc.player.getYRot();
+            float currentPitch = mc.player.getXRot();
 
-            float yawDiff = MathHelper.wrapDegrees(smoothTargetYaw - currentYaw);
+            float yawDiff = Mth.wrapDegrees(smoothTargetYaw - currentYaw);
             float pitchDiff = smoothTargetPitch - currentPitch;
 
             float step = speed * 0.5F;
 
             if (Math.abs(yawDiff) < step && Math.abs(pitchDiff) < step) {
 
-                mc.player.setYaw(smoothTargetYaw);
-                mc.player.setPitch(smoothTargetPitch);
+                mc.player.setYRot(smoothTargetYaw);
+                mc.player.setXRot(smoothTargetPitch);
                 FreeLookUtil.freeYaw = smoothTargetYaw;
                 FreeLookUtil.freePitch = smoothTargetPitch;
                 smoothOtvodkaActive = false;
             } else {
                 float newYaw = currentYaw + yawDiff * (step / Math.max(Math.abs(yawDiff), step));
                 float newPitch = currentPitch + pitchDiff * (step / Math.max(Math.abs(pitchDiff), step));
-                mc.player.setYaw(newYaw);
-                mc.player.setPitch(MathHelper.clamp(newPitch, -90.0F, 90.0F));
+                mc.player.setYRot(newYaw);
+                mc.player.setXRot(Mth.clamp(newPitch, -90.0F, 90.0F));
                 FreeLookUtil.freeYaw = newYaw;
-                FreeLookUtil.freePitch = MathHelper.clamp(newPitch, -90.0F, 90.0F);
+                FreeLookUtil.freePitch = Mth.clamp(newPitch, -90.0F, 90.0F);
             }
         }
 
@@ -299,8 +312,8 @@ public class AttackAura extends Module {
             spaceTimesHoldTicks = 0;
             if (target.isAlive()) {
                 lastTargetPos = target.getBoundingBox().getCenter();
-                lastTargetYaw = lastYaw != 0 ? lastYaw : mc.player.getYaw();
-                lastTargetPitch = lastPitch != 0 ? lastPitch : mc.player.getPitch();
+                lastTargetYaw = lastYaw != 0 ? lastYaw : mc.player.getYRot();
+                lastTargetPitch = lastPitch != 0 ? lastPitch : mc.player.getXRot();
             }
             hadTargetBefore = true;
         }
@@ -319,7 +332,7 @@ public class AttackAura extends Module {
 
         boolean baseCheck = mc.player.isUsingItem() && noattackto.getValue("Используешь еду");
 
-        boolean screenCheck = noattackto.getValue("Открыт контейнер") && mc.currentScreen != null  && !(mc.currentScreen instanceof Menu);
+        boolean screenCheck = noattackto.getValue("Открыт контейнер") && mc.gui.screen() != null  && !(mc.gui.screen() instanceof Menu);
 
         return baseCheck ||  screenCheck;
     }
@@ -333,10 +346,10 @@ public class AttackAura extends Module {
         boolean useBt = attackBacktrack.getValue() && backtrack != null && backtrack.isEnabled();
         Backtrack.Position bestBt = useBt ? backtrack.getBestPosition(target) : null;
 
-        double dist = bestBt != null ? Backtrack.getDistanceToBox(mc.player.getEyePos(), bestBt.box) : AuraUtility.getStrictDistance(target);
-        boolean isMaceAir = isHoldingMace() && !mc.player.isOnGround();
+        double dist = bestBt != null ? Backtrack.getDistanceToBox(mc.player.getEyePosition(), bestBt.box) : AuraUtility.getStrictDistance(target);
+        boolean isMaceAir = isHoldingMace() && !mc.player.onGround();
         double effectiveRange = attackRange.getValue();
-        if (isMaceAir && mc.player.getVelocity().y < -0.1) {
+        if (isMaceAir && mc.player.getDeltaMovement().y < -0.1) {
             effectiveRange += 0.15F;
         }
 
@@ -349,13 +362,13 @@ public class AttackAura extends Module {
         UpdateAttack.antiMissesHittingUpdate(target, false, true, false);
 
         double rayReach = effectiveRange + (isMaceAir ? 0.35F : 0.2F);
-        boolean isAimDirectlyOnTarget = (bestBt != null && bestBt.box.raycast(mc.player.getEyePos(), mc.player.getEyePos().add(mc.player.getRotationVec(1.0F).multiply(rayReach))).isPresent())
-                || RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), rayReach, target)
+        boolean isAimDirectlyOnTarget = (bestBt != null && bestBt.box.clip(mc.player.getEyePosition(), mc.player.getEyePosition().add(mc.player.getViewVector(1.0F).scale(rayReach))).isPresent())
+                || RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), rayReach, target)
                 || isCurrentAimOnTarget()
                 || (!raycast.getValue() && AuraUtility.calculateFOVFromCamera(target) <= (isMaceAir ? 75.0 : 60.0));
 
         if (raycast.getValue() && !isCurrentAimOnTarget()) {
-            if (!isMaceAir || !RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), rayReach, target)) {
+            if (!isMaceAir || !RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), rayReach, target)) {
                 return;
             }
         }
@@ -371,7 +384,7 @@ public class AttackAura extends Module {
 
         boolean isMaceCrit = isMaceCritCondition();
         boolean holdingMace = isHoldingMace();
-        boolean maceOnCooldown = holdingMace && (mc.player.getItemCooldownManager().getCooldownProgress(mc.player.getMainHandStack(), 0.0F) > 0.0F);
+        boolean maceOnCooldown = holdingMace && (mc.player.getCooldowns().getCooldownPercent(mc.player.getMainHandItem(), 0.0F) > 0.0F);
 
         if (maceOnCooldown || shouldHoldForMace) {
             return;
@@ -451,60 +464,60 @@ public class AttackAura extends Module {
                 mc.player.setSprinting(false);
                 eventMoveInput.setForward(0);
                 eventMoveInput.setStrafe(0);
-                eventMoveInput.setInput(new PlayerInput(false, false, false, false, false, false, false));
+                eventMoveInput.setInput(new Input(false, false, false, false, false, false, false));
             }
             return;
         }
 
-        if (target != null && mc.player != null && mc.world != null) {
+        if (target != null && mc.player != null && mc.level != null) {
             if (UpdateAttack.resetSprintTick(target, getRanges()) && target != null && !AttackUtility.hasMovementRestrictions() && typeSprint.is("Legit")) {
                 eventMoveInput.setForward(0);
                 eventMoveInput.setStrafe(0);
             }
         }
-        if (target != null && mc.player != null && mc.world != null && typeMove.is("Свободная")) {
+        if (target != null && mc.player != null && mc.level != null && typeMove.is("Свободная")) {
 
-            MoveUtil.fixMovement(eventMoveInput, mc.player.getYaw(), mc.gameRenderer.getCamera().getYaw());
+            MoveUtil.fixMovement(eventMoveInput, mc.player.getYRot(), mc.gameRenderer.mainCamera().yRot());
         }
 
-        if (target != null && mc.player != null && mc.world != null && typeMove.is("Совмещенная")) {
+        if (target != null && mc.player != null && mc.level != null && typeMove.is("Совмещенная")) {
             preventEnteringHitboxStrafe(eventMoveInput, target);
         }
 
-        if (target != null && mc.player != null && mc.world != null && (typeMove.is("Таргетированная") || typeMove.is("Таргетированный"))) {
+        if (target != null && mc.player != null && mc.level != null && (typeMove.is("Таргетированная") || typeMove.is("Таргетированный"))) {
             targetedClingCorrection(eventMoveInput, target);
         }
 
-        if (target != null && mc.player != null && mc.world != null && typeMove.is("Сфокусированная") && ServerUtil.isFunTime()) {
-            if (!mc.player.isSubmergedInWater()) {
+        if (target != null && mc.player != null && mc.level != null && typeMove.is("Сфокусированная") && ServerUtil.isFunTime()) {
+            if (!mc.player.isUnderWater()) {
                 if (ServerUtil.isCopyTime()) {
 
-                    Vec3d vec3d = AuraUtility.getVector2(target);
+                    Vec3 vec3d = AuraUtility.getVector2(target);
                     float yaw = (float) Math.toDegrees(Math.atan2(-vec3d.x, vec3d.z));
-                    MoveUtil.fixMovement(eventMoveInput, mc.player.getYaw(), yaw);
+                    MoveUtil.fixMovement(eventMoveInput, mc.player.getYRot(), yaw);
 
                 } else {
-                    Vec3d vec = target.getEntityPos().subtract(mc.player.getEyePos()).normalize();
+                    Vec3 vec = target.position().subtract(mc.player.getEyePosition()).normalize();
 
                     float yaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z));
-                    MoveUtil.fixMovement(eventMoveInput, mc.player.getYaw(), yaw);
+                    MoveUtil.fixMovement(eventMoveInput, mc.player.getYRot(), yaw);
 
                 }
             }
         }
-        if (target != null && mc.player != null && mc.world != null && typeMove.is("Сфокусированная") && !ServerUtil.isFunTime()) {
+        if (target != null && mc.player != null && mc.level != null && typeMove.is("Сфокусированная") && !ServerUtil.isFunTime()) {
 
             if (ServerUtil.isCopyTime()) {
 
-                Vec3d vec3d = AuraUtility.getVector2(target);
+                Vec3 vec3d = AuraUtility.getVector2(target);
                 float yaw = (float) Math.toDegrees(Math.atan2(-vec3d.x, vec3d.z));
-                MoveUtil.fixMovement(eventMoveInput, mc.player.getYaw(), yaw);
+                MoveUtil.fixMovement(eventMoveInput, mc.player.getYRot(), yaw);
 
             } else {
-                Vec3d vec = target.getEntityPos().subtract(mc.player.getEyePos()).normalize();
+                Vec3 vec = target.position().subtract(mc.player.getEyePosition()).normalize();
 
                 float yaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z));
-                MoveUtil.fixMovement(eventMoveInput, mc.player.getYaw(), yaw);
+                MoveUtil.fixMovement(eventMoveInput, mc.player.getYRot(), yaw);
 
             }
 
@@ -521,8 +534,8 @@ public class AttackAura extends Module {
     public float tick = 0;
     public static float lastYaw;
     public static float lastPitch;
-    public Vec3d targetPoint;
-    public Vec3d currentPoint;
+    public Vec3 targetPoint;
+    public Vec3 currentPoint;
     private int count;
     public boolean justAttacked = false;
     public long attackFlickAt = 0;
@@ -539,7 +552,7 @@ public class AttackAura extends Module {
 
     public void onRotate(EventTick e) {
 
-        if (target == null || mc.player == null || mc.world == null) {
+        if (target == null || mc.player == null || mc.level == null) {
             return;
         }
         float[] ranges = getRanges();
@@ -556,9 +569,9 @@ public class AttackAura extends Module {
     }
     @EventHandler
     private void onResetOnWorld(WorldLoadEvent event) {
-        if(mc.player != null && mc.gameRenderer.getCamera() != null && mc.world != null) {
-            lastPitch = mc.gameRenderer.getCamera().getPitch();
-            lastYaw = mc.gameRenderer.getCamera().getYaw();
+        if(mc.player != null && mc.gameRenderer.mainCamera() != null && mc.level != null) {
+            lastPitch = mc.gameRenderer.mainCamera().xRot();
+            lastYaw = mc.gameRenderer.mainCamera().yRot();
 
         }
         target = null;
@@ -592,8 +605,8 @@ public class AttackAura extends Module {
         float lastFreeYaw = FreeLookUtil.freeYaw;
         float lastFreePitch = FreeLookUtil.freePitch;
         if (mc.player != null) {
-            lastAuraYaw = mc.player.getYaw();
-            lastAuraPitch = mc.player.getPitch();
+            lastAuraYaw = mc.player.getYRot();
+            lastAuraPitch = mc.player.getXRot();
         }
 
         target = null;
@@ -611,30 +624,30 @@ public class AttackAura extends Module {
         if (mc.player != null && hadTarget) {
             if (typeOtvodka.is("Плавная") || typeOtvodka.is("Space-Times")) {
 
-                mc.player.setYaw(lastFreeYaw);
-                mc.player.setPitch(lastFreePitch);
+                mc.player.setYRot(lastFreeYaw);
+                mc.player.setXRot(lastFreePitch);
                 FreeLookUtil.freeYaw = lastFreeYaw;
                 FreeLookUtil.freePitch = lastFreePitch;
             } else {
 
-                mc.player.setYaw(lastAuraYaw);
-                mc.player.setPitch(lastAuraPitch);
+                mc.player.setYRot(lastAuraYaw);
+                mc.player.setXRot(lastAuraPitch);
                 FreeLookUtil.freeYaw = lastAuraYaw;
                 FreeLookUtil.freePitch = lastAuraPitch;
             }
         }
 
-        if(mc.player != null && mc.gameRenderer.getCamera() != null && mc.world != null) {
-            lastPitch = mc.gameRenderer.getCamera().getPitch();
-            lastYaw = mc.gameRenderer.getCamera().getYaw();
+        if(mc.player != null && mc.gameRenderer.mainCamera() != null && mc.level != null) {
+            lastPitch = mc.gameRenderer.mainCamera().xRot();
+            lastYaw = mc.gameRenderer.mainCamera().yRot();
         }
 
         if (hasSwappedToMaxDamage) {
             int slot = findPreviousOffhandSlot();
-            if (slot != -1 && mc.player != null && mc.interactionManager != null) {
+            if (slot != -1 && mc.player != null && mc.gameMode != null) {
                 doSwap(slot);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundContainerClosePacket(0));
                 }
             }
         }
@@ -672,32 +685,32 @@ public class AttackAura extends Module {
         swapSprintPaused = false;
         resetGrim();
         if (mc.player != null) {
-            lastYaw = mc.player.getYaw();
-            lastPitch = mc.player.getPitch();
-            FreeLookUtil.freeYaw = mc.player.getYaw();
-            FreeLookUtil.freePitch = mc.player.getPitch();
+            lastYaw = mc.player.getYRot();
+            lastPitch = mc.player.getXRot();
+            FreeLookUtil.freeYaw = mc.player.getYRot();
+            FreeLookUtil.freePitch = mc.player.getXRot();
         }
     }
 
     public boolean isHoldingMace() {
         if (mc.player == null) return false;
-        ItemStack stack = mc.player.getMainHandStack();
+        ItemStack stack = mc.player.getMainHandItem();
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof net.minecraft.item.MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof net.minecraft.world.item.MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
     public boolean isMaceCritCondition() {
         if (!maceCrits.getValue()) return false;
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         if (player == null) return false;
         if (!isHoldingMace()) return false;
-        if (player.isOnGround() || player.isGliding() || player.isClimbing()) return false;
-        if (player.isTouchingWater() || player.isInLava() || player.isSubmergedIn(net.minecraft.registry.tag.FluidTags.LAVA)) return false;
-        if (player.hasVehicle() || player.isSleeping() || player.getAbilities().flying) return false;
-        if (player.getItemCooldownManager().getCooldownProgress(player.getMainHandStack(), 0.0F) > 0.0F) return false;
-        return player.fallDistance > 3.0F || (player.fallDistance > 1.5F && player.getVelocity().y < 0.0);
+        if (player.onGround() || player.isFallFlying() || player.onClimbable()) return false;
+        if (player.isInWater() || player.isInLava() || player.isEyeInFluid(net.minecraft.tags.FluidTags.LAVA)) return false;
+        if (player.isPassenger() || player.isSleeping() || player.getAbilities().flying) return false;
+        if (player.getCooldowns().getCooldownPercent(player.getMainHandItem(), 0.0F) > 0.0F) return false;
+        return player.fallDistance > 3.0F || (player.fallDistance > 1.5F && player.getDeltaMovement().y < 0.0);
     }
 
     private void updateTarget() {
@@ -709,7 +722,7 @@ public class AttackAura extends Module {
         }
 
         java.util.List<LivingEntity> entities = new java.util.ArrayList<>();
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)) continue;
             if (!isValidTarget(living)) continue;
             entities.add(living);
@@ -728,10 +741,10 @@ public class AttackAura extends Module {
                     if (useBt) {
                         Backtrack.Position pos = backtrack.getBestPosition(entity);
                         if (pos != null) {
-                            return pos.box.getCenter().squaredDistanceTo(mc.player.getEyePos());
+                            return pos.box.getCenter().distanceToSqr(mc.player.getEyePosition());
                         }
                     }
-                    return entity.getBoundingBox().getCenter().squaredDistanceTo(mc.player.getEyePos());
+                    return entity.getBoundingBox().getCenter().distanceToSqr(mc.player.getEyePosition());
                 }));
             }
             case "Здоровье" -> {
@@ -740,24 +753,24 @@ public class AttackAura extends Module {
             }
             case "Угол" -> {
 
-                Vec3d eyePos = mc.player.getEyePos();
-                Vec3d lookVec = mc.player.getRotationVec(1.0F).normalize();
+                Vec3 eyePos = mc.player.getEyePosition();
+                Vec3 lookVec = mc.player.getViewVector(1.0F).normalize();
 
                 entities.sort(java.util.Comparator.comparingDouble(entity -> {
-                    Vec3d targetPos = entity.getBoundingBox().getCenter();
-                    Vec3d toTarget = targetPos.subtract(eyePos).normalize();
+                    Vec3 targetPos = entity.getBoundingBox().getCenter();
+                    Vec3 toTarget = targetPos.subtract(eyePos).normalize();
 
-                    double dotProduct = lookVec.dotProduct(toTarget);
-                    double angle = Math.acos(MathHelper.clamp(dotProduct, -1.0, 1.0));
+                    double dotProduct = lookVec.dot(toTarget);
+                    double angle = Math.acos(Mth.clamp(dotProduct, -1.0, 1.0));
 
                     float yaw = (float) Math.toDegrees(Math.atan2(-toTarget.x, toTarget.z));
-                    float pitch = (float) MathHelper.clamp(
+                    float pitch = (float) Mth.clamp(
                             -Math.toDegrees(Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z))),
                             -90F, 90F
                     );
 
-                    double yawDelta = Math.abs(MathHelper.wrapDegrees(yaw - mc.player.getYaw()));
-                    double pitchDelta = Math.abs(pitch - mc.player.getPitch());
+                    double yawDelta = Math.abs(Mth.wrapDegrees(yaw - mc.player.getYRot()));
+                    double pitchDelta = Math.abs(pitch - mc.player.getXRot());
 
                     return angle + (yawDelta + pitchDelta) / 360.0;
                 }));
@@ -775,29 +788,29 @@ public class AttackAura extends Module {
     }
 
     public double getTargetFov(LivingEntity entity) {
-        Vec3d targetPos = entity.getEntityPos().add(0, entity.getHeight() * 0.5, 0);
-        Vec3d vec = targetPos.subtract(mc.player.getEyePos());
+        Vec3 targetPos = entity.position().add(0, entity.getBbHeight() * 0.5, 0);
+        Vec3 vec = targetPos.subtract(mc.player.getEyePosition());
 
         float yaw = (float) Math.toDegrees(Math.atan2(-vec.x, vec.z));
-        float pitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90F, 90F);
+        float pitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(vec.y, Math.hypot(vec.x, vec.z))), -90F, 90F);
 
-        float yawDelta = MathHelper.wrapDegrees(yaw - Rotation.cameraYaw());
+        float yawDelta = Mth.wrapDegrees(yaw - Rotation.cameraYaw());
         float pitchDelta = pitch - Rotation.cameraPitch();
         return Math.hypot(yawDelta, pitchDelta);
     }
 
     public EntityHitResult getAttackRaycastResult() {
         if (mc.player == null) return null;
-        Vec3d eyePos = mc.player.getCameraPosVec(1.0F);
-        Vec3d lookVec = mc.player.getRotationVec(1.0F);
+        Vec3 eyePos = mc.player.getEyePosition(1.0F);
+        Vec3 lookVec = mc.player.getViewVector(1.0F);
         float reach = (attackRange.getValue() + preRange.getValue()) * 2.0f;
-        Vec3d reachVec = eyePos.add(lookVec.multiply(reach));
+        Vec3 reachVec = eyePos.add(lookVec.scale(reach));
 
-        return ProjectileUtil.raycast(
+        return ProjectileUtil.getEntityHitResult(
                 mc.player,
                 eyePos,
                 reachVec,
-                mc.player.getBoundingBox().expand(reach),
+                mc.player.getBoundingBox().inflate(reach),
                 ex -> ex != mc.player && ex.isAlive(),
                 reach * reach
         );
@@ -808,8 +821,8 @@ public class AttackAura extends Module {
             return false;
         }
 
-        if (mc.player.isGliding() && target.isGliding()) {
-            return RayTraceUtils.rayTraceEntity(mc.player.getYaw(), mc.player.getPitch(), attackRange.getValue() + preRange.getValue(), target);
+        if (mc.player.isFallFlying() && target.isFallFlying()) {
+            return RayTraceUtils.rayTraceEntity(mc.player.getYRot(), mc.player.getXRot(), attackRange.getValue() + preRange.getValue(), target);
         }
 
         EntityHitResult result = getAttackRaycastResult();
@@ -823,9 +836,9 @@ public class AttackAura extends Module {
                 Backtrack.Position bestBt = backtrack.getBestPosition(target);
                 if (bestBt != null && bestBt.box != null) {
                     double rayReach = attackRange.getValue() + preRange.getValue() + 0.3;
-                    Vec3d eye = mc.player.getCameraPosVec(1.0F);
-                    Vec3d look = mc.player.getRotationVec(1.0F).multiply(rayReach);
-                    if (bestBt.box.raycast(eye, eye.add(look)).isPresent()) {
+                    Vec3 eye = mc.player.getEyePosition(1.0F);
+                    Vec3 look = mc.player.getViewVector(1.0F).scale(rayReach);
+                    if (bestBt.box.clip(eye, eye.add(look)).isPresent()) {
                         return true;
                     }
                 }
@@ -836,7 +849,7 @@ public class AttackAura extends Module {
     }
 
     private boolean isValidTarget(LivingEntity entity) {
-        if (entity instanceof ClientPlayerEntity) return false;
+        if (entity instanceof LocalPlayer) return false;
 
         double dx = entity.getX() - mc.player.getX();
         double dz = entity.getZ() - mc.player.getZ();
@@ -849,7 +862,7 @@ public class AttackAura extends Module {
         Backtrack backtrack = Backtrack.get();
         boolean useBt = attackBacktrack.getValue() && backtrack != null && backtrack.isEnabled();
         Backtrack.Position bestBt = useBt ? backtrack.getBestPosition(entity) : null;
-        double targetDist = bestBt != null ? Backtrack.getDistanceToBox(mc.player.getEyePos(), bestBt.box) : mc.player.distanceTo(entity);
+        double targetDist = bestBt != null ? Backtrack.getDistanceToBox(mc.player.getEyePosition(), bestBt.box) : mc.player.distanceTo(entity);
 
         if (dy > 0 && dy <= maxH) {
             if (horizDist > auraDist() + 2.5F && targetDist > auraDist()) return false;
@@ -868,14 +881,14 @@ public class AttackAura extends Module {
         }
 
         boolean isInvis = entity.isInvisible()
-                || (entity instanceof PlayerEntity pe && pe.isInvisibleTo(mc.player))
-                || entity.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.INVISIBILITY);
+                || (entity instanceof Player pe && pe.isInvisibleTo(mc.player))
+                || entity.hasEffect(net.minecraft.world.effect.MobEffects.INVISIBILITY);
 
         if (isInvis && !targets.getValue("Невидимок")) return false;
 
-        if (entity instanceof PlayerEntity p) {
+        if (entity instanceof Player p) {
             if (AntiBot.isBot(p)) {
-                boolean inTab = mc.getNetworkHandler() != null && mc.getNetworkHandler().getPlayerListEntry(p.getUuid()) != null;
+                boolean inTab = mc.getConnection() != null && mc.getConnection().getPlayerInfo(p.getUUID()) != null;
                 if (!targets.getValue("Невидимок") || !isInvis || !inTab) {
                     return false;
                 }
@@ -883,55 +896,55 @@ public class AttackAura extends Module {
             if (isNPC(p) && !targets.getValue("NPC")) return false;
             if (Client.get().friendManager().isFriend(p.getName().getString()) && !targets.getValue("Друзей")) return false;
         }
-        if (entity instanceof PlayerEntity && !targets.getValue("Игроков")) return false;
+        if (entity instanceof Player && !targets.getValue("Игроков")) return false;
 
-        if (entity instanceof PlayerEntity && entity.getArmorVisibility() <= 0 && !targets.getValue("Голых игроков") && !isInvis) return false;
+        if (entity instanceof Player && entity.getArmorCoverPercentage() <= 0 && !targets.getValue("Голых игроков") && !isInvis) return false;
 
-        if (entity instanceof PlayerEntity && ((PlayerEntity) entity).isCreative()) return false;
+        if (entity instanceof Player && ((Player) entity).isCreative()) return false;
 
-        if ((entity instanceof Monster
-                || entity instanceof SlimeEntity
-                || entity instanceof VillagerEntity
-                || entity instanceof AnimalEntity
-                || entity instanceof FishEntity
-                || entity instanceof SchoolingFishEntity
-                || entity instanceof CodEntity
-                || entity instanceof SalmonEntity
-                || entity instanceof TropicalFishEntity
-                || entity instanceof PufferfishEntity
-                || entity instanceof SquidEntity
-                || entity instanceof GlowSquidEntity
-                || entity instanceof DolphinEntity
-                || entity instanceof TurtleEntity
-                || entity instanceof AxolotlEntity)
+        if ((entity instanceof Enemy
+                || entity instanceof Slime
+                || entity instanceof Villager
+                || entity instanceof Animal
+                || entity instanceof AbstractFish
+                || entity instanceof AbstractSchoolingFish
+                || entity instanceof Cod
+                || entity instanceof Salmon
+                || entity instanceof TropicalFish
+                || entity instanceof Pufferfish
+                || entity instanceof Squid
+                || entity instanceof GlowSquid
+                || entity instanceof Dolphin
+                || entity instanceof Turtle
+                || entity instanceof Axolotl)
                 && !targets.getValue("Мобов")) {
             return false;
         }
 
-        return !entity.isInvulnerable() && entity.isAlive() && !(entity instanceof ArmorStandEntity);
+        return !entity.isInvulnerable() && entity.isAlive() && !(entity instanceof ArmorStand);
     }
 
-    public static boolean isNPC(PlayerEntity player) {
+    public static boolean isNPC(Player player) {
         if (player == null || mc.player == null) return false;
 
         if (player.hasCustomName() || player.isCustomNameVisible()) {
             return true;
         }
 
-        if (mc.getNetworkHandler() != null) {
-            if (mc.getNetworkHandler().getPlayerListEntry(player.getUuid()) == null) {
+        if (mc.getConnection() != null) {
+            if (mc.getConnection().getPlayerInfo(player.getUUID()) == null) {
                 return true;
             }
         }
 
-        if (player.getUuid() != null) {
-            if (player.getUuid().version() == 2 || player.getUuid().toString().startsWith("00000000-0000-")) {
+        if (player.getUUID() != null) {
+            if (player.getUUID().version() == 2 || player.getUUID().toString().startsWith("00000000-0000-")) {
                 return true;
             }
         }
 
-        if (mc.getNetworkHandler() != null) {
-            var entry = mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
+        if (mc.getConnection() != null) {
+            var entry = mc.getConnection().getPlayerInfo(player.getUUID());
             if (entry != null && entry.getLatency() < 0) {
                 return true;
             }
@@ -955,23 +968,22 @@ public class AttackAura extends Module {
 
     }
 
-    private static final RenderPipeline CUBE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/aura_target_cube"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline CUBE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/aura_target_cube"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.TRANSLUCENT)
                     .build()
     );
 
-    private static final RenderLayer CUBE_LAYER = RenderLayer.of(
+    private static final RenderType CUBE_LAYER = RenderType.create(
             "aura_target_cube",
             RenderSetup.builder(CUBE_PIPELINE)
-                    .translucent()
-                    .expectedBufferSize(1 << 14)
-                    .build()
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 
     private float cubeRotationY;
@@ -982,7 +994,7 @@ public class AttackAura extends Module {
     private int cubePrevHurtTime;
     private long cubeLastUpdate = System.currentTimeMillis();
     private LivingEntity cubeTrackedTarget;
-    private Vec3d cubeLastCenter;
+    private Vec3 cubeLastCenter;
     private float cubeLastHalf = 0.6F;
     private double cubeLastFeetY;
     private boolean cubeShattered;
@@ -1043,11 +1055,11 @@ public class AttackAura extends Module {
     private void renderCubeGlow(EventRender3D event, Quaternionf rotation,
                                 double relativeX, double relativeY, double relativeZ,
                                 float half, float coreHalf, int baseColor, float appear,
-                                VertexConsumerProvider.Immediate immediate) {
-        RenderLayer glowLayer = RotationProcess.ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png"));
+                                MultiBufferSource.BufferSource immediate) {
+        RenderType glowLayer = RotationProcess.ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png"));
         VertexConsumer glowConsumer = immediate.getBuffer(glowLayer);
-        MatrixStack matrices = event.getMatrixStack();
-        Quaternionf cameraRotation = mc.gameRenderer.getCamera().getRotation();
+        PoseStack matrices = event.getMatrixStack();
+        Quaternionf cameraRotation = mc.gameRenderer.mainCamera().rotation();
         int glowColor = multiplyCubeAlpha(replaceCubeAlpha(baseColor, 55), 0.45F * appear);
         float glowSize = coreHalf * 5.0F;
 
@@ -1075,24 +1087,24 @@ public class AttackAura extends Module {
                 }
             }
         }
-        immediate.draw(glowLayer);
+        immediate.endBatch(glowLayer);
     }
 
-    private void drawCubeGlowSprite(VertexConsumer consumer, MatrixStack matrices,
+    private void drawCubeGlowSprite(VertexConsumer consumer, PoseStack matrices,
                                     Quaternionf cameraRotation, double x, double y, double z,
                                     float size, int color) {
         if (((color >> 24) & 0xFF) <= 0) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(x, y, z);
-        matrices.multiply(cameraRotation);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        matrices.rotate(cameraRotation);
+        Matrix4f matrix = matrices.last().pose();
         cubeGlowVertex(consumer, matrix, -size, -size, 0.0F, 0.0F, 1.0F, color);
         cubeGlowVertex(consumer, matrix, size, -size, 0.0F, 1.0F, 1.0F, color);
         cubeGlowVertex(consumer, matrix, size, size, 0.0F, 1.0F, 0.0F, color);
         cubeGlowVertex(consumer, matrix, -size, size, 0.0F, 0.0F, 0.0F, color);
-        matrices.pop();
+        matrices.popPose();
     }
     private void preventEnteringHitboxStrafe(EventMoveInput e, LivingEntity target) {
         if (target == null || mc.player == null) return;
@@ -1100,7 +1112,7 @@ public class AttackAura extends Module {
         float forward = e.getForward();
         float strafe = e.getStrafe();
 
-        double minDist = (target.getWidth() / 2.0) + (mc.player.getWidth() / 2.0) + 0.1;
+        double minDist = (target.getBbWidth() / 2.0) + (mc.player.getBbWidth() / 2.0) + 0.1;
 
         double maxBackDist = minDist + 0.55;
 
@@ -1108,10 +1120,10 @@ public class AttackAura extends Module {
         double dz = mc.player.getZ() - target.getZ();
         double distToCenter = Math.sqrt(dx * dx + dz * dz);
 
-        double speed = Math.hypot(mc.player.getVelocity().x, mc.player.getVelocity().z);
+        double speed = Math.hypot(mc.player.getDeltaMovement().x, mc.player.getDeltaMovement().z);
         if (speed < 0.01) speed = 0.28;
 
-        double yawRad = Math.toRadians(mc.player.getYaw());
+        double yawRad = Math.toRadians(mc.player.getYRot());
 
         if (distToCenter > maxBackDist) {
 
@@ -1119,12 +1131,12 @@ public class AttackAura extends Module {
             double tdz = target.getZ() - mc.player.getZ();
             float targetYaw = (float) (Math.toDegrees(Math.atan2(tdz, tdx)) - 90.0);
 
-            final double angle = MathHelper.wrapDegrees(Math.toDegrees(direction(targetYaw, 1.0F, 0.0F)));
+            final double angle = Mth.wrapDegrees(Math.toDegrees(direction(targetYaw, 1.0F, 0.0F)));
             float closestForward = 1, closestStrafe = 0, closestDiff = Float.MAX_VALUE;
             for (float pf = -1F; pf <= 1F; pf += 1F) {
                 for (float ps = -1F; ps <= 1F; ps += 1F) {
                     if (pf == 0 && ps == 0) continue;
-                    double pa = MathHelper.wrapDegrees(Math.toDegrees(direction(mc.player.getYaw(), pf, ps)));
+                    double pa = Mth.wrapDegrees(Math.toDegrees(direction(mc.player.getYRot(), pf, ps)));
                     float diff = (float) Math.abs(angle - pa);
                     if (diff < closestDiff) {
                         closestDiff = diff;
@@ -1177,7 +1189,7 @@ public class AttackAura extends Module {
     private void targetedClingCorrection(EventMoveInput e, LivingEntity target) {
         if (target == null || mc.player == null) return;
 
-        Vec3d targetVel = target.getVelocity();
+        Vec3 targetVel = target.getDeltaMovement();
         double predTicks = 2.0;
         double targetX = target.getX() + targetVel.x * predTicks;
         double targetZ = target.getZ() + targetVel.z * predTicks;
@@ -1196,8 +1208,8 @@ public class AttackAura extends Module {
             desiredYaw += (inputStrafe > 0 ? -45.0F : 45.0F);
         }
 
-        float playerYaw = mc.player.getYaw();
-        final double desiredAngleDeg = MathHelper.wrapDegrees(Math.toDegrees(direction(desiredYaw, 1.0F, 0.0F)));
+        float playerYaw = mc.player.getYRot();
+        final double desiredAngleDeg = Mth.wrapDegrees(Math.toDegrees(direction(desiredYaw, 1.0F, 0.0F)));
 
         float closestForward = 1.0F;
         float closestStrafe = 0.0F;
@@ -1206,7 +1218,7 @@ public class AttackAura extends Module {
         for (float pf = -1.0F; pf <= 1.0F; pf += 1.0F) {
             for (float ps = -1.0F; ps <= 1.0F; ps += 1.0F) {
                 if (pf == 0 && ps == 0) continue;
-                double pa = MathHelper.wrapDegrees(Math.toDegrees(direction(playerYaw, pf, ps)));
+                double pa = Mth.wrapDegrees(Math.toDegrees(direction(playerYaw, pf, ps)));
                 float diff = (float) Math.abs(desiredAngleDeg - pa);
                 if (diff < closestDiff) {
                     closestDiff = diff;
@@ -1223,19 +1235,19 @@ public class AttackAura extends Module {
         e.setForward(closestForward);
         e.setStrafe(closestStrafe);
 
-        if (mc.player.isOnGround() && dist > 0.2) {
+        if (mc.player.onGround() && dist > 0.2) {
             mc.player.setSprinting(true);
         }
     }
 
     private void cubeGlowVertex(VertexConsumer consumer, Matrix4f matrix,
                                 float x, float y, float z, float u, float v, int color) {
-        consumer.vertex(matrix, x, y, z)
-                .color(color)
-                .texture(u, v)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, x, y, z)
+                .setColor(color)
+                .setUv(u, v)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
     }
     public static double direction(float rotationYaw, float moveForward, float moveStrafing) {
         if (moveForward < 0.0F) {
@@ -1358,15 +1370,15 @@ public class AttackAura extends Module {
     private void faceCubeQuad(VertexConsumer consumer, Matrix4f matrix,
                               Vector3f first, Vector3f second, Vector3f third, Vector3f fourth,
                               int color) {
-        consumer.vertex(matrix, first.x, first.y, first.z).color(color);
-        consumer.vertex(matrix, second.x, second.y, second.z).color(color);
-        consumer.vertex(matrix, third.x, third.y, third.z).color(color);
-        consumer.vertex(matrix, fourth.x, fourth.y, fourth.z).color(color);
+        consumer.addVertex(matrix, first.x, first.y, first.z).setColor(color);
+        consumer.addVertex(matrix, second.x, second.y, second.z).setColor(color);
+        consumer.addVertex(matrix, third.x, third.y, third.z).setColor(color);
+        consumer.addVertex(matrix, fourth.x, fourth.y, fourth.z).setColor(color);
     }
 
     private void shatterCube() {
         float half = cubeLastHalf;
-        Vec3d center = cubeLastCenter;
+        Vec3 center = cubeLastCenter;
         Quaternionf rotation = new Quaternionf()
                 .rotateY((float) Math.toRadians(cubeRotationY))
                 .rotateX((float) Math.toRadians(cubeRotationX));
@@ -1375,23 +1387,23 @@ public class AttackAura extends Module {
         for (float[] arm : buildCubeArms(half)) {
             Vector3f start = rotation.transform(new Vector3f(arm[0], arm[1], arm[2]));
             Vector3f end = rotation.transform(new Vector3f(arm[3], arm[4], arm[5]));
-            Vec3d worldStart = center.add(start.x, start.y, start.z);
-            Vec3d worldEnd = center.add(end.x, end.y, end.z);
-            Vec3d fragmentCenter = worldStart.add(worldEnd).multiply(0.5D);
+            Vec3 worldStart = center.add(start.x, start.y, start.z);
+            Vec3 worldEnd = center.add(end.x, end.y, end.z);
+            Vec3 fragmentCenter = worldStart.add(worldEnd).scale(0.5D);
             Vector3f offset = new Vector3f(
                     (float) (worldEnd.x - fragmentCenter.x),
                     (float) (worldEnd.y - fragmentCenter.y),
                     (float) (worldEnd.z - fragmentCenter.z)
             );
 
-            Vec3d outward = fragmentCenter.subtract(center);
-            if (outward.lengthSquared() < 1.0E-6D) {
-                outward = new Vec3d(cubeRandom.nextDouble() - 0.5D, 0.0D,
+            Vec3 outward = fragmentCenter.subtract(center);
+            if (outward.lengthSqr() < 1.0E-6D) {
+                outward = new Vec3(cubeRandom.nextDouble() - 0.5D, 0.0D,
                         cubeRandom.nextDouble() - 0.5D);
             }
             outward = outward.normalize();
             double speed = 0.12D + cubeRandom.nextDouble() * 0.14D;
-            Vec3d velocity = outward.multiply(speed).add(
+            Vec3 velocity = outward.scale(speed).add(
                     (cubeRandom.nextDouble() - 0.5D) * 0.06D,
                     0.08D + cubeRandom.nextDouble() * 0.16D,
                     (cubeRandom.nextDouble() - 0.5D) * 0.06D
@@ -1420,15 +1432,15 @@ public class AttackAura extends Module {
             fragment.previousCenter = fragment.center;
             fragment.previousOffset = new Vector3f(fragment.offset);
             fragment.center = fragment.center.add(fragment.velocity);
-            fragment.velocity = new Vec3d(
+            fragment.velocity = new Vec3(
                     fragment.velocity.x * 0.98D,
                     fragment.velocity.y - 0.028D,
                     fragment.velocity.z * 0.98D
             );
 
             if (fragment.center.y <= fragment.groundY && fragment.velocity.y < 0.0D) {
-                fragment.center = new Vec3d(fragment.center.x, fragment.groundY, fragment.center.z);
-                fragment.velocity = new Vec3d(
+                fragment.center = new Vec3(fragment.center.x, fragment.groundY, fragment.center.z);
+                fragment.velocity = new Vec3(
                         fragment.velocity.x * 0.55D,
                         -fragment.velocity.y * 0.38D,
                         fragment.velocity.z * 0.55D
@@ -1481,7 +1493,7 @@ public class AttackAura extends Module {
                 end00, end10, end11, end01, color);
     }
 
-    private float getCubeDistanceScale(Vec3d cameraPos, double worldX, double worldY, double worldZ) {
+    private float getCubeDistanceScale(Vec3 cameraPos, double worldX, double worldY, double worldZ) {
         double deltaX = worldX - cameraPos.x;
         double deltaY = worldY - cameraPos.y;
         double deltaZ = worldZ - cameraPos.z;
@@ -1498,16 +1510,16 @@ public class AttackAura extends Module {
     }
 
     private int multiplyCubeAlpha(int color, float multiplier) {
-        int alpha = MathHelper.clamp((int) (((color >> 24) & 0xFF) * multiplier), 0, 255);
+        int alpha = Mth.clamp((int) (((color >> 24) & 0xFF) * multiplier), 0, 255);
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
 
     private int replaceCubeAlpha(int color, int alpha) {
-        return (MathHelper.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
+        return (Mth.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
     }
 
     private int blendCubeColor(int first, int second, float factor) {
-        float clampedFactor = MathHelper.clamp(factor, 0.0F, 1.0F);
+        float clampedFactor = Mth.clamp(factor, 0.0F, 1.0F);
         int firstRed = (first >> 16) & 0xFF;
         int firstGreen = (first >> 8) & 0xFF;
         int firstBlue = first & 0xFF;
@@ -1524,18 +1536,18 @@ public class AttackAura extends Module {
     }
 
     private static class CubeFragment {
-        private Vec3d previousCenter;
-        private Vec3d center;
+        private Vec3 previousCenter;
+        private Vec3 center;
         private Vector3f previousOffset;
         private Vector3f offset;
-        private Vec3d velocity;
+        private Vec3 velocity;
         private final Vector3f axis;
         private float angularSpeed;
         private final double groundY;
         private final int maxAge;
         private int age;
 
-        private CubeFragment(Vec3d center, Vector3f offset, Vec3d velocity, Vector3f axis,
+        private CubeFragment(Vec3 center, Vector3f offset, Vec3 velocity, Vector3f axis,
                              float angularSpeed, double groundY, int maxAge) {
             this.previousCenter = center;
             this.center = center;
@@ -1555,7 +1567,7 @@ public class AttackAura extends Module {
         float maxDamage = -1.0F;
 
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = mc.player.getInventory().getItem(i);
             if (stack.isEmpty()) continue;
             float dmg = getWeaponDamage(stack);
             if (dmg > maxDamage) {
@@ -1564,28 +1576,28 @@ public class AttackAura extends Module {
             }
         }
 
-        if (bestSlot != -1 && bestSlot != mc.player.getInventory().getSelectedSlot() && maxDamage > getWeaponDamage(mc.player.getMainHandStack())) {
+        if (bestSlot != -1 && bestSlot != mc.player.getInventory().getSelectedSlot() && maxDamage > getWeaponDamage(mc.player.getMainHandItem())) {
             mc.player.getInventory().setSelectedSlot(bestSlot);
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(bestSlot));
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(bestSlot));
             }
-            if (mc.interactionManager != null) {
-                mc.interactionManager.syncSelectedSlot();
+            if (mc.gameMode != null) {
+                mc.gameMode.ensureHasSentCarriedItem();
             }
         }
     }
 
     private float getWeaponDamage(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return 0.0F;
-        net.minecraft.item.Item item = stack.getItem();
-        boolean isMace = item == Items.MACE || item instanceof net.minecraft.item.MaceItem
-                || stack.getName().getString().toLowerCase().contains("булава")
-                || stack.getName().getString().toLowerCase().contains("mace");
+        net.minecraft.world.item.Item item = stack.getItem();
+        boolean isMace = item == Items.MACE || item instanceof net.minecraft.world.item.MaceItem
+                || stack.getHoverName().getString().toLowerCase().contains("булава")
+                || stack.getHoverName().getString().toLowerCase().contains("mace");
         if (isMace) {
             // В воздухе при реальном падении булава имеет высший приоритет
             daunleak.base.module.impl.movement.MaceHelper maceHelper = daunleak.base.module.impl.movement.MaceHelper.get();
             float minF = (maceHelper != null && maceHelper.isEnabled()) ? maceHelper.minFall.getValue() : 1.5F;
-            if (mc.player != null && !mc.player.isOnGround() && mc.player.getVelocity().y < 0.0 && mc.player.fallDistance >= minF) {
+            if (mc.player != null && !mc.player.onGround() && mc.player.getDeltaMovement().y < 0.0 && mc.player.fallDistance >= minF) {
                 return 15.0F + (float) Math.min(mc.player.fallDistance * 3.0F, 30.0F);
             }
             // На земле или при обычном прыжке меч или топор эффективнее булавы
@@ -1631,7 +1643,7 @@ public class AttackAura extends Module {
             return;
         }
 
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (AutoTotem.INSTANCE != null && AutoTotem.INSTANCE.isEnabled()) {
             if (AutoTotem.INSTANCE.isDanger() || AutoTotem.INSTANCE.isSwapping()) {
@@ -1650,8 +1662,8 @@ public class AttackAura extends Module {
 
         if (bp.equals("Grim+") && grimStage > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
 
             switch (grimStage) {
@@ -1678,8 +1690,8 @@ public class AttackAura extends Module {
 
         if (!bp.equals("Обычный") && !bp.equals("Grim+") && swapBypassTicks > 0) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
             swapBypassTicks--;
 
@@ -1707,9 +1719,9 @@ public class AttackAura extends Module {
             if (!isOffhandMaxDamage()) {
                 int slot = findMaxDamageItemSlot();
                 if (slot != -1) {
-                    ItemStack currentOffhand = mc.player.getOffHandStack();
+                    ItemStack currentOffhand = mc.player.getOffhandItem();
                     if (!currentOffhand.isEmpty()) {
-                        String rawName = Formatting.strip(currentOffhand.getName().getString());
+                        String rawName = ChatFormatting.stripFormatting(currentOffhand.getHoverName().getString());
                         previousOffhandItemName = (rawName != null && !rawName.isEmpty()) ? rawName : null;
                         previousOffhandItem = currentOffhand.getItem();
                     } else {
@@ -1730,20 +1742,20 @@ public class AttackAura extends Module {
 
     private boolean isTargetHoldingWeapon(LivingEntity entity) {
         if (entity == null) return false;
-        return isDangerousWeapon(entity.getMainHandStack()) || isDangerousWeapon(entity.getOffHandStack());
+        return isDangerousWeapon(entity.getMainHandItem()) || isDangerousWeapon(entity.getOffhandItem());
     }
 
     private boolean isDangerousWeapon(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS)) {
+        if (stack.is(net.minecraft.tags.ItemTags.SWORDS)) {
             return true;
         }
-        net.minecraft.item.Item item = stack.getItem();
-        return item instanceof net.minecraft.item.CrossbowItem
-                || item instanceof net.minecraft.item.TridentItem
-                || item instanceof net.minecraft.item.BowItem
-                || item instanceof net.minecraft.item.EndCrystalItem
-                || stack.isOf(Items.END_CRYSTAL);
+        net.minecraft.world.item.Item item = stack.getItem();
+        return item instanceof net.minecraft.world.item.CrossbowItem
+                || item instanceof net.minecraft.world.item.TridentItem
+                || item instanceof net.minecraft.world.item.BowItem
+                || item instanceof net.minecraft.world.item.EndCrystalItem
+                || stack.is(Items.END_CRYSTAL);
     }
 
     private void triggerSwap(int slot) {
@@ -1772,16 +1784,16 @@ public class AttackAura extends Module {
     }
 
     private void executeGrimStep1() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimTargetSlot >= 9 && grimTargetSlot <= 35) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, grimOriginalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, grimOriginalSelectedSlot, ContainerInput.SWAP, mc.player);
             grimSwappedInventory = true;
         } else if (grimTargetSlot >= 36 && grimTargetSlot <= 44) {
             int hotbarIndex = grimTargetSlot - 36;
             if (hotbarIndex != grimOriginalSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(hotbarIndex);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(hotbarIndex));
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundSetCarriedItemPacket(hotbarIndex));
                 }
                 grimChangedSelectedSlot = true;
             }
@@ -1789,28 +1801,28 @@ public class AttackAura extends Module {
     }
 
     private void executeGrimStep2() {
-        if (mc.player == null || mc.player.networkHandler == null) return;
-        mc.player.networkHandler.sendPacket(new PlayerActionC2SPacket(
-                PlayerActionC2SPacket.Action.SWAP_ITEM_WITH_OFFHAND,
-                BlockPos.ORIGIN,
+        if (mc.player == null || mc.player.connection == null) return;
+        mc.player.connection.send(new ServerboundPlayerActionPacket(
+                ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND,
+                BlockPos.ZERO,
                 Direction.DOWN
         ));
     }
 
     private void executeGrimStep3() {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (grimSwappedInventory) {
-            mc.interactionManager.clickSlot(0, grimTargetSlot, grimOriginalSelectedSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, grimTargetSlot, grimOriginalSelectedSlot, ContainerInput.SWAP, mc.player);
         }
     }
 
     private void executeGrimStep4() {
-        if (mc.player != null && mc.player.networkHandler != null) {
+        if (mc.player != null && mc.player.connection != null) {
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(grimOriginalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(grimOriginalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(grimOriginalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         swapTargetSlot = -1;
         grimTargetSlot = -1;
@@ -1819,15 +1831,15 @@ public class AttackAura extends Module {
     }
 
     private void resetGrim() {
-        if (mc.player != null && mc.player.networkHandler != null) {
-            if (grimSwappedInventory && grimStage == 2 && mc.interactionManager != null) {
-                mc.interactionManager.clickSlot(0, grimTargetSlot, grimOriginalSelectedSlot, SlotActionType.SWAP, mc.player);
+        if (mc.player != null && mc.player.connection != null) {
+            if (grimSwappedInventory && grimStage == 2 && mc.gameMode != null) {
+                mc.gameMode.handleContainerInput(0, grimTargetSlot, grimOriginalSelectedSlot, ContainerInput.SWAP, mc.player);
             }
             if (grimChangedSelectedSlot) {
                 mc.player.getInventory().setSelectedSlot(grimOriginalSelectedSlot);
-                mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(grimOriginalSelectedSlot));
+                mc.player.connection.send(new ServerboundSetCarriedItemPacket(grimOriginalSelectedSlot));
             }
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
         grimStage = 0;
         grimTargetSlot = -1;
@@ -1849,13 +1861,13 @@ public class AttackAura extends Module {
 
         if (previousOffhandItem == Items.AIR || (previousOffhandItem == null && previousOffhandItemName == null)) {
             if (previousOffhandSlot >= 9 && previousOffhandSlot < 45) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(previousOffhandSlot).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(previousOffhandSlot).getItem();
                 if (stack.isEmpty()) {
                     return previousOffhandSlot;
                 }
             }
             for (int i = 9; i < 45; i++) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                 if (stack.isEmpty()) {
                     return i;
                 }
@@ -1864,7 +1876,7 @@ public class AttackAura extends Module {
         }
 
         if (previousOffhandSlot >= 9 && previousOffhandSlot < 45) {
-            ItemStack stack = mc.player.playerScreenHandler.getSlot(previousOffhandSlot).getStack();
+            ItemStack stack = mc.player.inventoryMenu.getSlot(previousOffhandSlot).getItem();
             if (!stack.isEmpty()) {
                 if (previousOffhandItemName != null && matchesItemName(stack, previousOffhandItemName.trim().toLowerCase())) {
                     return previousOffhandSlot;
@@ -1878,7 +1890,7 @@ public class AttackAura extends Module {
         if (previousOffhandItemName != null && !previousOffhandItemName.isEmpty()) {
             String targetName = previousOffhandItemName.trim().toLowerCase();
             for (int i = 9; i < 45; i++) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                 if (stack.isEmpty()) continue;
                 if (matchesItemName(stack, targetName)) {
                     return i;
@@ -1888,16 +1900,16 @@ public class AttackAura extends Module {
 
         if (previousOffhandItem != null && previousOffhandItem != Items.AIR) {
             for (int i = 9; i < 45; i++) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                 if (stack.getItem() == previousOffhandItem) {
                     return i;
                 }
             }
         }
 
-        for (net.minecraft.item.Item fallback : java.util.List.of(Items.TOTEM_OF_UNDYING, Items.SHIELD, Items.PLAYER_HEAD, Items.FIREWORK_STAR, Items.GOLDEN_APPLE)) {
+        for (net.minecraft.world.item.Item fallback : java.util.List.of(Items.TOTEM_OF_UNDYING, Items.SHIELD, Items.PLAYER_HEAD, Items.FIREWORK_STAR, Items.GOLDEN_APPLE)) {
             for (int i = 9; i < 45; i++) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                 if (stack.getItem() == fallback) {
                     return i;
                 }
@@ -1905,7 +1917,7 @@ public class AttackAura extends Module {
         }
 
         if (previousOffhandSlot >= 9 && previousOffhandSlot < 45) {
-            ItemStack stack = mc.player.playerScreenHandler.getSlot(previousOffhandSlot).getStack();
+            ItemStack stack = mc.player.inventoryMenu.getSlot(previousOffhandSlot).getItem();
             if (!stack.isEmpty() && !isMaxDamageItem(stack)) {
                 return previousOffhandSlot;
             }
@@ -1923,22 +1935,22 @@ public class AttackAura extends Module {
 
         doSwap(swapTargetSlot);
 
-        if (mc.player != null && mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.send(new ServerboundContainerClosePacket(0));
         }
 
         swapTargetSlot = -1;
     }
 
     private void doSwap(int slot) {
-        if (mc.player == null || mc.interactionManager == null) return;
+        if (mc.player == null || mc.gameMode == null) return;
         if (slot >= 36 && slot <= 44) {
             int hotbarSlot = slot - 36;
-            mc.interactionManager.clickSlot(0, 45, hotbarSlot, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 45, hotbarSlot, ContainerInput.SWAP, mc.player);
         } else {
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, 45, 0, SlotActionType.SWAP, mc.player);
-            mc.interactionManager.clickSlot(0, slot, 0, SlotActionType.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, 45, 0, ContainerInput.SWAP, mc.player);
+            mc.gameMode.handleContainerInput(0, slot, 0, ContainerInput.SWAP, mc.player);
         }
     }
 
@@ -1950,7 +1962,7 @@ public class AttackAura extends Module {
         for (String targetName : list) {
             String cleanTarget = targetName.trim().toLowerCase();
             for (int i = 9; i < 45; i++) {
-                ItemStack stack = mc.player.playerScreenHandler.getSlot(i).getStack();
+                ItemStack stack = mc.player.inventoryMenu.getSlot(i).getItem();
                 if (stack.isEmpty()) continue;
                 if (matchesItemName(stack, cleanTarget)) {
                     return i;
@@ -1973,13 +1985,13 @@ public class AttackAura extends Module {
 
     private boolean isOffhandMaxDamage() {
         if (mc.player == null) return false;
-        return isMaxDamageItem(mc.player.getOffHandStack());
+        return isMaxDamageItem(mc.player.getOffhandItem());
     }
 
     private boolean matchesItemName(ItemStack stack, String cleanTarget) {
         if (stack == null || stack.isEmpty() || cleanTarget == null || cleanTarget.isEmpty()) return false;
 
-        String displayName = Formatting.strip(stack.getName().getString());
+        String displayName = ChatFormatting.stripFormatting(stack.getHoverName().getString());
         if (displayName != null) {
             String cleanDisplay = displayName.trim().toLowerCase();
             if (cleanDisplay.equals(cleanTarget) || cleanDisplay.contains(cleanTarget) || cleanTarget.contains(cleanDisplay)) {
@@ -1987,7 +1999,7 @@ public class AttackAura extends Module {
             }
         }
 
-        String rawName = stack.getItem().getName().getString().toLowerCase();
+        String rawName = stack.getHoverName().getString().toLowerCase();
         if (rawName.contains(cleanTarget)) {
             return true;
         }
@@ -2008,12 +2020,12 @@ public class AttackAura extends Module {
 
         if (mc.player != null) {
             mc.player.setSprinting(false);
-            if (mc.options != null && mc.options.sprintKey != null) {
-                mc.options.sprintKey.setPressed(false);
+            if (mc.options != null && mc.options.keySprint != null) {
+                mc.options.keySprint.setDown(false);
             }
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(new PlayerInput(false, false, false, false, false, false, false)));
-                mc.player.networkHandler.sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
+                mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
             }
         }
     }
@@ -2023,8 +2035,8 @@ public class AttackAura extends Module {
 
         swapSprintPaused = false;
         Sprint.popPause();
-        if (mc.player != null && mc.player.networkHandler != null && mc.player.input != null) {
-            mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(mc.player.input.playerInput));
+        if (mc.player != null && mc.player.connection != null && mc.player.input != null) {
+            mc.player.connection.send(new ServerboundPlayerInputPacket(mc.player.input.keyPresses));
         }
     }
 }

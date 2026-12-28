@@ -1,34 +1,34 @@
 package daunleak.base.manager.event_impl;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.manager.events.Event;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Arm;
-import net.minecraft.util.Hand;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
 
 public class RenderItemEvent extends Event {
-    private final MatrixStack matrix;
-    private final Hand hand;
-    private final Arm arm;
+    private final PoseStack matrix;
+    private final InteractionHand hand;
+    private final HumanoidArm arm;
 
-    public RenderItemEvent(MatrixStack matrix, Hand hand, Arm arm) {
+    public RenderItemEvent(PoseStack matrix, InteractionHand hand, HumanoidArm arm) {
         this.matrix = matrix;
         this.hand = hand;
         this.arm = arm;
     }
 
-    public MatrixStack getMatrix() {
+    public PoseStack getMatrix() {
         return matrix;
     }
 
-    public Hand getHand() {
+    public InteractionHand getHand() {
         return hand;
     }
 
-    public Arm getArm() {
+    public HumanoidArm getArm() {
         return arm;
     }
 
     public boolean isRightHand() {
-        return arm == Arm.RIGHT;
+        return arm == HumanoidArm.RIGHT;
     }
 }

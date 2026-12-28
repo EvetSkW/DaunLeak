@@ -9,8 +9,8 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.utils.player.MoveUtil;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 @ModuleInfo(
         name = "Sprint",
         desc = "Автоматический спринт",
@@ -19,7 +19,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 public class Sprint extends Module {
 
     public static Sprint INSTANCE = new Sprint();
-    private static final MinecraftClient CLIENT = MinecraftClient.getInstance();
+    private static final Minecraft CLIENT = Minecraft.getInstance();
     private final BooleanSetting keepInWater = new BooleanSetting("Сохранять в воде", true);
     private static long pauseUntilMs = 0L;
 
@@ -38,7 +38,7 @@ public class Sprint extends Module {
     private static long time = 0;
     private static int pauseDepth = 0;
     private static boolean restoreAfterPause = false;
-    private ClientPlayerEntity lastPlayer;
+    private LocalPlayer lastPlayer;
 
     @Override
     public void onEnable() {
@@ -61,7 +61,7 @@ public class Sprint extends Module {
             lastPlayer = null;
             resetPauseState();
             if (mc.options != null) {
-                mc.options.sprintKey.setPressed(false);
+                mc.options.keySprint.setDown(false);
             }
             return;
         }
@@ -74,32 +74,32 @@ public class Sprint extends Module {
 
         if (!isEnabled()) {
             if (pauseDepth == 0 && System.currentTimeMillis() >= time) {
-                if (mc.options != null && mc.options.sprintKey.isPressed() && MoveUtil.isMoving() &&
-                    mc.player.input != null && mc.player.input.playerInput.forward()) {
+                if (mc.options != null && mc.options.keySprint.isDown() && MoveUtil.isMoving() &&
+                    mc.player.input != null && mc.player.input.keyPresses.forward()) {
                     mc.player.setSprinting(true);
                 }
             }
             return;
         }
 
-        boolean inWater = mc.player.isTouchingWater() || mc.player.isSubmergedInWater() || mc.player.isSwimming();
+        boolean inWater = mc.player.isInWater() || mc.player.isUnderWater() || mc.player.isSwimming();
         boolean isMoving = MoveUtil.isMoving();
-        boolean movingForward = mc.player.input != null && mc.player.input.playerInput.forward();
+        boolean movingForward = mc.player.input != null && mc.player.input.keyPresses.forward();
 
         boolean shouldSprint = pauseDepth == 0
                 && System.currentTimeMillis() >= time
                 && sprinting
                 && isMoving
                 && movingForward
-                && !mc.player.isGliding()
-                && !mc.player.isSneaking()
-                && (mc.player.getHungerManager().getFoodLevel() > 6 || mc.player.getAbilities().allowFlying);
+                && !mc.player.isFallFlying()
+                && !mc.player.isShiftKeyDown()
+                && (mc.player.getFoodData().getFoodLevel() > 6 || mc.player.getAbilities().mayfly);
 
         if (inWater && keepInWater.getValue() && isMoving && pauseDepth == 0 && System.currentTimeMillis() >= time) {
             shouldSprint = true;
         }
 
-        mc.options.sprintKey.setPressed(shouldSprint);
+        mc.options.keySprint.setDown(shouldSprint);
         mc.player.setSprinting(shouldSprint);
     }
 
@@ -114,7 +114,7 @@ public class Sprint extends Module {
         sprinting = false;
 
         if (CLIENT.options != null) {
-            CLIENT.options.sprintKey.setPressed(false);
+            CLIENT.options.keySprint.setDown(false);
         }
 
         if (CLIENT.player != null) {
@@ -136,7 +136,7 @@ public class Sprint extends Module {
         if (restoreAfterPause || shouldRestoreAfterPause()) {
             sprinting = true;
             restoreAfterPause = false;
-            if (CLIENT.player != null && CLIENT.player.input != null && CLIENT.player.input.playerInput.forward()) {
+            if (CLIENT.player != null && CLIENT.player.input != null && CLIENT.player.input.keyPresses.forward()) {
                 CLIENT.player.setSprinting(true);
             }
         } else {
@@ -158,11 +158,11 @@ public class Sprint extends Module {
 
     private static boolean shouldRestoreAfterPause() {
         if (CLIENT.player != null && (CLIENT.player.isSprinting() ||
-            (CLIENT.player.input != null && CLIENT.player.input.playerInput.forward()))) {
+            (CLIENT.player.input != null && CLIENT.player.input.keyPresses.forward()))) {
             return true;
         }
 
-        if (CLIENT.options != null && CLIENT.options.sprintKey.isPressed()) {
+        if (CLIENT.options != null && CLIENT.options.keySprint.isDown()) {
             return true;
         }
 

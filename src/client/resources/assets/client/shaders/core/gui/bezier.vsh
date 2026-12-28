@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform DynamicTransforms {
     mat4 ModelViewMat;
@@ -10,18 +11,18 @@ layout(std140) uniform Projection {
     mat4 ProjMat;
 };
 
-in vec3 Position;
-in vec4 Color;
-in vec2 UV0;
-in ivec2 UV1;
-in ivec2 UV2;
-in float LineWidth;
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;
+layout(location = 2) in vec2 UV0;
+layout(location = 3) in ivec2 UV1;
+layout(location = 4) in ivec2 UV2;
+layout(location = 5) in float LineWidth;
 
-out vec4 vertexColor;
-out vec2 quadCoord;
-out float bodyThick;    // px (device)
-out float glowRadius;   // px (device)
-out float phase;        // 0..1 — пульс/дыхание линии
+layout(location = 0) out vec4 vertexColor;
+layout(location = 1) out vec2 quadCoord;
+layout(location = 2) out float bodyThick;    // px (device)
+layout(location = 3) out float glowRadius;   // px (device)
+layout(location = 4) out float phase;        // 0..1 — пульс/дыхание линии
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);

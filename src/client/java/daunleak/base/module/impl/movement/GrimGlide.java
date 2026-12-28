@@ -10,18 +10,18 @@ import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.ModeSetting;
 import daunleak.base.utils.other.TimerUtil;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.consume.UseAction;
-import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.phys.Vec3;
+import daunleak.base.utils.math.InputCodes;
 
 @ModuleInfo(
         name = "GrimGlide",
         desc = "Ну типо пиздуй нахуй",
         category = Category.MOVEMENT,
-        key = GLFW.GLFW_KEY_R
+        key = InputCodes.KEY_R
 )
 public class GrimGlide extends Module {
 
@@ -36,7 +36,7 @@ public class GrimGlide extends Module {
 
 
     public static boolean isGlideFlyActive() {
-        if (mc.player != null && mc.player.isGliding()) {
+        if (mc.player != null && mc.player.isFallFlying()) {
             return INSTANCE != null && INSTANCE.isEnabled();
         }
         return false;
@@ -45,24 +45,24 @@ public class GrimGlide extends Module {
     private static void blockEating() {
         if (mc.player != null) {
             if (mc.player.isUsingItem()) {
-                if (isConsumableUse(mc.player.getActiveItem().getUseAction())) {
-                    if (mc.interactionManager != null) {
-                        mc.interactionManager.stopUsingItem(mc.player);
+                if (isConsumableUse(mc.player.getUseItem().getUseAnimation())) {
+                    if (mc.gameMode != null) {
+                        mc.gameMode.releaseUsingItem(mc.player);
                     }
                 }
             }
-            mc.options.useKey.setPressed(false);
+            mc.options.keyUse.setDown(false);
         }
     }
 
-    private static boolean isConsumableUse(UseAction action) {
-        return action == UseAction.EAT || action == UseAction.DRINK;
+    private static boolean isConsumableUse(ItemUseAnimation action) {
+        return action == ItemUseAnimation.EAT || action == ItemUseAnimation.DRINK;
     }
 
     @EventHandler
     public void onPacket(EventPacket event) {
         if (mc.player != null && mode.is("Бесконечный RW")) {
-            if (event.getType() == EventPacket.Type.RECEIVE && event.getPacket() instanceof PlayerPositionLookS2CPacket) {
+            if (event.getType() == EventPacket.Type.RECEIVE && event.getPacket() instanceof ClientboundPlayerPositionPacket) {
                 flagTicks = 2;
             }
         }
@@ -80,27 +80,27 @@ public class GrimGlide extends Module {
 
     @EventHandler
     public void onMove(MoveEvent event) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
 
         if (mode.is("Бесконечный RW")) {
-            if (!mc.player.isGliding()) {
+            if (!mc.player.isFallFlying()) {
                 return;
             }
 
-            Vec3d oldVelocity = mc.player.getVelocity();
-            Vec3d lookVec = mc.player.getRotationVector(mc.player.getPitch(), mc.player.getYaw());
-            float pitchRad = mc.player.getPitch() * ((float) Math.PI / 180F);
+            Vec3 oldVelocity = mc.player.getDeltaMovement();
+            Vec3 lookVec = mc.player.calculateViewVector(mc.player.getXRot(), mc.player.getYRot());
+            float pitchRad = mc.player.getXRot() * ((float) Math.PI / 180F);
             double horizontalLook = Math.sqrt(lookVec.x * lookVec.x + lookVec.z * lookVec.z);
             double horizontalSpeed = Math.sqrt(oldVelocity.x * oldVelocity.x + oldVelocity.z * oldVelocity.z);
 
             double gravity = 0.08;
-            if (oldVelocity.y <= 0.0 && mc.player.hasStatusEffect(StatusEffects.SLOW_FALLING)) {
+            if (oldVelocity.y <= 0.0 && mc.player.hasEffect(MobEffects.SLOW_FALLING)) {
                 gravity = Math.min(0.08, 0.01);
             }
 
-            double pitchFactor = MathHelper.square(Math.cos(pitchRad));
+            double pitchFactor = Mth.square(Math.cos(pitchRad));
             oldVelocity = oldVelocity.add(0.0, gravity * (-1.0 + pitchFactor * 0.75), 0.0);
             if (oldVelocity.y < 0.0 && horizontalLook > 0.0) {
                 double lift = oldVelocity.y * -0.1 * pitchFactor;
@@ -108,7 +108,7 @@ public class GrimGlide extends Module {
             }
 
             if (pitchRad < 0.0F && horizontalLook > 0.0) {
-                double dive = horizontalSpeed * (-MathHelper.sin(pitchRad)) * 0.04;
+                double dive = horizontalSpeed * (-Mth.sin(pitchRad)) * 0.04;
                 oldVelocity = oldVelocity.add(-lookVec.x * dive / horizontalLook, dive * 3.2, -lookVec.z * dive / horizontalLook);
             }
 
@@ -119,7 +119,7 @@ public class GrimGlide extends Module {
                         (lookVec.z / horizontalLook * horizontalSpeed - oldVelocity.z) * 0.1);
             }
 
-            double yaw = Math.toRadians(mc.player.getYaw());
+            double yaw = Math.toRadians(mc.player.getYRot());
             double forwardX = -Math.sin(yaw);
             double forwardZ = Math.cos(yaw);
             if (flagTicks >= 1) {
@@ -130,10 +130,10 @@ public class GrimGlide extends Module {
                 event.setMovement(oldVelocity.multiply(0.3, 0.3, 0.3));
             }
         } else if (mode.is("SlimeWorld")) {
-            if (mc.player.isGliding()) {
+            if (mc.player.isFallFlying()) {
                 ++ticksTwo;
-                Vec3d pos = mc.player.getEntityPos();
-                float yaw = mc.player.getYaw();
+                Vec3 pos = mc.player.position();
+                float yaw = mc.player.getYRot();
                 double speedBase = 0.087;
                 double currentMotion = getPlayerSpeed();
                 double speedLimit = 100.0;
@@ -144,13 +144,13 @@ public class GrimGlide extends Module {
                 double dx = -Math.sin(Math.toRadians(yaw)) * speedBase;
                 double dz = Math.cos(Math.toRadians(yaw)) * speedBase;
                 float randomMultiplier = (float) (1.5 + Math.random() * 0.2);
-                mc.player.setVelocity(dx * randomMultiplier, mc.player.getVelocity().y - 0.02, dz * randomMultiplier);
+                mc.player.setDeltaMovement(dx * randomMultiplier, mc.player.getDeltaMovement().y - 0.02, dz * randomMultiplier);
                 if (glideTicks.finished(50.0f)) {
-                    mc.player.setPosition(pos.x + dx, pos.y, pos.z + dz);
+                    mc.player.setPos(pos.x + dx, pos.y, pos.z + dz);
                     glideTicks.reset();
                 }
 
-                mc.player.setVelocity(dx * randomMultiplier, mc.player.getVelocity().y + 0.016, dz * randomMultiplier);
+                mc.player.setDeltaMovement(dx * randomMultiplier, mc.player.getDeltaMovement().y + 0.016, dz * randomMultiplier);
                 if (event.getMovement() != null) {
                     event.setMovement(event.getMovement().add(dx, 0, dz));
                 }

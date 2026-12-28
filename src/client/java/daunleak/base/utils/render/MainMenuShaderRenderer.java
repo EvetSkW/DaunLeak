@@ -1,19 +1,18 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -21,13 +20,15 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public class MainMenuShaderRenderer {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/main_menu_grid");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/main_menu_grid");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/main_menu_grid");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/main_menu_grid");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/main_menu_grid");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/main_menu_grid");
 
     private static final Vector3f MODEL_OFFSET = new Vector3f(0, 0, 0);
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
@@ -35,15 +36,15 @@ public class MainMenuShaderRenderer {
     private static final float FIXED_GUI_SCALE = 2.0f;
     private static final int BUFFER_SIZE = 64;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("MainMenuGridData", UniformType.UNIFORM_BUFFER)
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -80,25 +81,25 @@ public class MainMenuShaderRenderer {
     }
 
     public void draw(float alpha) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) return;
-        double mouseX = client.mouse.getX() / client.getWindow().getScaleFactor();
-        double mouseY = client.mouse.getY() / client.getWindow().getScaleFactor();
+        double mouseX = client.mouseHandler.xpos() / client.getWindow().getGuiScale();
+        double mouseY = client.mouseHandler.ypos() / client.getWindow().getGuiScale();
         draw((float) mouseX, (float) mouseY, alpha);
     }
 
     public void draw(float mouseX, float mouseY, float alpha) {
         if (alpha <= 0.01f) return;
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getFramebuffer() == null || client.getWindow() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || daunleak.base.utils.render.RenderTargets.main(client) == null || client.getWindow() == null) return;
 
         ensureInitialized();
 
         DrawBatcher.flushPending();
 
-        int framebufferWidth = client.getWindow().getFramebufferWidth();
-        int framebufferHeight = client.getWindow().getFramebufferHeight();
+        int framebufferWidth = client.getWindow().getWidth();
+        int framebufferHeight = client.getWindow().getHeight();
         float fixedScreenWidth = framebufferWidth / FIXED_GUI_SCALE;
         float fixedScreenHeight = framebufferHeight / FIXED_GUI_SCALE;
         float elapsedSeconds = (float) (System.currentTimeMillis() - startTime) / 1000f;
@@ -139,7 +140,7 @@ public class MainMenuShaderRenderer {
         uploadAndDraw(client);
     }
 
-    private void uploadAndDraw(MinecraftClient client) {
+    private void uploadAndDraw(Minecraft client) {
         int size = dataBuffer.remaining();
         if (uniformBuffer == null || uniformBuffer.size() < size) {
             if (uniformBuffer != null) {
@@ -156,23 +157,23 @@ public class MainMenuShaderRenderer {
         encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .write(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "client:main_menu_grid_pass",
-                client.getFramebuffer().getColorAttachmentView(),
-                OptionalInt.empty(),
-                client.getFramebuffer().getDepthAttachmentView(),
+                daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView(),
+                Optional.empty(),
+                daunleak.base.utils.render.RenderTargets.main(client).getDepthTextureView(),
                 OptionalDouble.empty())) {
 
-            renderPass.setPipeline(PIPELINE);
-            renderPass.setVertexBuffer(0, dummyVertexBuffer);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            renderPass.setVertexBuffer(0, dummyVertexBuffer.slice());
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
             renderPass.setUniform("MainMenuGridData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            renderPass.draw(0, 6, 0, 1);
         }
     }
 

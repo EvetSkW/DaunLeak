@@ -9,11 +9,11 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Items;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "ElytraTarget",
@@ -36,8 +36,8 @@ public class ElytraTarget extends Module {
 
     public boolean isActive() {
         if (!isEnabled()) return false;
-        if (mc.player == null || mc.world == null) return false;
-        if (!hasElytraEquipped() || !mc.player.isGliding()) return false;
+        if (mc.player == null || mc.level == null) return false;
+        if (!hasElytraEquipped() || !mc.player.isFallFlying()) return false;
 
         LivingEntity target = AttackAura.target;
         if (target == null || !target.isAlive()) return false;
@@ -52,37 +52,37 @@ public class ElytraTarget extends Module {
         LivingEntity target = AttackAura.target;
         if (target == null) return;
 
-        Vec3d targetPos;
+        Vec3 targetPos;
         if (usePredict.getValue() && ElytraPredict.get().isEnabled() && ElytraPredict.get().canPredict(target)) {
             targetPos = ElytraPredict.get().getPredictedPosition(target);
         } else {
-            targetPos = new Vec3d(target.getX(), target.getY() + target.getHeight() * 0.5, target.getZ());
+            targetPos = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
         }
 
-        Vec3d diff = targetPos.subtract(new Vec3d(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ()));
+        Vec3 diff = targetPos.subtract(new Vec3(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ()));
         double dx = diff.x;
         double dy = diff.y;
         double dz = diff.z;
         double distXZ = Math.sqrt(dx * dx + dz * dz);
 
-        float targetYaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float targetPitch = (float) (-(MathHelper.atan2(dy, distXZ) * (180.0 / Math.PI)));
+        float targetYaw = (float) (Mth.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        float targetPitch = (float) (-(Mth.atan2(dy, distXZ) * (180.0 / Math.PI)));
 
         if (!pitchAssist.getValue()) {
-            targetPitch = mc.player.getPitch();
+            targetPitch = mc.player.getXRot();
         }
 
-        Vec3d lookVector = getVectorForRotation(targetPitch, targetYaw);
+        Vec3 lookVector = getVectorForRotation(targetPitch, targetYaw);
         float pitchRadians = targetPitch * ((float) Math.PI / 180.0f);
 
-        Vec3d motion = mc.player.getVelocity();
+        Vec3 motion = mc.player.getDeltaMovement();
 
         double d0 = 0.08;
         double d1 = Math.sqrt(lookVector.x * lookVector.x + lookVector.z * lookVector.z);
         double d3 = Math.sqrt(motion.x * motion.x + motion.z * motion.z);
         double d4 = lookVector.length();
 
-        float f1 = MathHelper.cos(pitchRadians);
+        float f1 = Mth.cos(pitchRadians);
         f1 = (float) ((double) f1 * f1 * Math.min(1.0, d4 / 0.4));
 
         motion = motion.add(0.0, d0 * (-1.0 + (double) f1 * 0.75), 0.0);
@@ -93,7 +93,7 @@ public class ElytraTarget extends Module {
         }
 
         if (pitchRadians < 0.0f && d1 > 0.0) {
-            double d9 = d3 * (double) (-MathHelper.sin(pitchRadians)) * 0.04;
+            double d9 = d3 * (double) (-Mth.sin(pitchRadians)) * 0.04;
             motion = motion.add(-lookVector.x * d9 / d1, d9 * 3.2, -lookVector.z * d9 / d1);
         }
 
@@ -102,23 +102,23 @@ public class ElytraTarget extends Module {
         }
 
         float mult = speedMultiplier.getValue().floatValue();
-        motion = new Vec3d(motion.x * 0.99f * mult, motion.y * 0.98f, motion.z * 0.99f * mult);
+        motion = new Vec3(motion.x * 0.99f * mult, motion.y * 0.98f, motion.z * 0.99f * mult);
 
         event.setMovement(motion);
-        mc.player.setVelocity(motion);
+        mc.player.setDeltaMovement(motion);
     }
 
-    public static Vec3d getVectorForRotation(float pitch, float yaw) {
+    public static Vec3 getVectorForRotation(float pitch, float yaw) {
         float f = pitch * ((float) Math.PI / 180.0f);
         float f1 = -yaw * ((float) Math.PI / 180.0f);
-        float f2 = MathHelper.cos(f1);
-        float f3 = MathHelper.sin(f1);
-        float f4 = MathHelper.cos(f);
-        float f5 = MathHelper.sin(f);
-        return new Vec3d(f3 * f4, -f5, f2 * f4);
+        float f2 = Mth.cos(f1);
+        float f3 = Mth.sin(f1);
+        float f4 = Mth.cos(f);
+        float f5 = Mth.sin(f);
+        return new Vec3(f3 * f4, -f5, f2 * f4);
     }
 
     private boolean hasElytraEquipped() {
-        return mc.player != null && mc.player.getEquippedStack(EquipmentSlot.CHEST).isOf(Items.ELYTRA);
+        return mc.player != null && mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
     }
 }

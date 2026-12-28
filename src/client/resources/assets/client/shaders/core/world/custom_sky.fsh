@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 layout(std140) uniform SadnesCustomSky {
     vec3 TintColor;
@@ -22,8 +23,8 @@ layout(std140) uniform SadnesCustomSky {
     float MeteorGlow;
 };
 
-in vec3 skyDir;
-out vec4 fragColor;
+layout(location = 0) in vec3 skyDir;
+layout(location = 0) out vec4 fragColor;
 
 float hash31(vec3 p) {
     p = fract(p * 0.1031);

@@ -8,9 +8,8 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.other.SoundUtil;
-import net.minecraft.client.MinecraftClient;
-
 import java.io.File;
+import net.minecraft.client.Minecraft;
 
 @ModuleInfo(
         name = "HitSound",
@@ -27,7 +26,7 @@ public class HitSound extends Module {
 
     @EventHandler
     public void onEvent(AttackEvent event) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (event.getTarget() == null) return;
 
         float vol = volume.getValue() / 100.0F;
@@ -45,9 +44,9 @@ public class HitSound extends Module {
     }
 
     public static File getSoundsDir() {
-        File dir = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+        File dir = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
         if (!dir.exists()) {
-            File alt = new File(MinecraftClient.getInstance().runDirectory, "Exclusive/sounds");
+            File alt = new File(Minecraft.getInstance().gameDirectory, "Exclusive/sounds");
             if (alt.exists()) {
                 return alt;
             }

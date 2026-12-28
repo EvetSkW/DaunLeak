@@ -2,7 +2,7 @@ package daunleak.base.utils.render;
 
 import daunleak.base.utils.render.font.FontRenderer;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
@@ -118,13 +118,13 @@ public class Render2D {
         inOverlayMode = false;
     }
 
-    public static void drawSprite(Sprite sprite, float x, float y, float width, float height, int color, boolean pixelPerfect) {
+    public static void drawSprite(TextureAtlasSprite sprite, float x, float y, float width, float height, int color, boolean pixelPerfect) {
         if (sprite == null || width == 0 || height == 0) return;
 
         float smoothness = pixelPerfect ? 1f : 0f;
-        texture(sprite.getAtlasId(), x, y, width, height,
-                sprite.getMinU(), sprite.getMinV(),
-                sprite.getMaxU(), sprite.getMaxV(),
+        texture(sprite.atlasLocation(), x, y, width, height,
+                sprite.getU0(), sprite.getV0(),
+                sprite.getU1(), sprite.getV1(),
                 color, smoothness, 0f);
     }
 

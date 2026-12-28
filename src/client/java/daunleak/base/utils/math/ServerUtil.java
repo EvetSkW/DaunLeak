@@ -5,9 +5,14 @@ import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.taskript.StopWatch;
 import lombok.Getter;
 import lombok.experimental.UtilityClass;
-import net.minecraft.network.packet.s2c.play.WorldTimeUpdateS2CPacket;
-import net.minecraft.scoreboard.*;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
+import net.minecraft.world.scores.*;
+import net.minecraft.util.Mth;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
 import org.apache.commons.lang3.StringUtils;
 
 @Getter
@@ -31,33 +36,33 @@ public class ServerUtil implements IMinecraft {
 
     public void packet(EventPacket e) {
         switch (e.getPacket()) {
-            case WorldTimeUpdateS2CPacket time -> {
+            case ClientboundSetTimePacket time -> {
                 long nanoTime = System.nanoTime();
 
                 float maxTPS = 20;
                 float rawTPS = maxTPS * (1e9f / (nanoTime - timestamp));
 
-                TPS = MathHelper.clamp(rawTPS, 0, maxTPS);
+                TPS = Mth.clamp(rawTPS, 0, maxTPS);
                 timestamp = nanoTime;
             }
             default -> {}
         }
     }
-    public boolean nullCheck() {return mc.player == null || mc.world == null;}
+    public boolean nullCheck() {return mc.player == null || mc.level == null;}
 
     public String getIp() {
-        if (mc.getCurrentServerEntry() != null && mc.getCurrentServerEntry().address != null) {
-            return mc.getCurrentServerEntry().address.toLowerCase();
+        if (mc.getCurrentServer() != null && mc.getCurrentServer().ip != null) {
+            return mc.getCurrentServer().ip.toLowerCase();
         }
-        if (mc.getNetworkHandler() != null && mc.getNetworkHandler().getServerInfo() != null && mc.getNetworkHandler().getServerInfo().address != null) {
-            return mc.getNetworkHandler().getServerInfo().address.toLowerCase();
+        if (mc.getConnection() != null && mc.getConnection().getServerData() != null && mc.getConnection().getServerData().ip != null) {
+            return mc.getConnection().getServerData().ip.toLowerCase();
         }
         return "";
     }
 
     public String getBrand() {
-        if (mc.getNetworkHandler() != null && mc.getNetworkHandler().getBrand() != null) {
-            return mc.getNetworkHandler().getBrand().toLowerCase();
+        if (mc.getConnection() != null && mc.getConnection().serverBrand() != null) {
+            return mc.getConnection().serverBrand().toLowerCase();
         }
         return "";
     }
@@ -79,7 +84,7 @@ public class ServerUtil implements IMinecraft {
     }
 
     private String getServer() {
-        if (nullCheck() || mc.getNetworkHandler() == null || mc.getNetworkHandler().getServerInfo() == null || mc.getNetworkHandler().getBrand() == null) return "Vanilla";
+        if (nullCheck() || mc.getConnection() == null || mc.getConnection().getServerData() == null || mc.getConnection().serverBrand() == null) return "Vanilla";
         String serverIp = getIp();
         String brand = getBrand();
 
@@ -92,8 +97,8 @@ public class ServerUtil implements IMinecraft {
     }
 
     private int getAnarchyMode() {
-        Scoreboard scoreboard = mc.world.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        Scoreboard scoreboard = mc.level.getScoreboard();
+        Objective objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
         switch (server) {
             case "FunTime" -> {
                 if (objective != null) {
@@ -102,8 +107,8 @@ public class ServerUtil implements IMinecraft {
                 }
             }
             case "HolyWorld" -> {
-                for (ScoreboardEntry scoreboardEntry : scoreboard.getScoreboardEntries(objective)) {
-                    String text = Team.decorateName(scoreboard.getScoreHolderTeam(scoreboardEntry.owner()), scoreboardEntry.name()).getString();
+                for (PlayerScoreEntry scoreboardEntry : scoreboard.listPlayerScores(objective)) {
+                    String text = PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(scoreboardEntry.owner()), scoreboardEntry.ownerName()).getString();
                     if (!text.isEmpty()) {
                         String string = StringUtils.substringBetween(text, "#", " -◆-");
                         if (string != null && !string.isEmpty()) return Integer.parseInt(string.replace(" 1.20", ""));
@@ -119,16 +124,16 @@ public class ServerUtil implements IMinecraft {
     }
 
     private boolean inPvp() {
-        return mc.inGameHud.getBossBarHud().bossBars.values().stream().map(c -> c.getName().getString().toLowerCase()).anyMatch(s -> s.contains("pvp") || s.contains("пвп"));
+        return mc.gui.hud.getBossOverlay().events.values().stream().map(c -> c.getName().getString().toLowerCase()).anyMatch(s -> s.contains("pvp") || s.contains("пвп"));
     }
 
     private boolean inPvpEnd() {
-        return mc.inGameHud.getBossBarHud().bossBars.values().stream().map(c -> c.getName().getString().toLowerCase())
+        return mc.gui.hud.getBossOverlay().events.values().stream().map(c -> c.getName().getString().toLowerCase())
                 .anyMatch(s -> (s.contains("pvp") || s.contains("пвп")) && (s.contains("0") || s.contains("1")));
     }
 
     public String getWorldType() {
-        return mc.world.getRegistryKey().getValue().getPath();
+        return mc.level.dimension().identifier().getPath();
     }
 
     public boolean isConnectedToServer(String serverName) {

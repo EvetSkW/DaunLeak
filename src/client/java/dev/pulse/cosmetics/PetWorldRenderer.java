@@ -1,64 +1,42 @@
-/*
- * Decompiled with CFR 0.152.
- * 
- * Could not load the following classes:
- *  net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext
- *  net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents
- *  net.minecraft.client.MinecraftClient
- *  net.minecraft.client.network.AbstractClientPlayerEntity
- *  net.minecraft.client.render.WorldRenderer
- *  net.minecraft.client.util.math.MatrixStack
- *  net.minecraft.util.math.BlockPos
- *  net.minecraft.util.math.Position
- *  net.minecraft.util.math.RotationAxis
- *  net.minecraft.util.math.Vec3d
- *  net.minecraft.world.BlockRenderView
- *  org.joml.Quaternionfc
- */
 package dev.pulse.cosmetics;
 
-import dev.pulse.cosmetics.CosmeticCategory;
-import dev.pulse.cosmetics.CosmeticDisplaySettings;
-import dev.pulse.cosmetics.CosmeticEntry;
-import dev.pulse.cosmetics.CosmeticKind;
-import dev.pulse.cosmetics.CosmeticSelection;
-import dev.pulse.cosmetics.PetMovementTracker;
-import dev.pulse.cosmetics.PulseOnlineCosmetics;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import daunleak.base.utils.render.MultiBufferSource;
 import dev.pulse.cosmetics.pulserender.PulseGeoRenderer;
 import dev.pulse.cosmetics.pulserender.PulseSourceModelLoader;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Position;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockRenderView;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionfc;
 
 public final class PetWorldRenderer {
     private static final long START_NANOS = System.nanoTime();
 
     public static void register() {
-        WorldRenderEvents.AFTER_ENTITIES.register(context -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player == null || client.world == null) {
-                return;
-            }
-            for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
-                PetWorldRenderer.renderPet(context, client, player);
-            }
-        });
+        LevelRenderEvents.COLLECT_SUBMITS.register(PetWorldRenderer::renderPets);
     }
 
-    private static void renderPet(WorldRenderContext context, MinecraftClient client, AbstractClientPlayerEntity player) {
+    private static void renderPets(LevelRenderContext context) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null) {
+            return;
+        }
+        MultiBufferSource.BufferSource providers = MultiBufferSource.from(context.submitNodeCollector());
+        for (AbstractClientPlayer player : client.level.players()) {
+            renderPet(context, providers, client, player);
+        }
+        providers.endBatch();
+    }
+
+    private static void renderPet(LevelRenderContext context, MultiBufferSource.BufferSource providers, Minecraft client, AbstractClientPlayer player) {
         if (player.isInvisible()) {
             return;
         }
-        if (player == client.player && client.options.getPerspective().isFirstPerson() && !CosmeticDisplaySettings.showOwnPetFirstPerson()) {
+        if (player == client.player && client.options.getCameraType().isFirstPerson() && !CosmeticDisplaySettings.showOwnPetFirstPerson()) {
             return;
         }
         CosmeticEntry entry = PulseOnlineCosmetics.getInstance().entryForEntity(player.getId(), CosmeticCategory.PET);
@@ -69,41 +47,29 @@ public final class PetWorldRenderer {
         if (placement == null) {
             return;
         }
-        float tickDelta = client.getRenderTickCounter().getTickProgress(false);
-        Vec3d pos = player.getLerpedPos(tickDelta);
-        Vec3d camera = client.gameRenderer.getCamera().getCameraPos();
-        MatrixStack matrices = context.matrices();
-        matrices.push();
+        float tickDelta = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        Vec3 pos = player.getPosition(tickDelta);
+        Vec3 camera = client.gameRenderer.mainCamera().position();
+        PoseStack matrices = context.poseStack();
+        matrices.pushPose();
         matrices.translate(pos.x - camera.x, pos.y - camera.y, pos.z - camera.z);
-        matrices.multiply((Quaternionfc)RotationAxis.POSITIVE_Y.rotationDegrees(-player.getLerpedYaw(tickDelta)));
-        matrices.translate(placement.x(), player.getHeight() - placement.y(), placement.z());
+        matrices.rotate((Quaternionfc) Axis.YP.rotationDegrees(-player.getYRot(tickDelta)));
+        matrices.translate(placement.x(), player.getBbHeight() - placement.y(), placement.z());
         switch (entry.id()) {
-            case 45: 
-            case 46: 
-            case 90: {
-                matrices.translate(0.0, -3.0, 0.0);
-                break;
-            }
-            case 133: {
-                matrices.translate(-1.0, -0.5, 0.0);
-                break;
-            }
-            case 134: 
-            case 135: {
-                matrices.translate(-1.0, 0.0, 0.0);
-                break;
-            }
-            case 132: {
-                matrices.translate(0.0, -2.0, 0.0);
-                break;
+            case 45, 46, 90 -> matrices.translate(0.0, -3.0, 0.0);
+            case 133 -> matrices.translate(-1.0, -0.5, 0.0);
+            case 134, 135 -> matrices.translate(-1.0, 0.0, 0.0);
+            case 132 -> matrices.translate(0.0, -2.0, 0.0);
+            default -> {
             }
         }
-        float time = (float)((double)(System.nanoTime() - START_NANOS) / 1.0E9);
-        PulseGeoRenderer.renderPet(entry, matrices, context.consumers(), WorldRenderer.getLightmapCoordinates((BlockRenderView)client.world, (BlockPos)BlockPos.ofFloored((Position)pos)), player.isGliding(), player.isSwimming(), player.isSneaking(), PetMovementTracker.isMoving(player), time);
-        matrices.pop();
+        float time = (float) ((System.nanoTime() - START_NANOS) / 1.0E9);
+        int brightness = client.level.getRawBrightness(BlockPos.containing(pos), 15);
+        int light = (brightness << 20) | (brightness << 4);
+        PulseGeoRenderer.renderPet(entry, matrices, providers, light, player.isFallFlying(), player.isSwimming(), player.isShiftKeyDown(), PetMovementTracker.isMoving(player), time);
+        matrices.popPose();
     }
 
     private PetWorldRenderer() {
     }
 }
-

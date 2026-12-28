@@ -8,16 +8,14 @@ import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.player.Spectator;
-
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.entity.Entity;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.entity.Entity;
 
 public class SpecCommand extends Command implements IMinecraft {
 
@@ -32,14 +30,14 @@ public class SpecCommand extends Command implements IMinecraft {
 
     @Override
     public void execute(String[] args) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (args.length == 0) {
             if (Spectator.isActive()) {
                 stop();
                 return;
             }
-            Entity looked = mc.targetedEntity;
+            Entity looked = mc.crosshairPickEntity;
             if (looked == null || looked == mc.player) {
                 ChatUtils.addChatMessage("§cПосмотрите на сущность или укажите ник: §f.spec <ник>");
                 return;
@@ -95,9 +93,9 @@ public class SpecCommand extends Command implements IMinecraft {
     @Override
     public List<String> getSuggestions(String subPrefix) {
         String prefix = subPrefix.toLowerCase(Locale.ROOT);
-        Stream<String> names = mc.world == null
+        Stream<String> names = mc.level == null
                 ? Stream.empty()
-                : mc.world.getPlayers().stream()
+                : mc.level.players().stream()
                     .filter(p -> p != mc.player)
                     .map(p -> p.getName().getString());
 
@@ -144,22 +142,22 @@ public class SpecCommand extends Command implements IMinecraft {
     private Entity find(String query) {
         String lower = query.toLowerCase(Locale.ROOT);
 
-        for (AbstractClientPlayerEntity player : mc.world.getPlayers()) {
+        for (AbstractClientPlayer player : mc.level.players()) {
             if (player == mc.player) continue;
             if (player.getName().getString().equalsIgnoreCase(query)) return player;
         }
-        for (AbstractClientPlayerEntity player : mc.world.getPlayers()) {
+        for (AbstractClientPlayer player : mc.level.players()) {
             if (player == mc.player) continue;
             if (player.getName().getString().toLowerCase(Locale.ROOT).startsWith(lower)) return player;
         }
 
         try {
-            Entity byId = mc.world.getEntityById(Integer.parseInt(query));
+            Entity byId = mc.level.getEntity(Integer.parseInt(query));
             if (byId != null && byId != mc.player) return byId;
         } catch (NumberFormatException ignored) {
         }
 
-        for (Entity entity : mc.world.getEntities()) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity == mc.player) continue;
             if (entity.getName().getString().toLowerCase(Locale.ROOT).startsWith(lower)) return entity;
         }
@@ -167,9 +165,9 @@ public class SpecCommand extends Command implements IMinecraft {
     }
 
     private void cycle(int direction) {
-        List<Entity> candidates = new ArrayList<>(mc.world.getPlayers().stream()
+        List<Entity> candidates = new ArrayList<>(mc.level.players().stream()
                 .filter(p -> p != mc.player)
-                .sorted(Comparator.comparingDouble(p -> p.squaredDistanceTo(mc.player)))
+                .sorted(Comparator.comparingDouble(p -> p.distanceToSqr(mc.player)))
                 .collect(Collectors.toList()));
 
         if (candidates.isEmpty()) {

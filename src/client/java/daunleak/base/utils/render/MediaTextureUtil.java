@@ -1,18 +1,17 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
 import javax.imageio.ImageIO;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 
 public final class MediaTextureUtil {
 
-    public static final Identifier ARTWORK_ID = Identifier.of("client", "media/artwork");
+    public static final Identifier ARTWORK_ID = Identifier.fromNamespaceAndPath("client", "media/artwork");
 
     private static byte[] lastArtwork = new byte[0];
     private static boolean registered;
@@ -35,7 +34,7 @@ public final class MediaTextureUtil {
         }
 
         byte[] finalPng = png;
-        MinecraftClient.getInstance().execute(() -> upload(finalPng));
+        Minecraft.getInstance().execute(() -> upload(finalPng));
     }
 
     private static void upload(byte[] png) {
@@ -51,13 +50,13 @@ public final class MediaTextureUtil {
             NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, w, h, false);
             for (int y = 0; y < h; y++) {
                 for (int x = 0; x < w; x++) {
-                    nativeImage.setColorArgb(x, y, image.getRGB(x, y));
+                    nativeImage.setPixel(x, y, image.getRGB(x, y));
                 }
             }
 
-            NativeImageBackedTexture backed = new NativeImageBackedTexture(() -> ARTWORK_ID.toString(), nativeImage);
+            DynamicTexture backed = new DynamicTexture(() -> ARTWORK_ID.toString(), nativeImage);
             backed.upload();
-            MinecraftClient.getInstance().getTextureManager().registerTexture(ARTWORK_ID, backed);
+            Minecraft.getInstance().getTextureManager().register(ARTWORK_ID, backed);
             registered = true;
         } catch (Exception ignored) {
             registered = false;

@@ -1,11 +1,12 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D Sampler0;
 
-in vec2 texCoord0;
-flat in float blurOffset;
+layout(location = 0) in vec2 texCoord0;
+layout(location = 1) flat in float blurOffset;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // Dual-Kawase DOWN: цель вдвое меньше источника (настоящая пирамида, UV 1:1).
 // Ядро меряется в текселях ИСТОЧНИКА, blurOffset — множитель ширины.

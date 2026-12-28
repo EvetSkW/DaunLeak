@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.15.5'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
 }
 
@@ -71,12 +71,11 @@ def kotlinxSerialization = "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    compileOnly 'org.projectlombok:lombok:1.18.30'
-    annotationProcessor 'org.projectlombok:lombok:1.18.30'
+    compileOnly 'org.projectlombok:lombok:1.18.48'
+    annotationProcessor 'org.projectlombok:lombok:1.18.48'
 
     // JLayer для воспроизведения MP3
     implementation 'javazoom:jlayer:1.0.1'
@@ -87,17 +86,17 @@ dependencies {
     include 'org.luaj:luaj-jse:3.0.1'
 
     if (bundleLibsInJar) {
-        modImplementation include(mediaPlayerInfo)
-        modImplementation include(kotlinStdlib)
-        modImplementation include(kotlinxSerialization)
+        implementation include(mediaPlayerInfo)
+        implementation include(kotlinStdlib)
+        implementation include(kotlinxSerialization)
     } else {
         compileOnly mediaPlayerInfo
         compileOnly kotlinStdlib
         compileOnly kotlinxSerialization
 
-        modLocalRuntime mediaPlayerInfo
-        modLocalRuntime kotlinStdlib
-        modLocalRuntime kotlinxSerialization
+        runtimeOnly mediaPlayerInfo
+        runtimeOnly kotlinStdlib
+        runtimeOnly kotlinxSerialization
     }
 }
 
@@ -113,9 +112,9 @@ tasks.register('copyRuntimeLibs', Copy) {
 
 tasks.register('copyModRuntimeToMods', Copy) {
     group = 'build'
-    description = 'Копирует modLocalRuntime в mods/ (только bundle_libs_in_jar=false)'
+    description = 'Копирует runtimeOnly в mods/ (только bundle_libs_in_jar=false)'
     onlyIf { !bundleLibsInJar }
-    from(configurations.modLocalRuntime)
+    from(configurations.runtimeOnly)
     into('mods')
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
@@ -126,7 +125,7 @@ if (!bundleLibsInJar) {
     }
 }
 
-processResources {
+tasks.withType(ProcessResources).configureEach {
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.client_minecraft_version
     inputs.property "loader_version", project.loader_version
@@ -139,7 +138,7 @@ processResources {
     }
 }
 
-def targetJavaVersion = 21
+def targetJavaVersion = 25
 tasks.withType(JavaCompile).configureEach {
     it.options.encoding = "UTF-8"
     if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {

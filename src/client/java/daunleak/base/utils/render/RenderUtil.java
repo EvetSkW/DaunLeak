@@ -4,8 +4,8 @@ import daunleak.base.Client;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.colors.ColorUtil;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 
 import java.awt.*;
@@ -82,10 +82,10 @@ public class RenderUtil implements IMinecraft {
         public static void textureCover(Identifier id, float x, float y, float width, float height, float radius, int color) {
             float u0 = 0f, v0 = 0f, u1 = 1f, v1 = 1f;
             try {
-                net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
-                net.minecraft.client.texture.AbstractTexture tex = client.getTextureManager().getTexture(id);
-                if (tex != null && tex.getGlTexture() != null) {
-                    com.mojang.blaze3d.textures.GpuTexture gpu = tex.getGlTexture();
+                net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+                net.minecraft.client.renderer.texture.AbstractTexture tex = client.getTextureManager().getTexture(id);
+                if (tex != null && tex.getTexture() != null) {
+                    com.mojang.renderpearl.api.textures.GpuTexture gpu = tex.getTexture();
                     float imgW = gpu.getWidth(0);
                     float imgH = gpu.getHeight(0);
                     if (imgW > 0 && imgH > 0 && width > 0 && height > 0) {
@@ -140,7 +140,7 @@ public class RenderUtil implements IMinecraft {
             Draw.textureRadii(id, x, y, width, height, topLeft, topRight, bottomRight, bottomLeft, color);
         }
 
-        public static void drawTexture(DrawContext context, Identifier id,
+        public static void drawTexture(GuiGraphicsExtractor context, Identifier id,
                                        float x, float y, float width, float height,
                                        float u, float v, float regionWidth, float regionHeight,
                                        float textureWidth, float textureHeight,
@@ -149,7 +149,7 @@ public class RenderUtil implements IMinecraft {
                     textureWidth, textureHeight, color, 0f);
         }
 
-        public static void drawTexture(DrawContext context, Identifier id,
+        public static void drawTexture(GuiGraphicsExtractor context, Identifier id,
                                        float x, float y, float width, float height,
                                        float u, float v, float regionWidth, float regionHeight,
                                        float textureWidth, float textureHeight,
@@ -246,7 +246,7 @@ public class RenderUtil implements IMinecraft {
             Draw.gradientRect(x, y, width, height, colors, topLeft, topRight, bottomRight, bottomLeft);
         }
 
-        public static void roundedCircleProgress(DrawContext context, float centerX, float centerY,
+        public static void roundedCircleProgress(GuiGraphicsExtractor context, float centerX, float centerY,
                                                  float radius, float thickness, float progress,
                                                  int backgroundColor, int startColor, int endColor) {
             progress = Math.max(0F, Math.min(1F, progress));

@@ -1,15 +1,5 @@
 package daunleak.base.display.interfaceimpl;
 
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix3x2fStack;
 import daunleak.base.Client;
 import daunleak.base.manager.event_impl.EventDisplay;
@@ -32,6 +22,16 @@ import daunleak.base.utils.render.font.Font;
 import daunleak.base.utils.render.font.Fonts;
 
 import java.util.*;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 public class Notify implements element {
 
@@ -62,7 +62,7 @@ public class Notify implements element {
     private static float ITEM_BASE_W = 12F * S;
 
     public void onTick(BooleanSetting notifModules, BooleanSetting notifArmor, BooleanSetting notifEffects) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         Collection<Module> allMods = Client.get().moduleManager().values();
         if (!moduleStatesInitialized) {
@@ -86,12 +86,12 @@ public class Notify implements element {
         if (notifArmor.getValue()) {
             EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
             for (EquipmentSlot slot : slots) {
-                ItemStack stack = mc.player.getEquippedStack(slot);
+                ItemStack stack = mc.player.getItemBySlot(slot);
                 if (stack.isEmpty() || stack.getMaxDamage() == 0) {
                     armorNotified.remove(slot);
                     continue;
                 }
-                float dur = 1f - (float) stack.getDamage() / stack.getMaxDamage();
+                float dur = 1f - (float) stack.getDamageValue() / stack.getMaxDamage();
                 if (dur <= 0.2f && !armorNotified.contains(slot)) {
                     armorNotified.add(slot);
                     NotificationManager.send("Броня сломается!", NotificationManager.Type.WARNING);
@@ -102,9 +102,9 @@ public class Notify implements element {
         }
 
         if (notifEffects.getValue()) {
-            for (StatusEffectInstance inst : mc.player.getStatusEffects()) {
-                String name = inst.getEffectType().value().getName().getString();
-                Identifier tex = getEffectTexture(inst.getEffectType());
+            for (MobEffectInstance inst : mc.player.getActiveEffects()) {
+                String name = inst.getEffect().value().getDisplayName().getString();
+                Identifier tex = getEffectTexture(inst.getEffect());
                 if (inst.getDuration() <= 200 && !notifiedEffectExpiry.contains(name)) {
                     notifiedEffectExpiry.add(name);
                     NotificationManager.send(name + " заканчивается!", NotificationManager.Type.EFFECT, tex, 4000);
@@ -148,46 +148,46 @@ public class Notify implements element {
         String lower = e.text.toLowerCase(Locale.ROOT);
 
         if (mc.player != null) {
-            for (int i = 0; i < mc.player.getInventory().size(); i++) {
-                ItemStack invStack = mc.player.getInventory().getStack(i);
+            for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+                ItemStack invStack = mc.player.getInventory().getItem(i);
                 if (invStack.isEmpty()) continue;
-                String invName = invStack.getName().getString().toLowerCase(Locale.ROOT);
+                String invName = invStack.getHoverName().getString().toLowerCase(Locale.ROOT);
                 if (!invName.isEmpty() && (lower.contains(invName) || invName.contains(lower))) {
                     return invStack;
                 }
             }
         }
 
-        if (lower.contains("дезориентаци")) return new ItemStack(net.minecraft.item.Items.ENDER_EYE);
-        if (lower.contains("трапк")) return new ItemStack(net.minecraft.item.Items.NETHERITE_SCRAP);
-        if (lower.contains("пласт")) return new ItemStack(net.minecraft.item.Items.DRIED_KELP);
-        if (lower.contains("явная пыль") || lower.contains("пыли") || lower.contains("пыль")) return new ItemStack(net.minecraft.item.Items.SUGAR);
-        if (lower.contains("заморозк") || lower.contains("снег")) return new ItemStack(net.minecraft.item.Items.SNOWBALL);
-        if (lower.contains("божья") || lower.contains("аур")) return new ItemStack(net.minecraft.item.Items.PHANTOM_MEMBRANE);
+        if (lower.contains("дезориентаци")) return new ItemStack(net.minecraft.world.item.Items.ENDER_EYE);
+        if (lower.contains("трапк")) return new ItemStack(net.minecraft.world.item.Items.NETHERITE_SCRAP);
+        if (lower.contains("пласт")) return new ItemStack(net.minecraft.world.item.Items.DRIED_KELP);
+        if (lower.contains("явная пыль") || lower.contains("пыли") || lower.contains("пыль")) return new ItemStack(net.minecraft.world.item.Items.SUGAR);
+        if (lower.contains("заморозк") || lower.contains("снег")) return new ItemStack(net.minecraft.world.item.Items.SNOWBALL);
+        if (lower.contains("божья") || lower.contains("аур")) return new ItemStack(net.minecraft.world.item.Items.PHANTOM_MEMBRANE);
         if (lower.contains("гнев")) return ServerAssistant.createPotionStack(0xFF5555);
         if (lower.contains("ассасин")) return ServerAssistant.createPotionStack(0xFF55FF);
         if (lower.contains("снотвор")) return ServerAssistant.createPotionStack(0x5555FF);
         if (lower.contains("радиаци")) return ServerAssistant.createPotionStack(0x55FF55);
         if (lower.contains("палладин") || lower.contains("паладин")) return ServerAssistant.createPotionStack(0x55FFFF);
         if (lower.contains("святая") || lower.contains("святой")) return ServerAssistant.createPotionStack(0xFFFFFF);
-        if (lower.contains("смерч")) return new ItemStack(net.minecraft.item.Items.FIRE_CHARGE);
-        if (lower.contains("арбалет")) return new ItemStack(net.minecraft.item.Items.CROSSBOW);
-        if (lower.contains("заряд ветра") || lower.contains("ветра")) return new ItemStack(net.minecraft.item.Items.WIND_CHARGE);
-        if (lower.contains("перышко") || lower.contains("перо")) return new ItemStack(net.minecraft.item.Items.FEATHER);
-        if (lower.contains("ливалка с платформой")) return new ItemStack(net.minecraft.item.Items.CLAY);
-        if (lower.contains("ливалка") || lower.contains("магма")) return new ItemStack(net.minecraft.item.Items.MAGMA_CREAM);
-        if (lower.contains("опыт")) return new ItemStack(net.minecraft.item.Items.EXPERIENCE_BOTTLE);
-        if (lower.contains("хорус")) return new ItemStack(net.minecraft.item.Items.CHORUS_FRUIT);
-        if (lower.contains("перл")) return new ItemStack(net.minecraft.item.Items.ENDER_PEARL);
-        if (lower.contains("фейерверк")) return new ItemStack(net.minecraft.item.Items.FIREWORK_ROCKET);
-        if (lower.contains("элитр")) return new ItemStack(net.minecraft.item.Items.ELYTRA);
-        if (lower.contains("тотем")) return new ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING);
-        if (lower.contains("золотое яблоко") || lower.contains("гэппл")) return new ItemStack(net.minecraft.item.Items.GOLDEN_APPLE);
-        if (lower.contains("чарк")) return new ItemStack(net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE);
-        if (lower.contains("шлем")) return new ItemStack(net.minecraft.item.Items.NETHERITE_HELMET);
-        if (lower.contains("нагрудник")) return new ItemStack(net.minecraft.item.Items.NETHERITE_CHESTPLATE);
-        if (lower.contains("поножи")) return new ItemStack(net.minecraft.item.Items.NETHERITE_LEGGINGS);
-        if (lower.contains("ботинки")) return new ItemStack(net.minecraft.item.Items.NETHERITE_BOOTS);
+        if (lower.contains("смерч")) return new ItemStack(net.minecraft.world.item.Items.FIRE_CHARGE);
+        if (lower.contains("арбалет")) return new ItemStack(net.minecraft.world.item.Items.CROSSBOW);
+        if (lower.contains("заряд ветра") || lower.contains("ветра")) return new ItemStack(net.minecraft.world.item.Items.WIND_CHARGE);
+        if (lower.contains("перышко") || lower.contains("перо")) return new ItemStack(net.minecraft.world.item.Items.FEATHER);
+        if (lower.contains("ливалка с платформой")) return new ItemStack(net.minecraft.world.item.Items.CLAY);
+        if (lower.contains("ливалка") || lower.contains("магма")) return new ItemStack(net.minecraft.world.item.Items.MAGMA_CREAM);
+        if (lower.contains("опыт")) return new ItemStack(net.minecraft.world.item.Items.EXPERIENCE_BOTTLE);
+        if (lower.contains("хорус")) return new ItemStack(net.minecraft.world.item.Items.CHORUS_FRUIT);
+        if (lower.contains("перл")) return new ItemStack(net.minecraft.world.item.Items.ENDER_PEARL);
+        if (lower.contains("фейерверк")) return new ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
+        if (lower.contains("элитр")) return new ItemStack(net.minecraft.world.item.Items.ELYTRA);
+        if (lower.contains("тотем")) return new ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING);
+        if (lower.contains("золотое яблоко") || lower.contains("гэппл")) return new ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE);
+        if (lower.contains("чарк")) return new ItemStack(net.minecraft.world.item.Items.ENCHANTED_GOLDEN_APPLE);
+        if (lower.contains("шлем")) return new ItemStack(net.minecraft.world.item.Items.NETHERITE_HELMET);
+        if (lower.contains("нагрудник")) return new ItemStack(net.minecraft.world.item.Items.NETHERITE_CHESTPLATE);
+        if (lower.contains("поножи")) return new ItemStack(net.minecraft.world.item.Items.NETHERITE_LEGGINGS);
+        if (lower.contains("ботинки")) return new ItemStack(net.minecraft.world.item.Items.NETHERITE_BOOTS);
         return null;
     }
 
@@ -206,10 +206,10 @@ public class Notify implements element {
         ITEM_BASE_W = 12F * S;
 
         float targetScale = 2F;
-        float currentScale = (float) mc.getWindow().getScaleFactor();
+        float currentScale = (float) mc.getWindow().getGuiScale();
         float scaleFix = targetScale / currentScale;
 
-        int screenWidth = (int) (mc.getWindow().getScaledWidth() / scaleFix);
+        int screenWidth = (int) (mc.getWindow().getGuiScaledWidth() / scaleFix);
         float alpha = getAlpha();
 
         synchronized (NotificationManager.entries()) {
@@ -255,7 +255,7 @@ public class Notify implements element {
                 stackH += (ITEM_H + 2 * S) * a;
             }
 
-            boolean showGhost = mc.currentScreen instanceof ChatScreen
+            boolean showGhost = mc.gui.screen() instanceof ChatScreen
                     && notifs.stream().noneMatch(e -> e.anim.get() > 0.01f);
 
             if (showGhost) {
@@ -286,7 +286,7 @@ public class Notify implements element {
 
             notifyGhostAnim.update();
             notifyGhostAnim.run(showGhost ? 1 : 0, 0.2, Easings.BACK_OUT, true);
-            float ga = MathHelper.clamp(notifyGhostAnim.get(), 0F, 1F);
+            float ga = Mth.clamp(notifyGhostAnim.get(), 0F, 1F);
 
             if (ga > 0.01F) {
                 Category[] categories = Category.values();
@@ -385,13 +385,12 @@ public class Notify implements element {
 
                     if (hasEffectIcon && eventDisplay != null && eventDisplay.getDrawContext() != null) {
                         float effY = actualY + (ITEM_H - itemIconSize) / 2F - 0.5F * S;
-                        Matrix3x2fStack matrix = eventDisplay.getDrawContext().getMatrices();
+                        Matrix3x2fStack matrix = eventDisplay.getDrawContext().pose();
                         matrix.pushMatrix();
                         matrix.translate(iconX * scaleFix, effY * scaleFix);
-                        eventDisplay.getDrawContext().drawGuiTexture(
+                        eventDisplay.getDrawContext().blitSprite(
                                 RenderPipelines.GUI_TEXTURED, effectTex,
-                                0, 0, (int) (itemIconSize * scaleFix), (int) (itemIconSize * scaleFix),
-                                ColorUtil.getColor(255, a));
+                                0, 0, (int) (itemIconSize * scaleFix), (int) (itemIconSize * scaleFix));
                         matrix.popMatrix();
                     } else if (hasItemIcon && eventDisplay != null && eventDisplay.getDrawContext() != null) {
                         float iconCenterX = iconX + itemIconSize / 2F;
@@ -461,11 +460,11 @@ public class Notify implements element {
         return ThemeColor.getOpacity() < 0.98f ? ThemeColor.getOpacity() : 0.98F;
     }
 
-    private static Identifier getEffectTexture(RegistryEntry<StatusEffect> effect) {
-        return effect.getKey()
-                .map(RegistryKey::getValue)
-                .map(id -> id.withPrefixedPath("mob_effect/"))
-                .orElse(Identifier.ofVanilla("mob_effect/speed"));
+    private static Identifier getEffectTexture(Holder<MobEffect> effect) {
+        return effect.unwrapKey()
+                .map(ResourceKey::identifier)
+                .map(id -> id.withPrefix("mob_effect/"))
+                .orElse(Identifier.withDefaultNamespace("mob_effect/speed"));
     }
 
     @Override

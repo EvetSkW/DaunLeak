@@ -1,9 +1,14 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import daunleak.base.manager.event_impl.EventDisplay;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -20,34 +25,6 @@ import daunleak.base.utils.other.Projection;
 import daunleak.base.utils.render.ItemRender;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderSetup;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.ChargedProjectilesComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.projectile.ArrowEntity;
-import net.minecraft.entity.projectile.PersistentProjectileEntity;
-import net.minecraft.entity.projectile.ProjectileEntity;
-import net.minecraft.entity.projectile.TridentEntity;
-import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
-import net.minecraft.item.BowItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
@@ -56,6 +33,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ChargedProjectiles;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "Trajectories",
@@ -87,7 +88,7 @@ public class Trajectories extends Module {
 
     private static final int HELD_KEY = 0;
 
-    private final BufferAllocator allocator = new BufferAllocator(1 << 17);
+    private final ByteBufferBuilder allocator = new ByteBufferBuilder(1 << 17);
     private final Map<Integer, SmoothedState> smoothed = new LinkedHashMap<>();
     private final List<SmoothedState> renderStates = new ArrayList<>();
 
@@ -99,7 +100,7 @@ public class Trajectories extends Module {
 
     @EventHandler
     public void onRender3D(EventRender3D e) {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return;
         }
 
@@ -109,11 +110,11 @@ public class Trajectories extends Module {
             return;
         }
 
-        MatrixStack stack = e.getMatrixStack();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
-        Matrix4f matrix = stack.peek().getPositionMatrix();
+        PoseStack stack = e.getMatrixStack();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
+        Matrix4f matrix = stack.last().pose();
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(allocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(allocator);
 
         if (showLine.getValue()) {
             if (mode.is("Обычный")) {
@@ -151,7 +152,7 @@ public class Trajectories extends Module {
             drawLandingMarkerLines(lines, matrix, cam, state);
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
 
     @EventHandler
@@ -165,7 +166,7 @@ public class Trajectories extends Module {
         }
 
         for (SmoothedState state : renderStates) {
-            Vec3d screen = Projection.worldSpaceToScreenSpace(state.impact.add(0, 0.25, 0));
+            Vec3 screen = Projection.worldSpaceToScreenSpace(state.impact.add(0, 0.25, 0));
             if (screen.z <= 0 || screen.z >= 1) {
                 continue;
             }
@@ -255,30 +256,30 @@ public class Trajectories extends Module {
     }
 
     private void collectFromHand(float partial) {
-        ItemStack main = mc.player.getMainHandStack();
-        ItemStack off = mc.player.getOffHandStack();
+        ItemStack main = mc.player.getMainHandItem();
+        ItemStack off = mc.player.getOffhandItem();
 
         if (items.getValue("Жемчуг эндера")) {
-            if (main.isOf(Items.ENDER_PEARL)) {
+            if (main.is(Items.ENDER_PEARL)) {
                 pushRaw(HELD_KEY, simulateThrow(main, partial, 1.5, 0.03, false));
-            } else if (off.isOf(Items.ENDER_PEARL)) {
+            } else if (off.is(Items.ENDER_PEARL)) {
                 pushRaw(HELD_KEY, simulateThrow(off, partial, 1.5, 0.03, true));
             }
         }
 
         if (items.getValue("Стрелы")) {
-            if (mc.player.isUsingItem() && mc.player.getActiveItem().getItem() == Items.BOW) {
-                float pull = BowItem.getPullProgress(mc.player.getItemUseTime());
+            if (mc.player.isUsingItem() && mc.player.getUseItem().getItem() == Items.BOW) {
+                float pull = BowItem.getPowerForTime(mc.player.getTicksUsingItem());
                 if (pull >= 0.1f) {
-                    boolean offHand = mc.player.getActiveHand() == net.minecraft.util.Hand.OFF_HAND;
+                    boolean offHand = mc.player.getUsedItemHand() == net.minecraft.world.InteractionHand.OFF_HAND;
                     pushRaw(HELD_KEY, simulateThrow(new ItemStack(Items.ARROW), partial, pull * 3.0, 0.05, offHand));
                 }
             } else {
                 ItemStack crossbow = null;
                 boolean crossbowOffHand = false;
-                if (main.isOf(Items.CROSSBOW)) {
+                if (main.is(Items.CROSSBOW)) {
                     crossbow = main;
-                } else if (off.isOf(Items.CROSSBOW)) {
+                } else if (off.is(Items.CROSSBOW)) {
                     crossbow = off;
                     crossbowOffHand = true;
                 }
@@ -291,103 +292,103 @@ public class Trajectories extends Module {
 
         if (items.getValue("Трезубец")
                 && mc.player.isUsingItem()
-                && mc.player.getActiveItem().getItem() == Items.TRIDENT) {
-            int useTime = mc.player.getItemUseTime();
+                && mc.player.getUseItem().getItem() == Items.TRIDENT) {
+            int useTime = mc.player.getTicksUsingItem();
             if (useTime > 0) {
                 float force = Math.min(useTime / 10f, 1.0f);
                 if (force < 0.1f) {
                     force = 0.1f;
                 }
-                boolean offHand = mc.player.getActiveHand() == net.minecraft.util.Hand.OFF_HAND;
+                boolean offHand = mc.player.getUsedItemHand() == net.minecraft.world.InteractionHand.OFF_HAND;
                 pushRaw(HELD_KEY, simulateThrow(new ItemStack(Items.TRIDENT), partial, 2.5 * force, 0.05, offHand));
             }
         }
     }
 
     private ItemStack getCrossbowProjectile(ItemStack crossbow) {
-        ChargedProjectilesComponent charged = crossbow.get(DataComponentTypes.CHARGED_PROJECTILES);
-        if (charged != null && !charged.getProjectiles().isEmpty()) {
-            return charged.getProjectiles().getFirst();
+        ChargedProjectiles charged = crossbow.get(DataComponents.CHARGED_PROJECTILES);
+        if (charged != null) {
+            return charged.itemCopies().findFirst().orElse(new ItemStack(Items.ARROW));
         }
         return new ItemStack(Items.ARROW);
     }
 
     private void collectFlying(float partial) {
-        for (Entity entity : mc.world.getEntities()) {
-            if (entity.getVelocity().lengthSquared() < 0.0004) {
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity.getDeltaMovement().lengthSqr() < 0.0004) {
                 continue;
             }
 
             double gravity;
             ItemStack icon;
-            if (entity instanceof EnderPearlEntity) {
+            if (entity instanceof ThrownEnderpearl) {
                 if (!items.getValue("Жемчуг эндера")) continue;
                 gravity = 0.03;
                 icon = new ItemStack(Items.ENDER_PEARL);
-            } else if (entity instanceof TridentEntity trident) {
+            } else if (entity instanceof ThrownTrident trident) {
                 if (!items.getValue("Трезубец")) continue;
-                if (trident.isOnGround() || trident.isNoClip()) continue;
+                if (trident.onGround() || trident.isNoPhysics()) continue;
                 gravity = 0.05;
                 icon = new ItemStack(Items.TRIDENT);
-            } else if (entity instanceof ArrowEntity || entity instanceof PersistentProjectileEntity) {
+            } else if (entity instanceof Arrow || entity instanceof AbstractArrow) {
                 if (!items.getValue("Стрелы")) continue;
-                if (entity instanceof ArrowEntity arrow && arrow.isOnGround()) continue;
+                if (entity instanceof Arrow arrow && arrow.onGround()) continue;
                 gravity = 0.05;
                 icon = new ItemStack(Items.ARROW);
             } else {
                 continue;
             }
 
-            Vec3d pos = entity.getLerpedPos(partial);
-            Vec3d vel = entity.getVelocity();
-            Entity owner = entity instanceof ProjectileEntity projectile ? projectile.getOwner() : null;
+            Vec3 pos = entity.getPosition(partial);
+            Vec3 vel = entity.getDeltaMovement();
+            Entity owner = entity instanceof Projectile projectile ? projectile.getOwner() : null;
 
             pushRaw(entity.getId(), simulate(pos, vel, gravity, entity, owner, icon));
         }
     }
 
     private Prediction simulateThrow(ItemStack icon, float partial, double speed, double gravity, boolean offHand) {
-        float yaw = mc.player.getYaw(partial);
-        float pitch = mc.player.getPitch(partial);
+        float yaw = mc.player.getViewYRot(partial);
+        float pitch = mc.player.getViewXRot(partial);
 
-        double dx = -MathHelper.sin(yaw * MathHelper.RADIANS_PER_DEGREE) * MathHelper.cos(pitch * MathHelper.RADIANS_PER_DEGREE);
-        double dy = -MathHelper.sin(pitch * MathHelper.RADIANS_PER_DEGREE);
-        double dz = MathHelper.cos(yaw * MathHelper.RADIANS_PER_DEGREE) * MathHelper.cos(pitch * MathHelper.RADIANS_PER_DEGREE);
+        double dx = -Mth.sin(yaw * Mth.DEG_TO_RAD) * Mth.cos(pitch * Mth.DEG_TO_RAD);
+        double dy = -Mth.sin(pitch * Mth.DEG_TO_RAD);
+        double dz = Mth.cos(yaw * Mth.DEG_TO_RAD) * Mth.cos(pitch * Mth.DEG_TO_RAD);
 
-        Vec3d velocity = new Vec3d(dx, dy, dz).normalize().multiply(speed);
-        Vec3d playerVel = mc.player.getVelocity();
-        velocity = velocity.add(playerVel.x, mc.player.isOnGround() ? 0 : playerVel.y, playerVel.z);
+        Vec3 velocity = new Vec3(dx, dy, dz).normalize().scale(speed);
+        Vec3 playerVel = mc.player.getDeltaMovement();
+        velocity = velocity.add(playerVel.x, mc.player.onGround() ? 0 : playerVel.y, playerVel.z);
 
-        Vec3d lerped = mc.player.getLerpedPos(partial);
-        double eyeY = lerped.y + mc.player.getStandingEyeHeight();
-        Vec3d start = new Vec3d(lerped.x, eyeY, lerped.z)
-                .add(new Vec3d(dx, dy, dz).normalize().multiply(0.2));
+        Vec3 lerped = mc.player.getPosition(partial);
+        double eyeY = lerped.y + mc.player.getEyeHeight();
+        Vec3 start = new Vec3(lerped.x, eyeY, lerped.z)
+                .add(new Vec3(dx, dy, dz).normalize().scale(0.2));
 
         Prediction prediction = simulate(start, velocity, gravity, mc.player, mc.player, icon);
         if (prediction == null) {
             return null;
         }
 
-        Vec3d forward = new Vec3d(dx, dy, dz).normalize();
-        Vec3d right = Vec3d.fromPolar(0, yaw + 90);
+        Vec3 forward = new Vec3(dx, dy, dz).normalize();
+        Vec3 right = Vec3.directionFromRotation(0, yaw + 90);
         if (offHand) {
-            right = right.multiply(-1);
+            right = right.scale(-1);
         }
-        Vec3d handOffset = right.multiply(0.65).add(0, -0.45, 0).add(forward.multiply(0.3));
+        Vec3 handOffset = right.scale(0.65).add(0, -0.45, 0).add(forward.scale(0.3));
 
-        List<Vec3d> points = prediction.points;
+        List<Vec3> points = prediction.points;
         int blend = Math.min(10, points.size());
         for (int i = 0; i < blend; i++) {
             float w = (1f - (float) i / blend);
             w *= w;
-            points.set(i, points.get(i).add(handOffset.multiply(w)));
+            points.set(i, points.get(i).add(handOffset.scale(w)));
         }
 
         return prediction;
     }
 
-    private Prediction simulate(Vec3d pos, Vec3d vel, double gravity, Entity ignore, Entity owner, ItemStack icon) {
-        List<Vec3d> points = new ArrayList<>(128);
+    private Prediction simulate(Vec3 pos, Vec3 vel, double gravity, Entity ignore, Entity owner, ItemStack icon) {
+        List<Vec3> points = new ArrayList<>(128);
         points.add(pos);
 
         double step = 0.25;
@@ -396,29 +397,29 @@ public class Trajectories extends Module {
 
         for (int tick = 0; tick < MAX_STEPS; tick++) {
             for (int sub = 0; sub < 4; sub++) {
-                Vec3d next = pos.add(vel.multiply(step));
+                Vec3 next = pos.add(vel.scale(step));
 
-                HitResult blockHit = mc.world.raycast(new RaycastContext(
+                HitResult blockHit = mc.level.clip(new ClipContext(
                         pos, next,
-                        RaycastContext.ShapeType.COLLIDER,
-                        RaycastContext.FluidHandling.NONE,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE,
                         ignore));
 
-                Vec3d segmentEnd = blockHit.getType() == HitResult.Type.BLOCK
-                        ? ((BlockHitResult) blockHit).getPos()
+                Vec3 segmentEnd = blockHit.getType() == HitResult.Type.BLOCK
+                        ? ((BlockHitResult) blockHit).getLocation()
                         : next;
 
                 Entity hitEntity = null;
-                Vec3d entityImpact = null;
+                Vec3 entityImpact = null;
                 double closest = Double.MAX_VALUE;
-                Box sweep = new Box(pos, segmentEnd).expand(0.25);
+                AABB sweep = new AABB(pos, segmentEnd).inflate(0.25);
 
-                for (Entity ent : mc.world.getOtherEntities(ignore, sweep,
+                for (Entity ent : mc.level.getEntities(ignore, sweep,
                         other -> other instanceof LivingEntity && other.isAlive()
                                 && other != owner && !other.isSpectator())) {
-                    Vec3d clip = ent.getBoundingBox().expand(0.25).raycast(pos, segmentEnd).orElse(null);
+                    Vec3 clip = ent.getBoundingBox().inflate(0.25).clip(pos, segmentEnd).orElse(null);
                     if (clip == null) continue;
-                    double dist = clip.squaredDistanceTo(pos);
+                    double dist = clip.distanceToSqr(pos);
                     if (dist < closest) {
                         closest = dist;
                         hitEntity = ent;
@@ -438,9 +439,9 @@ public class Trajectories extends Module {
 
                 points.add(next);
                 pos = next;
-                vel = vel.multiply(drag).subtract(0, stepGravity, 0);
+                vel = vel.scale(drag).subtract(0, stepGravity, 0);
 
-                if (pos.y < mc.world.getBottomY() - 16) {
+                if (pos.y < mc.level.getMinY() - 16) {
                     return null;
                 }
             }
@@ -449,15 +450,15 @@ public class Trajectories extends Module {
         return null;
     }
 
-    private static List<Vec3d> densify(List<Vec3d> points) {
+    private static List<Vec3> densify(List<Vec3> points) {
         if (points.size() < 2) {
             return points;
         }
-        List<Vec3d> out = new ArrayList<>(points.size() * 2);
+        List<Vec3> out = new ArrayList<>(points.size() * 2);
         out.add(points.getFirst());
         for (int i = 0; i + 1 < points.size(); i++) {
-            Vec3d a = points.get(i);
-            Vec3d b = points.get(i + 1);
+            Vec3 a = points.get(i);
+            Vec3 b = points.get(i + 1);
             out.add(a.lerp(b, 0.33));
             out.add(a.lerp(b, 0.66));
             out.add(b);
@@ -466,18 +467,18 @@ public class Trajectories extends Module {
     }
 
     private static final class RibbonData {
-        Vec3d[] rel;
-        Vec3d[] side;
+        Vec3[] rel;
+        Vec3[] side;
         float[] alpha;
         float[] halfW;
         int cr, cg, cb;
     }
 
-    private RibbonData buildRibbon(SmoothedState state, Vec3d cam) {
-        List<Vec3d> points = state.points;
+    private RibbonData buildRibbon(SmoothedState state, Vec3 cam) {
+        List<Vec3> points = state.points;
 
         int start = 0;
-        while (points.size() - start > 2 && points.get(start).squaredDistanceTo(cam) < 0.16) start++;
+        while (points.size() - start > 2 && points.get(start).distanceToSqr(cam) < 0.16) start++;
 
         int n = points.size() - start;
         if (n < 2) return null;
@@ -489,29 +490,29 @@ public class Trajectories extends Module {
         data.cr = channel(baseColor, 16);
         data.cg = channel(baseColor, 8);
         data.cb = channel(baseColor, 0);
-        data.rel = new Vec3d[n];
-        data.side = new Vec3d[n];
+        data.rel = new Vec3[n];
+        data.side = new Vec3[n];
         data.alpha = new float[n];
         data.halfW = new float[n];
 
-        double tanHalfFov = Math.tan(Math.toRadians(mc.options.getFov().getValue().floatValue()) / 2.0);
-        double pxToWorld = 2.0 * tanHalfFov / Math.max(1, mc.getWindow().getFramebufferHeight());
+        double tanHalfFov = Math.tan(Math.toRadians(mc.options.fov().get().floatValue()) / 2.0);
+        double pxToWorld = 2.0 * tanHalfFov / Math.max(1, mc.getWindow().getHeight());
         float widthPx = lineWidth.getValue();
 
         for (int i = 0; i < n; i++) data.rel[i] = points.get(start + i).subtract(cam);
 
         double dist = 0;
-        Vec3d prevSide = new Vec3d(0, 1, 0);
+        Vec3 prevSide = new Vec3(0, 1, 0);
         for (int i = 0; i < n; i++) {
-            Vec3d tangent = data.rel[Math.min(i + 1, n - 1)].subtract(data.rel[Math.max(i - 1, 0)]);
-            Vec3d s = tangent.crossProduct(data.rel[i]);
-            if (s.lengthSquared() < 1.0e-8) s = prevSide; else s = s.normalize();
+            Vec3 tangent = data.rel[Math.min(i + 1, n - 1)].subtract(data.rel[Math.max(i - 1, 0)]);
+            Vec3 s = tangent.cross(data.rel[i]);
+            if (s.lengthSqr() < 1.0e-8) s = prevSide; else s = s.normalize();
             data.side[i] = prevSide = s;
 
             data.halfW[i] = (float) (0.5 * widthPx * data.rel[i].length() * pxToWorld);
 
             if (i > 0) dist += points.get(start + i).distanceTo(points.get(start + i - 1));
-            data.alpha[i] = (float) MathHelper.clamp((dist - 0.10) / 0.55, 0.0, 1.0);
+            data.alpha[i] = (float) Mth.clamp((dist - 0.10) / 0.55, 0.0, 1.0);
         }
 
         return data;
@@ -529,9 +530,9 @@ public class Trajectories extends Module {
             int r1 = lighten(d.cr, t1), g1 = lighten(d.cg, t1), b1 = lighten(d.cb, t1);
             int r2 = lighten(d.cr, t2), g2 = lighten(d.cg, t2), b2 = lighten(d.cb, t2);
 
-            Vec3d c1 = d.rel[i], c2 = d.rel[i + 1];
-            Vec3d o1 = d.side[i].multiply(d.halfW[i]), o2 = d.side[i + 1].multiply(d.halfW[i + 1]);
-            Vec3d i1 = o1.multiply(0.7), i2 = o2.multiply(0.7);
+            Vec3 c1 = d.rel[i], c2 = d.rel[i + 1];
+            Vec3 o1 = d.side[i].scale(d.halfW[i]), o2 = d.side[i + 1].scale(d.halfW[i + 1]);
+            Vec3 i1 = o1.scale(0.7), i2 = o2.scale(0.7);
 
             vtx(buf, m, c1.subtract(i1), r1, g1, b1, a1);
             vtx(buf, m, c2.subtract(i2), r2, g2, b2, a2);
@@ -557,8 +558,8 @@ public class Trajectories extends Module {
             int a2 = (int) (d.alpha[i + 1] * 0.30f * 255);
             if (a1 <= 0 && a2 <= 0) continue;
 
-            Vec3d c1 = d.rel[i], c2 = d.rel[i + 1];
-            Vec3d o1 = d.side[i].multiply(d.halfW[i] * 3.0f), o2 = d.side[i + 1].multiply(d.halfW[i + 1] * 3.0f);
+            Vec3 c1 = d.rel[i], c2 = d.rel[i + 1];
+            Vec3 o1 = d.side[i].scale(d.halfW[i] * 3.0f), o2 = d.side[i + 1].scale(d.halfW[i + 1] * 3.0f);
 
             vtx(buf, m, c1, d.cr, d.cg, d.cb, a1);
             vtx(buf, m, c2, d.cr, d.cg, d.cb, a2);
@@ -576,30 +577,29 @@ public class Trajectories extends Module {
         return c + (int) ((255 - c) * 0.45f * t);
     }
 
-    private static void vtx(VertexConsumer buf, Matrix4f m, Vec3d v, int r, int g, int b, int a) {
-        buf.vertex(m, (float) v.x, (float) v.y, (float) v.z).color(r, g, b, a);
+    private static void vtx(VertexConsumer buf, Matrix4f m, Vec3 v, int r, int g, int b, int a) {
+        buf.addVertex(m, (float) v.x, (float) v.y, (float) v.z).setColor(r, g, b, a);
     }
 
-    public static final RenderPipeline LIGHTNING_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/trajectories_lightning"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    public static final RenderPipeline LIGHTNING_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/trajectories_lightning"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    public static final RenderLayer LIGHTNING_LAYER = RenderLayer.of(
+    public static final RenderType LIGHTNING_LAYER = RenderType.create(
             "trajectories_lightning",
             RenderSetup.builder(LIGHTNING_PIPELINE)
-                    .translucent()
-                    .expectedBufferSize(1 << 16)
-                    .build()
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 
-    private static final Identifier BLOOM_TEXTURE = Identifier.of("client", "textures/particles/glow.png");
+    private static final Identifier BLOOM_TEXTURE = Identifier.fromNamespaceAndPath("client", "textures/particles/glow.png");
     private static final int WHITE = 0xFFFFFFFF;
 
     private final List<Sprite> lightningBloomSprites = new ArrayList<>();
@@ -614,7 +614,7 @@ public class Trajectories extends Module {
         return ((seed & 0xFFFFFFFL) / 268435455.0) * 2.0 - 1.0;
     }
 
-    private static List<Vec3d> resampleByArcLength(List<Vec3d> points, int start, double maxSegmentLength) {
+    private static List<Vec3> resampleByArcLength(List<Vec3> points, int start, double maxSegmentLength) {
         int size = points.size();
         if (size - start < 2) {
             return points.subList(start, size);
@@ -632,7 +632,7 @@ public class Trajectories extends Module {
         }
 
         int count = Math.max(2, (int) Math.round(totalDist / maxSegmentLength));
-        List<Vec3d> resampled = new ArrayList<>(count + 1);
+        List<Vec3> resampled = new ArrayList<>(count + 1);
         resampled.add(points.get(start));
 
         int segmentIdx = 0;
@@ -645,9 +645,9 @@ public class Trajectories extends Module {
             double d1 = cumDist[segmentIdx + 1];
             double span = d1 - d0;
             double t = span > 1.0e-6 ? (targetDist - d0) / span : 0.0;
-            t = MathHelper.clamp(t, 0.0, 1.0);
-            Vec3d p0 = points.get(start + segmentIdx);
-            Vec3d p1 = points.get(start + segmentIdx + 1);
+            t = Mth.clamp(t, 0.0, 1.0);
+            Vec3 p0 = points.get(start + segmentIdx);
+            Vec3 p1 = points.get(start + segmentIdx + 1);
             resampled.add(p0.lerp(p1, t));
         }
 
@@ -655,42 +655,42 @@ public class Trajectories extends Module {
         return resampled;
     }
 
-    private static List<Vec3d> generateDynamicLightning(List<Vec3d> points, Vec3d cam, long seed, double maxDisplacement, double totalLength, long nowMs) {
-        List<Vec3d> result = new ArrayList<>(points);
+    private static List<Vec3> generateDynamicLightning(List<Vec3> points, Vec3 cam, long seed, double maxDisplacement, double totalLength, long nowMs) {
+        List<Vec3> result = new ArrayList<>(points);
         result = subdivideDynamic(result, cam, seed, maxDisplacement, totalLength, 1.0, nowMs);
         result = subdivideDynamic(result, cam, seed + 77193L, maxDisplacement * 0.45, totalLength, 0.55, nowMs);
         return result;
     }
 
-    private static List<Vec3d> subdivideDynamic(List<Vec3d> points, Vec3d cam, long seed, double maxDisplacement, double totalLength, double scale, long nowMs) {
+    private static List<Vec3> subdivideDynamic(List<Vec3> points, Vec3 cam, long seed, double maxDisplacement, double totalLength, double scale, long nowMs) {
         int size = points.size();
         if (size < 2) {
             return points;
         }
 
-        List<Vec3d> out = new ArrayList<>(size * 2);
+        List<Vec3> out = new ArrayList<>(size * 2);
         out.add(points.getFirst());
 
         long jitterTick = (nowMs / 42L);
         double currentDist = 0.0;
 
         for (int i = 0; i < size - 1; i++) {
-            Vec3d p0 = points.get(i);
-            Vec3d p1 = points.get(i + 1);
-            Vec3d mid = p0.lerp(p1, 0.5);
+            Vec3 p0 = points.get(i);
+            Vec3 p1 = points.get(i + 1);
+            Vec3 mid = p0.lerp(p1, 0.5);
 
-            Vec3d segment = p1.subtract(p0);
+            Vec3 segment = p1.subtract(p0);
             double segLen = segment.length();
             currentDist += segLen * 0.5;
 
             if (segLen > 0.12) {
-                Vec3d dir = segment.normalize();
-                Vec3d toCam = mid.subtract(cam);
-                Vec3d normal1 = dir.crossProduct(toCam);
-                if (normal1.lengthSquared() < 1.0e-6) {
-                    normal1 = dir.crossProduct(Math.abs(dir.y) > 0.9 ? new Vec3d(1, 0, 0) : new Vec3d(0, 1, 0));
-                    if (normal1.lengthSquared() < 1.0e-6) {
-                        normal1 = new Vec3d(1, 0, 0);
+                Vec3 dir = segment.normalize();
+                Vec3 toCam = mid.subtract(cam);
+                Vec3 normal1 = dir.cross(toCam);
+                if (normal1.lengthSqr() < 1.0e-6) {
+                    normal1 = dir.cross(Math.abs(dir.y) > 0.9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0));
+                    if (normal1.lengthSqr() < 1.0e-6) {
+                        normal1 = new Vec3(1, 0, 0);
                     } else {
                         normal1 = normal1.normalize();
                     }
@@ -698,16 +698,16 @@ public class Trajectories extends Module {
                     normal1 = normal1.normalize();
                 }
 
-                Vec3d normal2 = dir.crossProduct(normal1).normalize();
+                Vec3 normal2 = dir.cross(normal1).normalize();
 
                 float prog = totalLength > 0 ? (float) (currentDist / totalLength) : 0.5f;
                 float env = (float) Math.sin(prog * Math.PI);
-                float fadeStart = (float) MathHelper.clamp(currentDist / 0.8, 0.0, 1.0);
-                float fadeEnd = (float) MathHelper.clamp((totalLength - currentDist) / 0.8, 0.0, 1.0);
+                float fadeStart = (float) Mth.clamp(currentDist / 0.8, 0.0, 1.0);
+                float fadeEnd = (float) Mth.clamp((totalLength - currentDist) / 0.8, 0.0, 1.0);
                 env = env * fadeStart * fadeEnd;
 
                 double distCam = mid.distanceTo(cam);
-                float distScale = (float) MathHelper.clamp(1.0 - (distCam - 15.0) / 65.0, 0.25, 1.0);
+                float distScale = (float) Mth.clamp(1.0 - (distCam - 15.0) / 65.0, 0.25, 1.0);
 
                 long segSeed = seed + (long) i * 19349663L + jitterTick * 77193L;
                 double randVal1 = pseudoRandom(segSeed);
@@ -720,7 +720,7 @@ public class Trajectories extends Module {
                 double disp2 = (randVal2 * 0.65 + wave2 * 0.25);
 
                 double amount = maxDisplacement * (double) env * (double) distScale * scale;
-                Vec3d offset = normal1.multiply(disp1 * amount).add(normal2.multiply(disp2 * amount * 0.75));
+                Vec3 offset = normal1.scale(disp1 * amount).add(normal2.scale(disp2 * amount * 0.75));
                 mid = mid.add(offset);
             }
 
@@ -732,7 +732,7 @@ public class Trajectories extends Module {
         return out;
     }
 
-    private void renderLightningTrajectories(VertexConsumerProvider.Immediate immediate, MatrixStack matrices, Matrix4f matrix, Vec3d cam) {
+    private void renderLightningTrajectories(MultiBufferSource.BufferSource immediate, PoseStack matrices, Matrix4f matrix, Vec3 cam) {
         this.lightningLineList.clear();
         this.lightningBloomSprites.clear();
 
@@ -742,9 +742,9 @@ public class Trajectories extends Module {
         float coreHalfThick = 0.008F * userWidth;
 
         for (SmoothedState state : renderStates) {
-            List<Vec3d> points = state.points;
+            List<Vec3> points = state.points;
             int start = 0;
-            while (points.size() - start > 2 && points.get(start).squaredDistanceTo(cam) < 0.16) {
+            while (points.size() - start > 2 && points.get(start).distanceToSqr(cam) < 0.16) {
                 start++;
             }
 
@@ -752,7 +752,7 @@ public class Trajectories extends Module {
                 continue;
             }
 
-            List<Vec3d> resampled = resampleByArcLength(points, start, 1.4);
+            List<Vec3> resampled = resampleByArcLength(points, start, 1.4);
             if (resampled.size() < 2) {
                 continue;
             }
@@ -767,23 +767,23 @@ public class Trajectories extends Module {
             int baseHitColor = ColorUtil.getColor(255, 64, 64, 255);
 
             // Primary main bolt
-            List<Vec3d> bolt1 = generateDynamicLightning(resampled, cam, baseSeed, 0.30, totalLen, nowMs);
+            List<Vec3> bolt1 = generateDynamicLightning(resampled, cam, baseSeed, 0.30, totalLen, nowMs);
             addBoltLinesAndNodes(bolt1, livingHit, baseHitColor, totalLen, glowHalfThick, coreHalfThick, userWidth, nowMs, 1.0f);
 
             // Secondary companion twisting bolt
-            List<Vec3d> bolt2 = generateDynamicLightning(resampled, cam, baseSeed + 49271L, 0.22, totalLen, nowMs);
+            List<Vec3> bolt2 = generateDynamicLightning(resampled, cam, baseSeed + 49271L, 0.22, totalLen, nowMs);
             addBoltLinesAndNodes(bolt2, livingHit, baseHitColor, totalLen, glowHalfThick * 0.85f, coreHalfThick * 0.85f, userWidth, nowMs, 0.8f);
 
             // Extra third micro filament for long shots
             if (totalLen > 5.0) {
-                List<Vec3d> bolt3 = generateDynamicLightning(resampled, cam, baseSeed + 99182L, 0.16, totalLen, nowMs);
+                List<Vec3> bolt3 = generateDynamicLightning(resampled, cam, baseSeed + 99182L, 0.16, totalLen, nowMs);
                 addBoltLinesAndNodes(bolt3, livingHit, baseHitColor, totalLen, glowHalfThick * 0.65f, coreHalfThick * 0.65f, userWidth, nowMs, 0.6f);
             }
 
             // Branch forks
             long branchTick = nowMs / 80L;
             for (int i = 2; i < bolt1.size() - 2; i += 3) {
-                Vec3d pt = bolt1.get(i);
+                Vec3 pt = bolt1.get(i);
                 if (pt.distanceTo(cam) >= 45.0) {
                     continue;
                 }
@@ -793,25 +793,25 @@ public class Trajectories extends Module {
                     continue;
                 }
 
-                Vec3d fwd = bolt1.get(i + 1).subtract(bolt1.get(i - 1));
-                if (fwd.lengthSquared() <= 1.0e-6) {
+                Vec3 fwd = bolt1.get(i + 1).subtract(bolt1.get(i - 1));
+                if (fwd.lengthSqr() <= 1.0e-6) {
                     continue;
                 }
                 fwd = fwd.normalize();
 
-                Vec3d toCam = pt.subtract(cam);
-                Vec3d branchSide = fwd.crossProduct(toCam);
-                if (branchSide.lengthSquared() <= 1.0e-6) {
+                Vec3 toCam = pt.subtract(cam);
+                Vec3 branchSide = fwd.cross(toCam);
+                if (branchSide.lengthSqr() <= 1.0e-6) {
                     continue;
                 }
                 branchSide = branchSide.normalize();
 
                 double sideSign = (i % 2 == 0) ? 1.0 : -1.0;
                 double branchRand = pseudoRandom(branchSeed + 555L) * 0.3;
-                Vec3d branchDir = fwd.multiply(0.4).add(branchSide.multiply(sideSign * (0.8 + branchRand))).normalize();
+                Vec3 branchDir = fwd.scale(0.4).add(branchSide.scale(sideSign * (0.8 + branchRand))).normalize();
 
-                Vec3d pMid = pt.add(branchDir.multiply(0.35));
-                Vec3d pEnd = pt.add(branchDir.multiply(0.75)).add(fwd.multiply(0.2));
+                Vec3 pMid = pt.add(branchDir.scale(0.35));
+                Vec3 pEnd = pt.add(branchDir.scale(0.75)).add(fwd.scale(0.2));
 
                 int branchCol = livingHit ? baseHitColor : ColorUtil.fade((int) (i * 20.0 + nowMs * 0.05));
                 int bGlow = replaceAlpha(branchCol, 150);
@@ -834,13 +834,13 @@ public class Trajectories extends Module {
                         (float) line.end.x, (float) line.end.y, (float) line.end.z,
                         line.halfThickness, line.color);
             }
-            immediate.draw(LIGHTNING_LAYER);
+            immediate.endBatch(LIGHTNING_LAYER);
         }
 
         if (!this.lightningBloomSprites.isEmpty()) {
-            RenderLayer bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
+            RenderType bloomLayer = RotationProcess.ROMB_ESP.apply(BLOOM_TEXTURE);
             VertexConsumer bloomConsumer = immediate.getBuffer(bloomLayer);
-            Quaternionf cameraRotation = mc.gameRenderer.getCamera().getRotation();
+            Quaternionf cameraRotation = mc.gameRenderer.mainCamera().rotation();
 
             for (Sprite sprite : this.lightningBloomSprites) {
                 double relX = sprite.pos.x - cam.x;
@@ -850,11 +850,11 @@ public class Trajectories extends Module {
                 drawGlowBillboard(bloomConsumer, matrices, cameraRotation,
                         relX, relY, relZ, sprite.scale, sprite.color);
             }
-            immediate.draw(bloomLayer);
+            immediate.endBatch(bloomLayer);
         }
     }
 
-    private void addBoltLinesAndNodes(List<Vec3d> points, boolean livingHit, int baseHitColor,
+    private void addBoltLinesAndNodes(List<Vec3> points, boolean livingHit, int baseHitColor,
                                      double totalLen, float glowThick, float coreThick, float userWidth,
                                      long nowMs, float intensity) {
         int n = points.size();
@@ -862,8 +862,8 @@ public class Trajectories extends Module {
 
         double curDist = 0.0;
         for (int i = 0; i < n - 1; i++) {
-            Vec3d p1 = points.get(i);
-            Vec3d p2 = points.get(i + 1);
+            Vec3 p1 = points.get(i);
+            Vec3 p2 = points.get(i + 1);
             curDist += p1.distanceTo(p2);
 
             float prog = totalLen > 0 ? (float) (curDist / totalLen) : 0.5F;
@@ -883,7 +883,7 @@ public class Trajectories extends Module {
         }
     }
 
-    private static void drawBillboardQuad(VertexConsumer consumer, Matrix4f matrix, Vec3d cameraPos,
+    private static void drawBillboardQuad(VertexConsumer consumer, Matrix4f matrix, Vec3 cameraPos,
                                           float x1, float y1, float z1,
                                           float x2, float y2, float z2,
                                           float halfThickness, int color) {
@@ -923,65 +923,65 @@ public class Trajectories extends Module {
             nz *= inv;
         }
 
-        consumer.vertex(matrix, ax - nx, ay - ny, az - nz).color(color);
-        consumer.vertex(matrix, ax + nx, ay + ny, az + nz).color(color);
-        consumer.vertex(matrix, bx + nx, by + ny, bz + nz).color(color);
-        consumer.vertex(matrix, bx - nx, by - ny, bz - nz).color(color);
+        consumer.addVertex(matrix, ax - nx, ay - ny, az - nz).setColor(color);
+        consumer.addVertex(matrix, ax + nx, ay + ny, az + nz).setColor(color);
+        consumer.addVertex(matrix, bx + nx, by + ny, bz + nz).setColor(color);
+        consumer.addVertex(matrix, bx - nx, by - ny, bz - nz).setColor(color);
     }
 
-    private static void drawGlowBillboard(VertexConsumer consumer, MatrixStack matrices,
+    private static void drawGlowBillboard(VertexConsumer consumer, PoseStack matrices,
                                           Quaternionf cameraRotation,
                                           double x, double y, double z,
                                           float size, int color) {
         if (((color >> 24) & 0xFF) <= 0) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(x, y, z);
-        matrices.multiply(cameraRotation);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        matrices.rotate(cameraRotation);
+        Matrix4f matrix = matrices.last().pose();
 
-        consumer.vertex(matrix, -size, -size, 0.0F)
-                .color(color)
-                .texture(0.0F, 1.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, -size, -size, 0.0F)
+                .setColor(color)
+                .setUv(0.0F, 1.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, size, -size, 0.0F)
-                .color(color)
-                .texture(1.0F, 1.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, size, -size, 0.0F)
+                .setColor(color)
+                .setUv(1.0F, 1.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, size, size, 0.0F)
-                .color(color)
-                .texture(1.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, size, size, 0.0F)
+                .setColor(color)
+                .setUv(1.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        consumer.vertex(matrix, -size, size, 0.0F)
-                .color(color)
-                .texture(0.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0.0F, 0.0F, 1.0F);
+        consumer.addVertex(matrix, -size, size, 0.0F)
+                .setColor(color)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0.0F, 0.0F, 1.0F);
 
-        matrices.pop();
+        matrices.popPose();
     }
 
     private static int replaceAlpha(int color, int alpha) {
-        return (MathHelper.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
+        return (Mth.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
     }
 
     private static final class Sprite {
-        final Vec3d pos;
+        final Vec3 pos;
         final float scale;
         final int color;
 
-        Sprite(Vec3d pos, float scale, int color) {
+        Sprite(Vec3 pos, float scale, int color) {
             this.pos = pos;
             this.scale = scale;
             this.color = color;
@@ -989,12 +989,12 @@ public class Trajectories extends Module {
     }
 
     private static final class LineSegment {
-        final Vec3d start;
-        final Vec3d end;
+        final Vec3 start;
+        final Vec3 end;
         final int color;
         final float halfThickness;
 
-        LineSegment(Vec3d start, Vec3d end, int color, float halfThickness) {
+        LineSegment(Vec3 start, Vec3 end, int color, float halfThickness) {
             this.start = start;
             this.end = end;
             this.color = color;
@@ -1002,13 +1002,13 @@ public class Trajectories extends Module {
         }
     }
 
-    private void renderChainTrajectories(VertexConsumerProvider.Immediate immediate, Matrix4f matrix, Vec3d cam) {
+    private void renderChainTrajectories(MultiBufferSource.BufferSource immediate, Matrix4f matrix, Vec3 cam) {
         VertexConsumer buf = immediate.getBuffer(CHAIN_LAYER);
 
         for (SmoothedState state : renderStates) {
-            List<Vec3d> points = state.points;
+            List<Vec3> points = state.points;
             int start = 0;
-            while (points.size() - start > 2 && points.get(start).squaredDistanceTo(cam) < 0.16) {
+            while (points.size() - start > 2 && points.get(start).distanceToSqr(cam) < 0.16) {
                 start++;
             }
 
@@ -1026,8 +1026,8 @@ public class Trajectories extends Module {
             float halfWidth = 0.14f * (userWidth / 2.0f);
             float textureRepeatLength = 0.85f;
 
-            Vec3d[] rel = new Vec3d[n];
-            Vec3d[] side = new Vec3d[n];
+            Vec3[] rel = new Vec3[n];
+            Vec3[] side = new Vec3[n];
             float[] uCoord = new float[n];
             float[] alpha = new float[n];
 
@@ -1036,18 +1036,18 @@ public class Trajectories extends Module {
             }
 
             double totalDist = 0.0;
-            Vec3d prevSide = new Vec3d(0, 1, 0);
+            Vec3 prevSide = new Vec3(0, 1, 0);
 
             for (int i = 0; i < n; i++) {
                 if (i > 0) {
                     totalDist += points.get(start + i).distanceTo(points.get(start + i - 1));
                 }
                 uCoord[i] = (float) (totalDist / textureRepeatLength);
-                alpha[i] = (float) MathHelper.clamp((totalDist - 0.10) / 0.45, 0.0, 1.0);
+                alpha[i] = (float) Mth.clamp((totalDist - 0.10) / 0.45, 0.0, 1.0);
 
-                Vec3d tangent = rel[Math.min(i + 1, n - 1)].subtract(rel[Math.max(i - 1, 0)]);
-                Vec3d s = tangent.crossProduct(rel[i]);
-                if (s.lengthSquared() < 1.0e-8) {
+                Vec3 tangent = rel[Math.min(i + 1, n - 1)].subtract(rel[Math.max(i - 1, 0)]);
+                Vec3 s = tangent.cross(rel[i]);
+                if (s.lengthSqr() < 1.0e-8) {
                     s = prevSide;
                 } else {
                     s = s.normalize();
@@ -1060,10 +1060,10 @@ public class Trajectories extends Module {
                 int a2 = (int) (alpha[i + 1] * 255);
                 if (a1 <= 0 && a2 <= 0) continue;
 
-                Vec3d c1 = rel[i];
-                Vec3d c2 = rel[i + 1];
-                Vec3d o1 = side[i].multiply(halfWidth);
-                Vec3d o2 = side[i + 1].multiply(halfWidth);
+                Vec3 c1 = rel[i];
+                Vec3 c2 = rel[i + 1];
+                Vec3 o1 = side[i].scale(halfWidth);
+                Vec3 o2 = side[i + 1].scale(halfWidth);
 
                 float u1 = uCoord[i];
                 float u2 = uCoord[i + 1];
@@ -1076,26 +1076,26 @@ public class Trajectories extends Module {
         }
     }
 
-    private static void vtxTex(VertexConsumer buf, Matrix4f m, Vec3d v, int r, int g, int b, int a, float u, float val) {
-        buf.vertex(m, (float) v.x, (float) v.y, (float) v.z)
-                .color(r, g, b, a)
-                .texture(u, val)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(0xF000F0)
-                .normal(0, 0, 1);
+    private static void vtxTex(VertexConsumer buf, Matrix4f m, Vec3 v, int r, int g, int b, int a, float u, float val) {
+        buf.addVertex(m, (float) v.x, (float) v.y, (float) v.z)
+                .setColor(r, g, b, a)
+                .setUv(u, val)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(0, 0, 1);
     }
 
-    private void drawLandingMarkerFill(VertexConsumer fill, Matrix4f matrix, Vec3d cam, SmoothedState state) {
+    private void drawLandingMarkerFill(VertexConsumer fill, Matrix4f matrix, Vec3 cam, SmoothedState state) {
 
     }
 
-    private void drawLandingMarkerLines(VertexConsumer lines, Matrix4f matrix, Vec3d cam, SmoothedState state) {
+    private void drawLandingMarkerLines(VertexConsumer lines, Matrix4f matrix, Vec3 cam, SmoothedState state) {
         float radius = indicatorSize.getValue();
         if (radius <= 0.01f) {
             return;
         }
 
-        Vec3d impact = state.impact;
+        Vec3 impact = state.impact;
         boolean livingHit = state.hitEntity instanceof LivingEntity;
         int baseColor = livingHit ? ColorUtil.getColor(255, 64, 64, 255) : ColorUtil.fade(1);
 
@@ -1117,8 +1117,8 @@ public class Trajectories extends Module {
                                  float x0, float y0, float z0,
                                  float x1, float y1, float z1,
                                  int r, int g, int b, int a) {
-        buffer.vertex(matrix, x0, y0, z0).color(r, g, b, a);
-        buffer.vertex(matrix, x1, y1, z1).color(r, g, b, a);
+        buffer.addVertex(matrix, x0, y0, z0).setColor(r, g, b, a);
+        buffer.addVertex(matrix, x1, y1, z1).setColor(r, g, b, a);
     }
 
     private static int channel(int color, int shift) {
@@ -1131,17 +1131,17 @@ public class Trajectories extends Module {
     }
 
     private static boolean isCrossbowCharged(ItemStack stack) {
-        ChargedProjectilesComponent charged = stack.get(DataComponentTypes.CHARGED_PROJECTILES);
+        ChargedProjectiles charged = stack.get(DataComponents.CHARGED_PROJECTILES);
         return charged != null && !charged.isEmpty();
     }
 
-    private record Prediction(List<Vec3d> points, Vec3d impact, int ticks, Entity hitEntity, ItemStack icon) {
+    private record Prediction(List<Vec3> points, Vec3 impact, int ticks, Entity hitEntity, ItemStack icon) {
     }
 
     private static final class SmoothedState {
         int id;
-        List<Vec3d> points = new ArrayList<>();
-        Vec3d impact = Vec3d.ZERO;
+        List<Vec3> points = new ArrayList<>();
+        Vec3 impact = Vec3.ZERO;
         int ticks;
         Entity hitEntity;
         ItemStack icon = ItemStack.EMPTY;
@@ -1168,87 +1168,86 @@ public class Trajectories extends Module {
         }
     }
 
-    private static final RenderPipeline LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "trajectories_line"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "trajectories_line"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderPipeline FILL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "trajectories_fill"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline FILL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "trajectories_fill"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.LESS_THAN_OR_EQUAL)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer LINE_LAYER = RenderLayer.of(
+    private static final RenderType LINE_LAYER = RenderType.create(
             "trajectories_line",
-            RenderSetup.builder(LINE_PIPELINE).expectedBufferSize(1 << 14).build()
+            RenderSetup.builder(LINE_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderLayer FILL_LAYER = RenderLayer.of(
+    private static final RenderType FILL_LAYER = RenderType.create(
             "trajectories_fill",
-            RenderSetup.builder(FILL_PIPELINE).expectedBufferSize(1 << 12).build()
+            RenderSetup.builder(FILL_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderPipeline RIBBON_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "trajectories_ribbon"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline RIBBON_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "trajectories_ribbon"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.TRANSLUCENT)
                     .build()
     );
 
-    private static final RenderLayer RIBBON_LAYER = RenderLayer.of(
+    private static final RenderType RIBBON_LAYER = RenderType.create(
             "trajectories_ribbon",
-            RenderSetup.builder(RIBBON_PIPELINE).expectedBufferSize(1 << 15).build()
+            RenderSetup.builder(RIBBON_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderPipeline GLOW_RIBBON_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "trajectories_glow_ribbon"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline GLOW_RIBBON_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "trajectories_glow_ribbon"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer GLOW_RIBBON_LAYER = RenderLayer.of(
+    private static final RenderType GLOW_RIBBON_LAYER = RenderType.create(
             "trajectories_glow_ribbon",
-            RenderSetup.builder(GLOW_RIBBON_PIPELINE).expectedBufferSize(1 << 15).build()
+            RenderSetup.builder(GLOW_RIBBON_PIPELINE).createRenderSetup()
     );
 
-    private static final RenderPipeline CHAIN_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "trajectories_chain"))
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline CHAIN_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.GUI_TEXTURED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "trajectories_chain"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
 
-    private static final RenderLayer CHAIN_LAYER = RenderLayer.of(
+    private static final RenderType CHAIN_LAYER = RenderType.create(
             "trajectories_chain",
             RenderSetup.builder(CHAIN_PIPELINE)
-                    .texture("Sampler0", Identifier.of("client", "textures/visuals/chain.png"))
-                    .translucent()
-                    .expectedBufferSize(1 << 16)
-                    .build()
+                    .withTexture("Sampler0", Identifier.fromNamespaceAndPath("client", "textures/visuals/chain.png"))
+                    .sortOnUpload()
+                    .createRenderSetup()
     );
 }

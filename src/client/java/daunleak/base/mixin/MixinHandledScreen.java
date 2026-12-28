@@ -1,24 +1,7 @@
 package daunleak.base.mixin;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -36,43 +19,58 @@ import daunleak.base.screen.InventoryPresetScreen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
-@Mixin(HandledScreen.class)
-public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen {
+@Mixin(AbstractContainerScreen.class)
+public abstract class MixinHandledScreen<T extends AbstractContainerMenu> extends Screen {
 
     @Shadow
     @Final
-    protected T handler;
+    protected T menu;
     @Shadow @Nullable
-    protected Slot focusedSlot;
+    protected Slot hoveredSlot;
 
-    @Shadow protected abstract void onMouseClick(Slot slot, int slotId, int button, SlotActionType actionType);
+    @Shadow protected abstract void slotClicked(Slot slot, int slotId, int button, ContainerInput actionType);
 
     @Unique private Slot lastScrolledSlot = null;
 
     @Unique private static final int PRESET_BUTTON_SIZE = 18;
-    @Unique private ButtonWidget presetButton;
+    @Unique private Button presetButton;
 
-    protected MixinHandledScreen(Text title) {
+    protected MixinHandledScreen(Component title) {
         super(title);
     }
 
     @Inject(method = "init", at = @At("TAIL"))
     private void initPresetButton(CallbackInfo ci) {
-        if (!((Object) this instanceof InventoryScreen) || client == null) return;
+        if (!((Object) this instanceof InventoryScreen) || minecraft == null) return;
 
         HandledScreenAccessor accessor = (HandledScreenAccessor) this;
-        presetButton = ButtonWidget.builder(Text.empty(), button ->
-                        client.setScreen(new InventoryPresetScreen((Screen) (Object) this)))
-                .dimensions(accessor.getScreenX() + 151, accessor.getScreenY() - 20,
+        presetButton = Button.builder(Component.empty(), button ->
+                        minecraft.gui.setScreen(new InventoryPresetScreen((Screen) (Object) this)))
+                .bounds(accessor.getScreenX() + 151, accessor.getScreenY() - 20,
                         PRESET_BUTTON_SIZE, PRESET_BUTTON_SIZE)
                 .build();
-        addDrawableChild(presetButton);
+        addRenderableWidget(presetButton);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void clickPresetUi(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
-        if (((Object) this instanceof InventoryScreen) && client != null && click.button() == 0 && Client.get() != null) {
+    private void clickPresetUi(MouseButtonEvent click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
+        if (((Object) this instanceof InventoryScreen) && minecraft != null && click.button() == 0 && Client.get() != null) {
             InventoryPresetManager manager = Client.get().inventoryPresetManager();
             if (manager != null && !manager.activePreset().isEmpty()) {
                 HandledScreenAccessor accessor = (HandledScreenAccessor) this;
@@ -118,22 +116,22 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
         if (itemScroller != null && itemScroller.isEnabled()) {
             if (click.button() == 0 && hasShiftDown()) {
                 if (hasControlDown()) {
-                    if (focusedSlot != null && focusedSlot.hasStack()) {
-                        Item itemToMove = focusedSlot.getStack().getItem();
-                        boolean isPlayerSection = focusedSlot.inventory instanceof PlayerInventory;
-                        for (Slot slot : this.handler.slots) {
-                            boolean slotIsPlayer = slot.inventory instanceof PlayerInventory;
-                            if (slotIsPlayer == isPlayerSection && slot.hasStack() && slot.getStack().getItem() == itemToMove) {
-                                this.onMouseClick(slot, slot.id, 0, SlotActionType.QUICK_MOVE);
+                    if (hoveredSlot != null && hoveredSlot.hasItem()) {
+                        Item itemToMove = hoveredSlot.getItem().getItem();
+                        boolean isPlayerSection = hoveredSlot.container instanceof Inventory;
+                        for (Slot slot : this.menu.slots) {
+                            boolean slotIsPlayer = slot.container instanceof Inventory;
+                            if (slotIsPlayer == isPlayerSection && slot.hasItem() && slot.getItem().getItem() == itemToMove) {
+                                this.slotClicked(slot, slot.index, 0, ContainerInput.QUICK_MOVE);
                             }
                         }
                         cir.setReturnValue(true);
                         return;
                     }
-                } else if (focusedSlot != null && focusedSlot.hasStack() && this.handler.getCursorStack().isEmpty()) {
+                } else if (hoveredSlot != null && hoveredSlot.hasItem() && this.menu.getCarried().isEmpty()) {
                     if (itemScroller.canQuickMove()) {
-                        this.onMouseClick(focusedSlot, focusedSlot.id, 0, SlotActionType.QUICK_MOVE);
-                        lastScrolledSlot = focusedSlot;
+                        this.slotClicked(hoveredSlot, hoveredSlot.index, 0, ContainerInput.QUICK_MOVE);
+                        lastScrolledSlot = hoveredSlot;
                         cir.setReturnValue(true);
                         return;
                     }
@@ -165,19 +163,19 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
 
         ItemScroller itemScroller = ItemScroller.getInstance();
         if (itemScroller != null && itemScroller.isEnabled()) {
-            if (focusedSlot != null && focusedSlot.hasStack()) {
+            if (hoveredSlot != null && hoveredSlot.hasItem()) {
                 if (vertical > 0) {
 
-                    this.onMouseClick(focusedSlot, focusedSlot.id, 0, SlotActionType.QUICK_MOVE);
+                    this.slotClicked(hoveredSlot, hoveredSlot.index, 0, ContainerInput.QUICK_MOVE);
                     cir.setReturnValue(true);
                 } else if (vertical < 0) {
 
-                    Item targetItem = focusedSlot.getStack().getItem();
-                    boolean isPlayerSection = focusedSlot.inventory instanceof PlayerInventory;
-                    for (Slot slot : this.handler.slots) {
-                        boolean slotIsPlayer = slot.inventory instanceof PlayerInventory;
-                        if (slotIsPlayer != isPlayerSection && slot.hasStack() && slot.getStack().getItem() == targetItem) {
-                            this.onMouseClick(slot, slot.id, 0, SlotActionType.QUICK_MOVE);
+                    Item targetItem = hoveredSlot.getItem().getItem();
+                    boolean isPlayerSection = hoveredSlot.container instanceof Inventory;
+                    for (Slot slot : this.menu.slots) {
+                        boolean slotIsPlayer = slot.container instanceof Inventory;
+                        if (slotIsPlayer != isPlayerSection && slot.hasItem() && slot.getItem().getItem() == targetItem) {
+                            this.slotClicked(slot, slot.index, 0, ContainerInput.QUICK_MOVE);
                             cir.setReturnValue(true);
                             return;
                         }
@@ -188,14 +186,14 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
     }
 
     @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
-    private void onMouseDragged(Click click, double deltaX, double deltaY, CallbackInfoReturnable<Boolean> cir) {
+    private void onMouseDragged(MouseButtonEvent click, double deltaX, double deltaY, CallbackInfoReturnable<Boolean> cir) {
         ItemScroller itemScroller = ItemScroller.getInstance();
         if (itemScroller != null && itemScroller.isEnabled() && click.button() == 0 && hasShiftDown()) {
-            if (focusedSlot != null && focusedSlot.hasStack() && focusedSlot != lastScrolledSlot) {
-                if (this.handler.getCursorStack().isEmpty()) {
+            if (hoveredSlot != null && hoveredSlot.hasItem() && hoveredSlot != lastScrolledSlot) {
+                if (this.menu.getCarried().isEmpty()) {
                     if (itemScroller.canQuickMove()) {
-                        this.onMouseClick(focusedSlot, focusedSlot.id, 0, SlotActionType.QUICK_MOVE);
-                        lastScrolledSlot = focusedSlot;
+                        this.slotClicked(hoveredSlot, hoveredSlot.index, 0, ContainerInput.QUICK_MOVE);
+                        lastScrolledSlot = hoveredSlot;
                         cir.setReturnValue(true);
                     }
                 }
@@ -208,16 +206,16 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
-    @Inject(method = "render", at = @At("TAIL"))
-    private void onRender(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    private void onRender(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         ItemScroller itemScroller = ItemScroller.getInstance();
-        if (client == null || itemScroller == null || !itemScroller.isEnabled()) {
+        if (minecraft == null || itemScroller == null || !itemScroller.isEnabled()) {
             lastScrolledSlot = null;
             return;
         }
 
-        long windowHandle = this.client.getWindow().getHandle();
-        boolean isLeftDown = GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        long windowHandle = this.minecraft.getWindow().handle();
+        boolean isLeftDown = InputCodes.getMouseButtonState(windowHandle, InputCodes.MOUSE_BUTTON_LEFT) == InputCodes.PRESS;
         boolean isShiftDown = hasShiftDown();
 
         if (!isLeftDown || !isShiftDown) {
@@ -225,11 +223,11 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
             return;
         }
 
-        if (focusedSlot != null && focusedSlot.hasStack() && focusedSlot != lastScrolledSlot) {
-            if (this.handler.getCursorStack().isEmpty()) {
+        if (hoveredSlot != null && hoveredSlot.hasItem() && hoveredSlot != lastScrolledSlot) {
+            if (this.menu.getCarried().isEmpty()) {
                 if (itemScroller.canQuickMove()) {
-                    this.onMouseClick(focusedSlot, focusedSlot.id, 0, SlotActionType.QUICK_MOVE);
-                    lastScrolledSlot = focusedSlot;
+                    this.slotClicked(hoveredSlot, hoveredSlot.index, 0, ContainerInput.QUICK_MOVE);
+                    lastScrolledSlot = hoveredSlot;
                 }
             }
         }
@@ -237,29 +235,29 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
 
     @Unique
     private boolean hasShiftDown() {
-        if (this.client == null || this.client.getWindow() == null) return false;
-        long handle = this.client.getWindow().getHandle();
-        return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+        if (this.minecraft == null || this.minecraft.getWindow() == null) return false;
+        long handle = this.minecraft.getWindow().handle();
+        return InputCodes.getKeyState(handle, InputCodes.KEY_LEFT_SHIFT) == InputCodes.PRESS
+                || InputCodes.getKeyState(handle, InputCodes.KEY_RIGHT_SHIFT) == InputCodes.PRESS;
     }
 
     @Unique
     private boolean hasControlDown() {
-        if (this.client == null || this.client.getWindow() == null) return false;
-        long handle = this.client.getWindow().getHandle();
-        return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
+        if (this.minecraft == null || this.minecraft.getWindow() == null) return false;
+        long handle = this.minecraft.getWindow().handle();
+        return InputCodes.getKeyState(handle, InputCodes.KEY_LEFT_CONTROL) == InputCodes.PRESS
+                || InputCodes.getKeyState(handle, InputCodes.KEY_RIGHT_CONTROL) == InputCodes.PRESS;
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
-    private void onKeyPressed(KeyInput input, CallbackInfoReturnable<Boolean> cir) {
-        if (client == null || client.player == null) {
+    private void onKeyPressed(KeyEvent input, CallbackInfoReturnable<Boolean> cir) {
+        if (minecraft == null || minecraft.player == null) {
             return;
         }
 
         LockSlot lockSlot = Client.get().moduleManager().get(LockSlot.class);
-        if (client.options.dropKey.matchesKey(input) && focusedSlot != null && focusedSlot.hasStack()
-                && lockSlot != null && lockSlot.isDropProtected(focusedSlot.getStack(), toInventorySlot(focusedSlot.id))) {
+        if (minecraft.options.keyDrop.matches(input) && hoveredSlot != null && hoveredSlot.hasItem()
+                && lockSlot != null && lockSlot.isDropProtected(hoveredSlot.getItem(), toInventorySlot(hoveredSlot.index))) {
             cir.setReturnValue(true);
             cir.cancel();
             return;
@@ -270,15 +268,15 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
             return;
         }
 
-        if (client.options.dropKey.matchesKey(input) && hasControlDown() && hasShiftDown()) {
-            if (focusedSlot != null && focusedSlot.hasStack()) {
-                ItemStack hoveredStack = focusedSlot.getStack();
+        if (minecraft.options.keyDrop.matches(input) && hasControlDown() && hasShiftDown()) {
+            if (hoveredSlot != null && hoveredSlot.hasItem()) {
+                ItemStack hoveredStack = hoveredSlot.getItem();
                 Item itemToDrop = hoveredStack.getItem();
-                for (Slot slot : this.handler.slots) {
-                    int inventorySlot = toInventorySlot(slot.id);
-                    if (slot.hasStack() && slot.getStack().getItem() == itemToDrop
-                            && (lockSlot == null || !lockSlot.isDropProtected(slot.getStack(), inventorySlot))) {
-                        this.onMouseClick(slot, slot.id, 1, SlotActionType.THROW);
+                for (Slot slot : this.menu.slots) {
+                    int inventorySlot = toInventorySlot(slot.index);
+                    if (slot.hasItem() && slot.getItem().getItem() == itemToDrop
+                            && (lockSlot == null || !lockSlot.isDropProtected(slot.getItem(), inventorySlot))) {
+                        this.slotClicked(slot, slot.index, 1, ContainerInput.THROW);
                     }
                 }
 
@@ -293,8 +291,8 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
         if ((Object) this instanceof InventoryScreen) {
             return InventoryPresetManager.screenToLogicalSlot(screenSlot);
         }
-        if ((Object) this instanceof GenericContainerScreen screen) {
-            int containerSlots = screen.getScreenHandler().getRows() * 9;
+        if ((Object) this instanceof ContainerScreen screen) {
+            int containerSlots = screen.getMenu().getRowCount() * 9;
             int relative = screenSlot - containerSlots;
             if (relative >= 0 && relative < 27) return 9 + relative;
             if (relative >= 27 && relative < 36) return relative - 27;

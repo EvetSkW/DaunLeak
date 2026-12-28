@@ -1,10 +1,5 @@
 package daunleak.base.mixin;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.screen.slot.SlotActionType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,6 +9,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import daunleak.base.Client;
 import daunleak.base.module.impl.player.LockSlot;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.world.inventory.ContainerInput;
 
 @Mixin(InventoryScreen.class)
 public class InventoryScreenMixin {
@@ -26,10 +26,10 @@ public class InventoryScreenMixin {
     @Unique private int btnX, btnY;
     @Unique private boolean hovered = false;
 
-    @Inject(method = "render", at = @At("TAIL"))
-    private void onRender(DrawContext ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    private void onRender(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         InventoryScreen self = (InventoryScreen) (Object) this;
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
         int screenX = ((HandledScreenAccessor) self).getScreenX();
@@ -45,30 +45,30 @@ public class InventoryScreenMixin {
         ctx.fill(btnX, btnY, btnX + BTN_W, btnY + BTN_H, bg);
 
         String label = "Выкинуть всё";
-        int textW = mc.textRenderer.getWidth(label);
+        int textW = mc.font.width(label);
         int textX = btnX + (BTN_W - textW) / 2;
-        int textY = btnY + (BTN_H - mc.textRenderer.fontHeight) / 2 + 1;
-        ctx.drawText(mc.textRenderer, label, textX, textY, 0xFFFFFFFF, false);
+        int textY = btnY + (BTN_H - mc.font.lineHeight) / 2 + 1;
+        ctx.text(mc.font, label, textX, textY, 0xFFFFFFFF, false);
     }
 
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
-    private void onMouseClicked(Click click, CallbackInfoReturnable<Boolean> cir) {
+    private void onMouseClicked(MouseButtonEvent click, CallbackInfoReturnable<Boolean> cir) {
         if (click.button() != 0) return;
         if (!hovered) return;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.interactionManager == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.gameMode == null) return;
 
-        int syncId = mc.player.currentScreenHandler.syncId;
-        int slotCount = mc.player.currentScreenHandler.slots.size();
+        int syncId = mc.player.containerMenu.containerId;
+        int slotCount = mc.player.containerMenu.slots.size();
         LockSlot lockSlot = Client.get().moduleManager().get(LockSlot.class);
 
         for (int i = 0; i < slotCount; i++) {
-            if (mc.player.currentScreenHandler.slots.get(i).hasStack()
+            if (mc.player.containerMenu.slots.get(i).hasItem()
                     && (lockSlot == null || !lockSlot.isDropProtected(
-                    mc.player.currentScreenHandler.slots.get(i).getStack(),
+                    mc.player.containerMenu.slots.get(i).getItem(),
                     toInventorySlot(i)))) {
-                mc.interactionManager.clickSlot(syncId, i, 1, SlotActionType.THROW, mc.player);
+                mc.gameMode.handleContainerInput(syncId, i, 1, ContainerInput.THROW, mc.player);
             }
         }
 

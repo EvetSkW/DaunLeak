@@ -9,10 +9,10 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Items;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "ElytraMotion",
@@ -32,19 +32,19 @@ public class ElytraMotion extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null) return;
-        if (!hasElytraEquipped() || !mc.player.isGliding()) return;
+        if (mc.player == null || mc.level == null) return;
+        if (!hasElytraEquipped() || !mc.player.isFallFlying()) return;
 
         LivingEntity target = AttackAura.target;
         if (target != null && target.isAlive()) {
             double dist = mc.player.distanceTo(target);
             if (dist <= distancie.getValue()) {
-                boolean shouldPredict = target.isGliding()
+                boolean shouldPredict = target.isFallFlying()
                         && ElytraPredict.get().isEnabled()
                         && ElytraPredict.get().canPredict(target);
 
                 if (!shouldPredict) {
-                    mc.player.setVelocity(0.0, 0.0, 0.0);
+                    mc.player.setDeltaMovement(0.0, 0.0, 0.0);
                 }
             }
         }
@@ -52,26 +52,26 @@ public class ElytraMotion extends Module {
 
     @EventHandler
     public void onMove(MoveEvent event) {
-        if (mc.player == null || mc.world == null) return;
-        if (!hasElytraEquipped() || !mc.player.isGliding()) return;
+        if (mc.player == null || mc.level == null) return;
+        if (!hasElytraEquipped() || !mc.player.isFallFlying()) return;
 
         LivingEntity target = AttackAura.target;
         if (target != null && target.isAlive()) {
             double dist = mc.player.distanceTo(target);
             if (dist <= distancie.getValue()) {
-                boolean shouldPredict = target.isGliding()
+                boolean shouldPredict = target.isFallFlying()
                         && ElytraPredict.get().isEnabled()
                         && ElytraPredict.get().canPredict(target);
 
                 if (!shouldPredict) {
-                    event.setMovement(Vec3d.ZERO);
-                    mc.player.setVelocity(0.0, 0.0, 0.0);
+                    event.setMovement(Vec3.ZERO);
+                    mc.player.setDeltaMovement(0.0, 0.0, 0.0);
                 }
             }
         }
     }
 
     private boolean hasElytraEquipped() {
-        return mc.player != null && mc.player.getEquippedStack(EquipmentSlot.CHEST).isOf(Items.ELYTRA);
+        return mc.player != null && mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
     }
 }

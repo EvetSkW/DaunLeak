@@ -4,32 +4,31 @@ import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.Getter;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.AxeItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import java.security.SecureRandom;
 
 @UtilityClass
 public class UpdateAttack implements IMinecraft {
 
     private static final SecureRandom secureRandom = new SecureRandom();
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
     public static long hitCounterCPSBypass;
 
     public static void hitCounterCPSBypassNext() {
@@ -44,12 +43,12 @@ public class UpdateAttack implements IMinecraft {
         return hitCounterCPSBypass % 7 == 3;
     }
 
-    public static PlayerEntity getSelf() {
+    public static Player getSelf() {
         return mc.player;
     }
 
-    public static World getWorld() {
-        return mc.world;
+    public static Level getWorld() {
+        return mc.level;
     }
 
     public static float applyGaussianJitter(float rotation) {
@@ -81,7 +80,7 @@ public class UpdateAttack implements IMinecraft {
         if (mc.player == null)
             return -1;
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).getItem() instanceof AxeItem) {
+            if (mc.player.getInventory().getItem(i).is(ItemTags.AXES)) {
                 return i;
             }
         }
@@ -96,13 +95,13 @@ public class UpdateAttack implements IMinecraft {
         if (!enabled || mc.player == null)
             return pre$post;
 
-        if (livingIn instanceof PlayerEntity player) {
+        if (livingIn instanceof Player player) {
 
             if (!player.isBlocking())
                 return pre$post;
 
-            final ItemStack main = player.getMainHandStack();
-            final ItemStack off = player.getOffHandStack();
+            final ItemStack main = player.getMainHandItem();
+            final ItemStack off = player.getOffhandItem();
             final Item mainItem = main.isEmpty() ? null : main.getItem();
             final Item offItem = off.isEmpty() ? null : off.getItem();
 
@@ -113,14 +112,14 @@ public class UpdateAttack implements IMinecraft {
                 if (axeSlot != -1 && axeSlot != handSlot) {
 
                     pre$post[0] = () -> {
-                        if (mc.getNetworkHandler() != null) {
-                            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(axeSlot));
+                        if (mc.getConnection() != null) {
+                            mc.getConnection().send(new ServerboundSetCarriedItemPacket(axeSlot));
                         }
                     };
 
                     pre$post[1] = () -> {
-                        if (mc.getNetworkHandler() != null) {
-                            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(handSlot));
+                        if (mc.getConnection() != null) {
+                            mc.getConnection().send(new ServerboundSetCarriedItemPacket(handSlot));
                         }
                     };
                 }
@@ -138,16 +137,16 @@ public class UpdateAttack implements IMinecraft {
             return pre$post;
 
         if (mc.player.isBlocking()) {
-            Hand active = mc.player.getActiveHand();
+            InteractionHand active = mc.player.getUsedItemHand();
 
             if (active == null)
                 return pre$post;
 
-            pre$post[0] = () -> mc.getNetworkHandler().sendPacket(new PlayerActionC2SPacket(
-                    PlayerActionC2SPacket.Action.RELEASE_USE_ITEM, BlockPos.ORIGIN, Direction.DOWN));
+            pre$post[0] = () -> mc.getConnection().send(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN));
 
-            pre$post[1] = () -> mc.getNetworkHandler()
-                    .sendPacket(new PlayerInteractItemC2SPacket(active, 0, mc.player.getYaw(), mc.player.getPitch()));
+            pre$post[1] = () -> mc.getConnection()
+                    .send(new ServerboundUseItemPacket(active, 0, mc.player.getYRot(), mc.player.getXRot()));
         }
         return pre$post;
     }
@@ -159,14 +158,14 @@ public class UpdateAttack implements IMinecraft {
         if (!enabled || mc.player == null)
             return pre$post;
 
-        if (mc.player.isSprinting() && !mc.player.isOnGround()  && !AttackUtility.hasMovementRestrictions()) {
+        if (mc.player.isSprinting() && !mc.player.onGround()  && !AttackUtility.hasMovementRestrictions()) {
             pre$post[0] = () -> {
 
                 if(AttackAura.get().typeSprint.is("Silent")) {
-                    mc.options.sprintKey.setPressed(false);
+                    mc.options.keySprint.setDown(false);
 
                 } else {
-                    mc.options.sprintKey.setPressed(false);
+                    mc.options.keySprint.setDown(false);
                     mc.player.setSprinting(false);
 
                 }
@@ -174,7 +173,7 @@ public class UpdateAttack implements IMinecraft {
             };
             pre$post[1] = () -> {
 
-                mc.options.sprintKey.setPressed(true);
+                mc.options.keySprint.setDown(true);
                 mc.player.setSprinting(true);
 
             };
@@ -186,7 +185,7 @@ public class UpdateAttack implements IMinecraft {
         if (mc.player == null)
             return true;
 
-        ItemStack mainHand = mc.player.getMainHandStack();
+        ItemStack mainHand = mc.player.getMainHandItem();
         if (isMace(mainHand)) {
             daunleak.base.module.impl.movement.MaceHelper maceHelper = daunleak.base.module.impl.movement.MaceHelper.get();
             if (maceHelper != null && maceHelper.isEnabled()) {
@@ -198,17 +197,17 @@ public class UpdateAttack implements IMinecraft {
                 }
             }
 
-            if (mc.player.getItemCooldownManager().getCooldownProgress(mainHand, 0.0F) > 0.0F) {
+            if (mc.player.getCooldowns().getCooldownPercent(mainHand, 0.0F) > 0.0F) {
                 return false;
             }
 
             float chargeRequired = (maceHelper != null && maceHelper.isEnabled()) ? maceHelper.chargeThreshold.getValue() : 0.9F;
-            if (mc.player.getAttackCooldownProgress(0.5F) < chargeRequired) {
+            if (mc.player.getAttackStrengthScale(0.5F) < chargeRequired) {
                 return false;
             }
 
-            if (!mc.player.isOnGround()) {
-                if (mc.player.getVelocity().y > 0.05 && mc.player.fallDistance < 1.5F) {
+            if (!mc.player.onGround()) {
+                if (mc.player.getDeltaMovement().y > 0.05 && mc.player.fallDistance < 1.5F) {
                     return false;
                 }
                 if (mc.player.fallDistance < 1.5F && !AttackUtility.hasMovementRestrictions()) {
@@ -223,7 +222,7 @@ public class UpdateAttack implements IMinecraft {
         if (AttackUtility.isPlayerInCriticalState()) return true;
 
         boolean isCritState = AttackUtility.isPlayerInCriticalState();
-        boolean isSmartCrit = AttackAura.get().smartcriticals.getValue() && !mc.options.jumpKey.isPressed();
+        boolean isSmartCrit = AttackAura.get().smartcriticals.getValue() && !mc.options.keyJump.isDown();
 
         final boolean skipFallCheck = isSmartCrit || isCritState || AttackUtility.hasMovementRestrictions();
 
@@ -232,21 +231,21 @@ public class UpdateAttack implements IMinecraft {
 
     public static boolean isMace(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof net.minecraft.item.MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof net.minecraft.world.item.MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
-    public static boolean useEntity(LivingEntity livingIn, Runnable preHit, Runnable postHit, Hand hand,
+    public static boolean useEntity(LivingEntity livingIn, Runnable preHit, Runnable postHit, InteractionHand hand,
                                     boolean cpsBypass) {
         if (preHit != null)
             preHit.run();
-        if (livingIn != null && mc.interactionManager != null && mc.player != null) {
+        if (livingIn != null && mc.gameMode != null && mc.player != null) {
 
-            mc.interactionManager.attackEntity(mc.player, livingIn);
+            mc.gameMode.attack(mc.player, livingIn);
 
             if (hand != null)
-                mc.player.swingHand(hand);
+                mc.player.swing(hand, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
             if (cpsBypass)
                 hitCounterCPSBypassNext();
             else
@@ -267,7 +266,7 @@ public class UpdateAttack implements IMinecraft {
         if (mc.player == null)
             return 500L;
 
-        double attackSpeed = mc.player.getAttributeValue(EntityAttributes.ATTACK_SPEED);
+        double attackSpeed = mc.player.getAttributeValue(Attributes.ATTACK_SPEED);
 
         long msCooldown;
 
@@ -308,15 +307,15 @@ public class UpdateAttack implements IMinecraft {
         if (aura != null && aura.isEnabled() && aura.attackBacktrack.getValue() && backtrack != null && backtrack.isEnabled()) {
             daunleak.base.module.impl.combat.Backtrack.Position pos = backtrack.getBestPosition(livingIn);
             if (pos != null && pos.box != null) {
-                Vec3d eye = mc.player.getEyePos();
-                Vec3d look = mc.player.getRotationVec(1.0F).multiply(range);
-                if (pos.box.raycast(eye, eye.add(look)).isPresent()) {
+                Vec3 eye = mc.player.getEyePosition();
+                Vec3 look = mc.player.getViewVector(1.0F).scale(range);
+                if (pos.box.clip(eye, eye.add(look)).isPresent()) {
                     return true;
                 }
             }
         }
-        return RayTraceUtils.rayTraceEntity(MathHelper.wrapDegrees(mc.player.getYaw()),
-                mc.player.getPitch(), (float) range, livingIn);
+        return RayTraceUtils.rayTraceEntity(Mth.wrapDegrees(mc.player.getYRot()),
+                mc.player.getXRot(), (float) range, livingIn);
     }
 
     public static boolean shouldAttack(LivingEntity livingTarget, boolean rayCast, boolean distanceCheck,
@@ -326,7 +325,7 @@ public class UpdateAttack implements IMinecraft {
             return false;
 
         daunleak.base.module.impl.movement.MaceHelper maceHelper = daunleak.base.module.impl.movement.MaceHelper.get();
-        boolean isMace = mc.player != null && isMace(mc.player.getMainHandStack());
+        boolean isMace = mc.player != null && isMace(mc.player.getMainHandItem());
 
         if (isMace) {
             if (maceHelper != null && maceHelper.isEnabled()) {
@@ -347,11 +346,11 @@ public class UpdateAttack implements IMinecraft {
                     return validNext;
                 }
             }
-            if (mc.player.getItemCooldownManager().getCooldownProgress(mc.player.getMainHandStack(), 0.0F) > 0.0F) {
+            if (mc.player.getCooldowns().getCooldownPercent(mc.player.getMainHandItem(), 0.0F) > 0.0F) {
                 return false;
             }
             float chargeReq = (maceHelper != null && maceHelper.isEnabled()) ? maceHelper.chargeThreshold.getValue() : 0.9F;
-            if (mc.player.getAttackCooldownProgress(0.5F) < chargeReq) {
+            if (mc.player.getAttackStrengthScale(0.5F) < chargeReq) {
                 return false;
             }
         }
@@ -382,9 +381,9 @@ public class UpdateAttack implements IMinecraft {
 
     public static boolean resetSprintTickP(LivingEntity targetIn, float[] ranges) {
         if (targetIn != null && shouldAttack(targetIn, false, false, -20L, ranges)
-                && !mc.player.isOnGround()
-                && !mc.player.isSubmergedIn(FluidTags.WATER)
-                && mc.player.getVelocity().y <= 0.0030162615090425808) {
+                && !mc.player.onGround()
+                && !mc.player.isEyeInFluid(FluidTags.WATER)
+                && mc.player.getDeltaMovement().y <= 0.0030162615090425808) {
             return true;
         }
         return false;
@@ -392,8 +391,8 @@ public class UpdateAttack implements IMinecraft {
 
     public static boolean resetSprintTick(LivingEntity targetIn, float[] ranges) {
         if (targetIn != null && shouldAttack(targetIn, false, false, -50L, ranges)) {
-            if (!mc.player.isOnGround() && !mc.player.isSubmergedIn(FluidTags.WATER)) {
-                if (mc.player.getVelocity().y <= .0030162615090425808)
+            if (!mc.player.onGround() && !mc.player.isEyeInFluid(FluidTags.WATER)) {
+                if (mc.player.getDeltaMovement().y <= .0030162615090425808)
                     return true;
             }
         }
@@ -418,7 +417,7 @@ public class UpdateAttack implements IMinecraft {
             antiMissesHittingReset();
 
         if (enabled && targetIn != null && UpdateAttack.msCooldownHasMs(cpsBypassTrigger() ? 250 : 150)
-                && mc.player.handSwinging) {
+                && mc.player.isSwinging()) {
             if (!missDetected && counterTo0PostMissHits == 0 && targetIn.hurtTime == 0) {
                 missDetected = true;
                 counterTo0PostMissHits = maxHitsCountOnMiss();
@@ -426,7 +425,7 @@ public class UpdateAttack implements IMinecraft {
             if (missDetected && counterTo0PostMissHits > 0 && targetIn != null) {
                 if ((!rayCastCheck || anyEntityOnRay(targetIn, 6.F)) && useEntity(targetIn, () -> {
                 }, () -> {
-                }, Hand.MAIN_HAND, cpsBypass))
+                }, InteractionHand.MAIN_HAND, cpsBypass))
                     --counterTo0PostMissHits;
             }
         }

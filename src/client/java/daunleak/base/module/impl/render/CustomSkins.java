@@ -1,5 +1,6 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
 import daunleak.base.manager.events.orbit.EventHandler;
 import daunleak.base.module.api.Category;
@@ -8,10 +9,6 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.ButtonSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
 import java.awt.FileDialog;
 import java.awt.Frame;
 import java.io.File;
@@ -20,6 +17,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 
 @ModuleInfo(
         name = "Custom Skins",
@@ -110,25 +109,25 @@ public class CustomSkins extends Module {
                     try {
                         if (customSkinIdentifier != null && customSkinLoaded) {
                             try {
-                                mc.getTextureManager().destroyTexture(customSkinIdentifier);
+                                mc.getTextureManager().release(customSkinIdentifier);
                             } catch (Exception ignored) {}
                         }
 
-                        customSkinIdentifier = Identifier.of("client", "custom/skin_" + System.currentTimeMillis());
+                        customSkinIdentifier = Identifier.fromNamespaceAndPath("client", "custom/skin_" + System.currentTimeMillis());
 
                         try (InputStream stream = new FileInputStream(finalFile)) {
                             NativeImage image = NativeImage.read(stream);
-                            NativeImageBackedTexture texture = new NativeImageBackedTexture(
+                            DynamicTexture texture = new DynamicTexture(
                                     () -> "custom_skin",
                                     image
                             );
 
-                            mc.getTextureManager().registerTexture(customSkinIdentifier, texture);
+                            mc.getTextureManager().register(customSkinIdentifier, texture);
                             customSkinPath = finalFile.getAbsolutePath();
                             customSkinLoaded = true;
 
                             if (copyToDefault && mc.player != null) {
-                                mc.player.sendMessage(net.minecraft.text.Text.literal("§aКастомный скин загружен: " + finalFile.getName()), false);
+                                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aКастомный скин загружен: " + finalFile.getName()));
                             }
                         }
                     } catch (Exception e) {
@@ -136,7 +135,7 @@ public class CustomSkins extends Module {
                         customSkinLoaded = false;
                         customSkinIdentifier = null;
                         if (copyToDefault && mc.player != null) {
-                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при загрузке скина: " + e.getMessage()), false);
+                            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при загрузке скина: " + e.getMessage()));
                         }
                     }
                 });
@@ -147,7 +146,7 @@ public class CustomSkins extends Module {
                 if (copyToDefault) {
                     mc.execute(() -> {
                         if (mc.player != null) {
-                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при сохранении скина: " + e.getMessage()), false);
+                            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при сохранении скина: " + e.getMessage()));
                         }
                     });
                 }
@@ -160,14 +159,14 @@ public class CustomSkins extends Module {
             Files.deleteIfExists(SAVED_CUSTOM_IMAGE);
             if (customSkinIdentifier != null && customSkinLoaded) {
                 try {
-                    mc.getTextureManager().destroyTexture(customSkinIdentifier);
+                    mc.getTextureManager().release(customSkinIdentifier);
                 } catch (Exception ignored) {}
             }
             customSkinLoaded = false;
             customSkinIdentifier = null;
             customSkinPath = null;
             if (mc.player != null) {
-                mc.player.sendMessage(net.minecraft.text.Text.literal("§cКастомный скин удален"), false);
+                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cКастомный скин удален"));
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -193,7 +192,7 @@ public class CustomSkins extends Module {
                     } else {
                         mc.execute(() -> {
                             if (mc.player != null) {
-                                mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка: выберите PNG файл"), false);
+                                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка: выберите PNG файл"));
                             }
                         });
                     }
@@ -202,7 +201,7 @@ public class CustomSkins extends Module {
                 e.printStackTrace();
                 mc.execute(() -> {
                     if (mc.player != null) {
-                        mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при открытии проводника: " + e.getMessage()), false);
+                        mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при открытии проводника: " + e.getMessage()));
                     }
                 });
             }

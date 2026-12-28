@@ -1,7 +1,6 @@
 package daunleak.base.screen.editor;
 
-import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
+import daunleak.base.utils.math.InputCodes;
 import daunleak.base.lang.Lang;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.settings.Setting;
@@ -23,6 +22,7 @@ import daunleak.base.utils.render.font.Fonts;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.util.Mth;
 
 import static daunleak.base.screen.editor.EditorTheme.CHIP_H;
 import static daunleak.base.screen.editor.EditorTheme.CHIP_STEP;
@@ -317,7 +317,7 @@ public final class SettingsPanel {
                     ColorUtil.replAlpha(ColorUtil.client(), alpha * (0.6F + 0.4F * hover)));
 
             float track = b.width() - 12;
-            float percent = MathHelper.clamp(
+            float percent = Mth.clamp(
                     (slider.getValue() - slider.min) / (slider.max - slider.min), 0F, 1F);
             float shown = widgets.smooth(key + ":pc", percent);
 
@@ -463,7 +463,7 @@ public final class SettingsPanel {
         if (module == null || !bounds.contains(mouseX, mouseY)) return false;
 
         if (headerBounds.contains(mouseX, mouseY)) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                 draggingSelf = true;
                 dragOffsetX = mouseX - x;
                 dragOffsetY = mouseY - y;
@@ -472,7 +472,7 @@ public final class SettingsPanel {
         }
 
         if (showEnableRow && enableBounds.contains(mouseX, mouseY)) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                 module.setEnabled(!module.isEnabled(), false);
             }
             return true;
@@ -484,15 +484,15 @@ public final class SettingsPanel {
             Setting<?> setting = row.setting;
 
             if (setting instanceof BooleanSetting booleanSetting) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) booleanSetting.set(!booleanSetting.getValue());
+                if (button == InputCodes.MOUSE_BUTTON_LEFT) booleanSetting.set(!booleanSetting.getValue());
             } else if (setting instanceof SliderSetting slider) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                     draggingSlider = slider;
                     draggingSliderBounds = row.bounds;
                     applySlider(slider, row.bounds, mouseX);
                 }
             } else if (setting instanceof ModeSetting mode) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                     for (int i = 0; i < row.chips.size(); i++) {
                         if (row.chips.get(i).contains(mouseX, mouseY)) {
                             mode.set(mode.values.get(i));
@@ -501,7 +501,7 @@ public final class SettingsPanel {
                     }
                 }
             } else if (setting instanceof ColorSetting color) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (button == InputCodes.MOUSE_BUTTON_LEFT) {
                     if (mouseY <= row.bounds.y() + ROW_H) {
                         color.pickerOpen = !color.pickerOpen;
                     } else if (color.pickerOpen) {
@@ -518,7 +518,7 @@ public final class SettingsPanel {
                     }
                 }
             } else if (setting instanceof ButtonSetting buttonSetting) {
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) buttonSetting.press();
+                if (button == InputCodes.MOUSE_BUTTON_LEFT) buttonSetting.press();
             }
 
             return true;
@@ -553,8 +553,8 @@ public final class SettingsPanel {
     private void applySlider(SliderSetting setting, Rect sliderBounds, float mouseX) {
         float trackX = sliderBounds.x() + 6F;
         float trackW = Math.max(1F, sliderBounds.width() - 12F);
-        float progress = MathHelper.clamp((mouseX - trackX) / trackW, 0F, 1F);
-        setting.set(MathHelper.clamp(
+        float progress = Mth.clamp((mouseX - trackX) / trackW, 0F, 1F);
+        setting.set(Mth.clamp(
                 MathUtil.round(setting.min + (setting.max - setting.min) * progress, setting.increment),
                 setting.min, setting.max));
     }

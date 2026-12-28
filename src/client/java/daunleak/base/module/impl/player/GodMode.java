@@ -15,29 +15,27 @@ import daunleak.base.utils.math.InvUtil;
 import daunleak.base.utils.notification.NotificationManager;
 import daunleak.base.utils.other.Instance;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.network.OtherClientPlayerEntity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.network.packet.s2c.play.EntityDamageS2CPacket;
-import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
-import net.minecraft.network.packet.s2c.play.ExplosionS2CPacket;
-import net.minecraft.network.packet.s2c.play.HealthUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.Vec3d;
-
 import java.awt.Color;
 import java.util.UUID;
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         name = "GodMode",
@@ -61,9 +59,9 @@ public class GodMode extends Module {
     public final BooleanSetting cancelDamage = new BooleanSetting(this, "Блокировать урон", true);
     public final BooleanSetting timerDisplay = new BooleanSetting(this, "Отображать статус", true);
 
-    private OtherClientPlayerEntity fakePlayer;
+    private RemotePlayer fakePlayer;
     private long enableTime;
-    private Vec3d origin;
+    private Vec3 origin;
     private State state = State.WAITING;
 
     private int previousSlot = -1;
@@ -74,10 +72,10 @@ public class GodMode extends Module {
     private boolean isSilent = false;
 
     private void sendSilentPacket(Packet<?> packet) {
-        if (mc.getNetworkHandler() == null || packet == null) return;
+        if (mc.getConnection() == null || packet == null) return;
         this.isSilent = true;
         try {
-            mc.getNetworkHandler().sendPacket(packet);
+            mc.getConnection().send(packet);
         } finally {
             this.isSilent = false;
         }
@@ -85,12 +83,12 @@ public class GodMode extends Module {
 
     @Override
     public void onEnable() {
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             this.setEnabled(false);
             return;
         }
 
-        this.origin = new Vec3d(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+        this.origin = new Vec3(mc.player.getX(), mc.player.getY(), mc.player.getZ());
         this.enableTime = System.currentTimeMillis();
         this.state = State.WAITING;
         this.eatingTicks = 0;
@@ -107,30 +105,30 @@ public class GodMode extends Module {
     }
 
     private void spawnFakePlayer() {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         GameProfile profile = new GameProfile(
                 UUID.fromString("69696969-6969-6969-6969-696969696969"),
                 mc.player.getGameProfile().name()
         );
-        this.fakePlayer = new OtherClientPlayerEntity(mc.world, profile);
-        this.fakePlayer.refreshPositionAndAngles(
+        this.fakePlayer = new RemotePlayer(mc.level, profile);
+        this.fakePlayer.snapTo(
                 mc.player.getX(),
                 mc.player.getY(),
                 mc.player.getZ(),
-                mc.player.getYaw(),
-                mc.player.getPitch()
+                mc.player.getYRot(),
+                mc.player.getXRot()
         );
         this.fakePlayer.setHealth(20.0F);
         this.fakePlayer.setAbsorptionAmount(mc.player.getAbsorptionAmount());
-        this.fakePlayer.setStackInHand(Hand.MAIN_HAND, mc.player.getMainHandStack().copy());
-        this.fakePlayer.setStackInHand(Hand.OFF_HAND, mc.player.getOffHandStack().copy());
+        this.fakePlayer.setItemInHand(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().copy());
+        this.fakePlayer.setItemInHand(InteractionHand.OFF_HAND, mc.player.getOffhandItem().copy());
 
         for (EquipmentSlot slot : EquipmentSlot.values()) {
-            this.fakePlayer.equipStack(slot, mc.player.getEquippedStack(slot).copy());
+            this.fakePlayer.setItemSlot(slot, mc.player.getItemBySlot(slot).copy());
         }
 
-        mc.world.addEntity(this.fakePlayer);
+        mc.level.addEntity(this.fakePlayer);
     }
 
     private void activateActiveMode() {
@@ -157,13 +155,13 @@ public class GodMode extends Module {
     }
 
     private boolean startEatingChorus() {
-        if (mc.player == null || mc.interactionManager == null) return false;
+        if (mc.player == null || mc.gameMode == null) return false;
 
         // 1. Проверяем в руках
-        if (mc.player.getMainHandStack().isOf(Items.CHORUS_FRUIT) || mc.player.getOffHandStack().isOf(Items.CHORUS_FRUIT)) {
+        if (mc.player.getMainHandItem().is(Items.CHORUS_FRUIT) || mc.player.getOffhandItem().is(Items.CHORUS_FRUIT)) {
             this.state = State.EATING_CHORUS;
             this.eatingTicks = 0;
-            mc.options.useKey.setPressed(true);
+            mc.options.keyUse.setDown(true);
             return true;
         }
 
@@ -176,7 +174,7 @@ public class GodMode extends Module {
             selectHotbarSlot(hotbarSlot);
             this.state = State.EATING_CHORUS;
             this.eatingTicks = 0;
-            mc.options.useKey.setPressed(true);
+            mc.options.keyUse.setDown(true);
             return true;
         }
 
@@ -187,14 +185,14 @@ public class GodMode extends Module {
             this.chorusHotbarSlot = this.previousSlot;
             this.chorusInventorySlot = invSlot;
 
-            mc.interactionManager.clickSlot(0, invSlot, this.chorusHotbarSlot, SlotActionType.SWAP, mc.player);
-            if (mc.player.networkHandler != null) {
-                mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            mc.gameMode.handleContainerInput(0, invSlot, this.chorusHotbarSlot, ContainerInput.SWAP, mc.player);
+            if (mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundContainerClosePacket(0));
             }
 
             this.state = State.EATING_CHORUS;
             this.eatingTicks = 0;
-            mc.options.useKey.setPressed(true);
+            mc.options.keyUse.setDown(true);
             return true;
         }
 
@@ -206,15 +204,15 @@ public class GodMode extends Module {
         this.isCleaningUp = true;
 
         if (mc.options != null) {
-            mc.options.useKey.setPressed(false);
+            mc.options.keyUse.setDown(false);
         }
 
         // Восстанавливаем слот хотбара
         if (mc.player != null) {
-            if (this.chorusInventorySlot != -1 && this.chorusHotbarSlot != -1 && mc.interactionManager != null) {
-                mc.interactionManager.clickSlot(0, this.chorusInventorySlot, this.chorusHotbarSlot, SlotActionType.SWAP, mc.player);
-                if (mc.player.networkHandler != null) {
-                    mc.player.networkHandler.sendPacket(new CloseHandledScreenC2SPacket(0));
+            if (this.chorusInventorySlot != -1 && this.chorusHotbarSlot != -1 && mc.gameMode != null) {
+                mc.gameMode.handleContainerInput(0, this.chorusInventorySlot, this.chorusHotbarSlot, ContainerInput.SWAP, mc.player);
+                if (mc.player.connection != null) {
+                    mc.player.connection.send(new ServerboundContainerClosePacket(0));
                 }
             }
 
@@ -224,7 +222,7 @@ public class GodMode extends Module {
         }
 
         // Удаляем фейк-игрока
-        if (this.fakePlayer != null && mc.world != null) {
+        if (this.fakePlayer != null && mc.level != null) {
             this.fakePlayer.discard();
             this.fakePlayer = null;
         }
@@ -245,8 +243,8 @@ public class GodMode extends Module {
     private void selectHotbarSlot(int slot) {
         if (slot < 0 || slot > 8 || mc.player == null) return;
         mc.player.getInventory().setSelectedSlot(slot);
-        if (mc.player.networkHandler != null) {
-            mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        if (mc.player.connection != null) {
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
         }
     }
 
@@ -274,17 +272,17 @@ public class GodMode extends Module {
             }
             if (this.fakePlayer != null) {
                 this.fakePlayer.setHealth(20.0F);
-                this.fakePlayer.clearStatusEffects();
+                this.fakePlayer.removeAllEffects();
             }
 
             // Если игрок вручную начал кушать хорус
-            if (mc.player.isUsingItem() && (mc.player.getMainHandStack().isOf(Items.CHORUS_FRUIT) || mc.player.getOffHandStack().isOf(Items.CHORUS_FRUIT))) {
+            if (mc.player.isUsingItem() && (mc.player.getMainHandItem().is(Items.CHORUS_FRUIT) || mc.player.getOffhandItem().is(Items.CHORUS_FRUIT))) {
                 this.state = State.EATING_CHORUS;
                 this.eatingTicks = 0;
             }
         } else if (this.state == State.EATING_CHORUS) {
             this.eatingTicks++;
-            mc.options.useKey.setPressed(true);
+            mc.options.keyUse.setDown(true);
 
             // Поедание хоруса завершено
             if (this.eatingTicks > 36 && !mc.player.isUsingItem()) {
@@ -303,7 +301,7 @@ public class GodMode extends Module {
             Packet<?> packet = event.getPacket();
 
             // Перехват пакетов отката позиции / телепорта от античита
-            if (packet instanceof PlayerPositionLookS2CPacket lookPacket) {
+            if (packet instanceof ClientboundPlayerPositionPacket lookPacket) {
                 if (this.state == State.EATING_CHORUS) {
                     // Принимаем телепортацию от съеденного хоруса!
                     NotificationManager.send("Телепортация хорусом успешна!", NotificationManager.Type.INFO, getCategory().getIcon());
@@ -313,11 +311,11 @@ public class GodMode extends Module {
 
                 // В фазе ожидания и активного бега: отменяем принудительный откат на землю
                 event.cancel();
-                sendSilentPacket(new TeleportConfirmC2SPacket(lookPacket.teleportId()));
-                sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                        mc.player.getYaw(),
-                        mc.player.getPitch(),
-                        mc.player.isOnGround(),
+                sendSilentPacket(new ServerboundAcceptTeleportationPacket(lookPacket.id(), lookPacket.change().position().x, lookPacket.change().position().y, lookPacket.change().position().z, lookPacket.change().yRot(), lookPacket.change().xRot()));
+                sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                        mc.player.getYRot(),
+                        mc.player.getXRot(),
+                        mc.player.onGround(),
                         mc.player.horizontalCollision
                 ));
                 return;
@@ -325,15 +323,15 @@ public class GodMode extends Module {
 
             // Блокируем входящий урон и анимации урона
             if (this.cancelDamage.getValue()) {
-                if (packet instanceof HealthUpdateS2CPacket
-                        || packet instanceof EntityDamageS2CPacket
-                        || packet instanceof ExplosionS2CPacket) {
+                if (packet instanceof ClientboundSetHealthPacket
+                        || packet instanceof ClientboundDamageEventPacket
+                        || packet instanceof ClientboundExplodePacket) {
                     event.cancel();
-                } else if (packet instanceof EntityStatusS2CPacket statusPacket) {
-                    if (statusPacket.getStatus() == 2 || statusPacket.getStatus() == 33 || statusPacket.getStatus() == 3) {
-                        if (this.fakePlayer != null && statusPacket.getEntity(mc.world) == this.fakePlayer) {
+                } else if (packet instanceof ClientboundEntityEventPacket statusPacket) {
+                    if (statusPacket.getEventId() == 2 || statusPacket.getEventId() == 33 || statusPacket.getEventId() == 3) {
+                        if (this.fakePlayer != null && statusPacket.getEntity(mc.level) == this.fakePlayer) {
                             event.cancel();
-                        } else if (statusPacket.getEntity(mc.world) == mc.player) {
+                        } else if (statusPacket.getEntity(mc.level) == mc.player) {
                             event.cancel();
                         }
                     }
@@ -346,38 +344,38 @@ public class GodMode extends Module {
         Packet<?> packet = event.getPacket();
 
         if (this.state == State.EATING_CHORUS) {
-            if (packet instanceof PlayerInteractItemC2SPacket || packet instanceof UpdateSelectedSlotC2SPacket) {
+            if (packet instanceof ServerboundUseItemPacket || packet instanceof ServerboundSetCarriedItemPacket) {
                 return;
             }
         }
 
         // Преобразуем исходящие пакеты движения в LookAndOnGround:
         // Сервер видит, что клиент жив, подключен и крутит головой, но координаты тела остаются на origin!
-        if (packet instanceof PlayerMoveC2SPacket.Full full) {
+        if (packet instanceof ServerboundMovePlayerPacket.PosRot full) {
             event.cancel();
-            sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                    full.getYaw(mc.player.getYaw()),
-                    full.getPitch(mc.player.getPitch()),
-                    mc.player.isOnGround(),
+            sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                    full.getYRot(mc.player.getYRot()),
+                    full.getXRot(mc.player.getXRot()),
+                    mc.player.onGround(),
                     mc.player.horizontalCollision
             ));
-        } else if (packet instanceof PlayerMoveC2SPacket.PositionAndOnGround) {
+        } else if (packet instanceof ServerboundMovePlayerPacket.Pos) {
             event.cancel();
-            sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                    mc.player.getYaw(),
-                    mc.player.getPitch(),
-                    mc.player.isOnGround(),
+            sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                    mc.player.getYRot(),
+                    mc.player.getXRot(),
+                    mc.player.onGround(),
                     mc.player.horizontalCollision
             ));
-        } else if (packet instanceof PlayerMoveC2SPacket.OnGroundOnly) {
+        } else if (packet instanceof ServerboundMovePlayerPacket.StatusOnly) {
             event.cancel();
-            sendSilentPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                    mc.player.getYaw(),
-                    mc.player.getPitch(),
-                    mc.player.isOnGround(),
+            sendSilentPacket(new ServerboundMovePlayerPacket.Rot(
+                    mc.player.getYRot(),
+                    mc.player.getXRot(),
+                    mc.player.onGround(),
                     mc.player.horizontalCollision
             ));
-        } else if (packet instanceof PlayerInteractBlockC2SPacket || packet instanceof PlayerActionC2SPacket) {
+        } else if (packet instanceof ServerboundUseItemOnPacket || packet instanceof ServerboundPlayerActionPacket) {
             if (this.state != State.EATING_CHORUS) {
                 event.cancel();
             }
@@ -396,8 +394,8 @@ public class GodMode extends Module {
         double d2 = mc.player.getZ() - this.origin.z;
         double distance = Math.sqrt(d * d + e2 * e2 + d2 * d2);
 
-        float centerX = mc.getWindow().getScaledWidth() / 2.0F;
-        float centerY = mc.getWindow().getScaledHeight() / 2.0F - 30.0F;
+        float centerX = mc.getWindow().getGuiScaledWidth() / 2.0F;
+        float centerY = mc.getWindow().getGuiScaledHeight() / 2.0F - 30.0F;
 
         if (Fonts.sf_bold != null) {
             if (this.state == State.WAITING) {

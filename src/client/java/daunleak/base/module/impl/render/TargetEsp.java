@@ -1,9 +1,16 @@
 package daunleak.base.module.impl.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import daunleak.base.manager.event_impl.EventRender3D;
 import daunleak.base.manager.event_impl.WorldLoadEvent;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -26,16 +33,19 @@ import daunleak.base.utils.animation.Animation;
 import daunleak.base.utils.animation.Easings;
 import daunleak.base.utils.colors.ColorUtil;
 import daunleak.base.utils.math.MathUtil;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.*;
+import daunleak.base.utils.render.MultiBufferSource;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -49,10 +59,8 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.function.Function;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
 
-import static net.minecraft.client.gl.RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET;
+import static daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET;
 
 @ModuleInfo(
         name = "Target Esp",
@@ -122,7 +130,7 @@ public class TargetEsp extends Module implements ModulePreview {
     private int bublikTrailCount = 0;
 
     private float chainSpawnAnimation = 0f;
-    private Vec3d chainLastRenderPosition = null;
+    private Vec3 chainLastRenderPosition = null;
     private LivingEntity chainLastTarget = null;
 
     private float jelloMoving = 0f;
@@ -138,7 +146,7 @@ public class TargetEsp extends Module implements ModulePreview {
         loadSavedCustomImage();
     }
 
-    private final BufferAllocator boxAllocator = new BufferAllocator(1 << 18);
+    private final ByteBufferBuilder boxAllocator = new ByteBufferBuilder(1 << 18);
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent e) {
@@ -188,7 +196,7 @@ public class TargetEsp extends Module implements ModulePreview {
             int r = (custom >> 16) & 0xFF;
             int g = (custom >> 8) & 0xFF;
             int b = custom & 0xFF;
-            return ColorUtil.getColor(r, g, b, MathHelper.clamp((int) (255.0F * alphaPC), 0, 255));
+            return ColorUtil.getColor(r, g, b, Mth.clamp((int) (255.0F * alphaPC), 0, 255));
         }
         return defaultColor;
     }
@@ -284,25 +292,25 @@ public class TargetEsp extends Module implements ModulePreview {
                     try {
                         if (customImageIdentifier != null && customImageLoaded) {
                             try {
-                                mc.getTextureManager().destroyTexture(customImageIdentifier);
+                                mc.getTextureManager().release(customImageIdentifier);
                             } catch (Exception ignored) {}
                         }
 
-                        customImageIdentifier = Identifier.of("client", "custom/target_esp_" + System.currentTimeMillis());
+                        customImageIdentifier = Identifier.fromNamespaceAndPath("client", "custom/target_esp_" + System.currentTimeMillis());
 
                         try (InputStream stream = new FileInputStream(finalFile)) {
                             NativeImage image = NativeImage.read(stream);
-                            NativeImageBackedTexture texture = new NativeImageBackedTexture(
+                            DynamicTexture texture = new DynamicTexture(
                                     () -> "custom_target_esp",
                                     image
                             );
 
-                            mc.getTextureManager().registerTexture(customImageIdentifier, texture);
+                            mc.getTextureManager().register(customImageIdentifier, texture);
                             customImagePath = finalFile.getAbsolutePath();
                             customImageLoaded = true;
 
                             if (copyToDefault && mc.player != null) {
-                                mc.player.sendMessage(net.minecraft.text.Text.literal("§aКастомное изображение загружено: " + finalFile.getName()), false);
+                                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aКастомное изображение загружено: " + finalFile.getName()));
                             }
                         }
                     } catch (Exception e) {
@@ -310,7 +318,7 @@ public class TargetEsp extends Module implements ModulePreview {
                         customImageLoaded = false;
                         customImageIdentifier = null;
                         if (copyToDefault && mc.player != null) {
-                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при загрузке текстуры: " + e.getMessage()), false);
+                            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при загрузке текстуры: " + e.getMessage()));
                         }
                     }
                 });
@@ -321,7 +329,7 @@ public class TargetEsp extends Module implements ModulePreview {
                 if (copyToDefault) {
                     mc.execute(() -> {
                         if (mc.player != null) {
-                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при сохранении изображения: " + e.getMessage()), false);
+                            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при сохранении изображения: " + e.getMessage()));
                         }
                     });
                 }
@@ -334,14 +342,14 @@ public class TargetEsp extends Module implements ModulePreview {
             Files.deleteIfExists(SAVED_CUSTOM_IMAGE);
             if (customImageIdentifier != null && customImageLoaded) {
                 try {
-                    mc.getTextureManager().destroyTexture(customImageIdentifier);
+                    mc.getTextureManager().release(customImageIdentifier);
                 } catch (Exception ignored) {}
             }
             customImageLoaded = false;
             customImageIdentifier = null;
             customImagePath = null;
             if (mc.player != null) {
-                mc.player.sendMessage(net.minecraft.text.Text.literal("§cКастомное изображение удалено"), false);
+                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cКастомное изображение удалено"));
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -367,7 +375,7 @@ public class TargetEsp extends Module implements ModulePreview {
                     } else {
                         mc.execute(() -> {
                             if (mc.player != null) {
-                                mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка: выберите PNG файл"), false);
+                                mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка: выберите PNG файл"));
                             }
                         });
                     }
@@ -376,7 +384,7 @@ public class TargetEsp extends Module implements ModulePreview {
                 e.printStackTrace();
                 mc.execute(() -> {
                     if (mc.player != null) {
-                        mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при открытии проводника: " + e.getMessage()), false);
+                        mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§cОшибка при открытии проводника: " + e.getMessage()));
                     }
                 });
             }
@@ -400,12 +408,12 @@ public class TargetEsp extends Module implements ModulePreview {
             target = currentTarget;
         }
 
-        if (mc.world == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) return;
 
         alpha.run(currentTarget != null ? 1 : 0, 0.15F, Easings.SINE_OUT);
         float alphaPC = (float) (alpha.get() * opacity.getValue());
 
-        VertexConsumerProvider.Immediate immediate = VertexConsumerProvider.immediate(boxAllocator);
+        MultiBufferSource.BufferSource immediate = MultiBufferSource.immediate(boxAllocator);
         float spd = Math.max(0.1F, speed.getValue());
         long speed_f = (long) Math.max(50, 900.0F / spd);
 
@@ -421,10 +429,10 @@ public class TargetEsp extends Module implements ModulePreview {
             }
             currentTimeSpirits = currentTime;
 
-            MatrixStack matrices = e.getMatrixStack();
+            PoseStack matrices = e.getMatrixStack();
 
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             double x = lerpedPos.x - cameraPos.x;
             double y = lerpedPos.y - cameraPos.y;
@@ -445,9 +453,9 @@ public class TargetEsp extends Module implements ModulePreview {
             int n3 = Math.max(3, (int) (12 * length.getValue()));
             int n4 = 3 * n2;
 
-            matrices.push();
+            matrices.pushPose();
 
-            Camera camera = mc.gameRenderer.getCamera();
+            Camera camera = mc.gameRenderer.mainCamera();
 
             for (int i = 0; i < n4; i += n2) {
                 for (int j = 0; j < n3; j++) {
@@ -456,7 +464,7 @@ public class TargetEsp extends Module implements ModulePreview {
                     float f4 = 0.4F;
                     int n5 = (int) Math.pow((double) i, 2.0F);
 
-                    matrices.push();
+                    matrices.pushPose();
 
                     double particleX = x + (double) (f3 * Math.sin(f2 + (float) n5));
                     double particleY = y + (double) f4 + (double) (0.3F * Math.sin(animationNurik + (float) j * 0.2F))
@@ -468,81 +476,81 @@ public class TargetEsp extends Module implements ModulePreview {
                     float scale = (0.006F + (float) j / 2000.0F) * alphaPC * size.getValue();
                     matrices.scale(scale, scale, scale);
 
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camera.getYaw()));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
+                    matrices.rotate(Axis.YP.rotationDegrees(-camera.yRot()));
+                    matrices.rotate(Axis.XP.rotationDegrees(camera.xRot()));
 
-                    Matrix4f matrix = matrices.peek().getPositionMatrix();
-                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_3.png")));
+                    Matrix4f matrix = matrices.last().pose();
+                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_3.png")));
 
                     int n7 = -20;
                     int n8 = 35;
 
-                    consumer.vertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
-                            .color(baseColor)
-                            .texture(0.0F, 1.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
+                            .setColor(baseColor)
+                            .setUv(0.0F, 1.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
-                            .color(baseColor)
-                            .texture(1.0F, 1.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
+                            .setColor(baseColor)
+                            .setUv(1.0F, 1.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
-                            .color(baseColor)
-                            .texture(1.0F, 0.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
+                            .setColor(baseColor)
+                            .setUv(1.0F, 0.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) n7, (float) n7, 0.0f)
-                            .color(baseColor)
-                            .texture(0.0F, 0.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) n7, (float) n7, 0.0f)
+                            .setColor(baseColor)
+                            .setUv(0.0F, 0.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
                     if (saturation.getValue()) {
                         n7 = (int) (-20 - 20 * sizeGlowOFF.getValue() * size.getValue());
                         n8 = (int) (35 + 40 * sizeGlowOFF.getValue() * size.getValue());
 
-                        consumer.vertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(0.0F, 1.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(0.0F, 1.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(1.0F, 1.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(1.0F, 1.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(1.0F, 0.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(1.0F, 0.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) n7, (float) n7, 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(0.0F, 0.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) n7, (float) n7, 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(0.0F, 0.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
                     }
 
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
         if (alphaPC > 0.001f && target != null && type.is("Призраки") && typeGhost.is("4")) {
             long currentTime = System.currentTimeMillis();
@@ -556,10 +564,10 @@ public class TargetEsp extends Module implements ModulePreview {
             }
             currentTimeSpirits = currentTime;
 
-            MatrixStack matrices = e.getMatrixStack();
+            PoseStack matrices = e.getMatrixStack();
 
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             double x = lerpedPos.x - cameraPos.x;
             double y = lerpedPos.y - cameraPos.y;
@@ -580,18 +588,18 @@ public class TargetEsp extends Module implements ModulePreview {
             int n3 = Math.max(4, (int) (24 * length.getValue()));
             int n4 = 3 * n2;
 
-            matrices.push();
+            matrices.pushPose();
 
-            Camera camera = mc.gameRenderer.getCamera();
+            Camera camera = mc.gameRenderer.mainCamera();
 
             for (int i = 0; i < n4; i += n2) {
                 for (int j = 0; j < n3; j++) {
                     float f2 = animationNurik + (float) j * 0.05F;
-                    float f3 = (target.getWidth() / 0.6F) * ghostRadius.getValue();
+                    float f3 = (target.getBbWidth() / 0.6F) * ghostRadius.getValue();
                     float f4 = 0.45F;
                     int n5 = (int) Math.pow((double) i, 2.0F);
 
-                    matrices.push();
+                    matrices.pushPose();
 
                     double particleX = x + (double) (f3 * Math.sin(f2 + (float) n5));
                     double particleY = y + (double) f4 + (double) (0.1F * Math.sin(animationNurik + (float) j * 0.1F))
@@ -603,81 +611,81 @@ public class TargetEsp extends Module implements ModulePreview {
                     float scale = (0.009F + (float) j / 2000.0F) * alphaPC * size.getValue();
                     matrices.scale(scale, scale, scale);
 
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camera.getYaw()));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
+                    matrices.rotate(Axis.YP.rotationDegrees(-camera.yRot()));
+                    matrices.rotate(Axis.XP.rotationDegrees(camera.xRot()));
 
-                    Matrix4f matrix = matrices.peek().getPositionMatrix();
-                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_3.png")));
+                    Matrix4f matrix = matrices.last().pose();
+                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_3.png")));
 
                     int n7 = -12;
                     int n8 = 16;
 
-                    consumer.vertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
-                            .color(baseColor)
-                            .texture(0.0F, 1.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
+                            .setColor(baseColor)
+                            .setUv(0.0F, 1.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
-                            .color(baseColor)
-                            .texture(1.0F, 1.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
+                            .setColor(baseColor)
+                            .setUv(1.0F, 1.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
-                            .color(baseColor)
-                            .texture(1.0F, 0.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
+                            .setColor(baseColor)
+                            .setUv(1.0F, 0.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
-                    consumer.vertex(matrix, (float) n7, (float) n7, 0.0f)
-                            .color(baseColor)
-                            .texture(0.0F, 0.0F)
-                            .overlay(OverlayTexture.DEFAULT_UV)
-                            .light(0xF000F0)
-                            .normal(0, 0, 1);
+                    consumer.addVertex(matrix, (float) n7, (float) n7, 0.0f)
+                            .setColor(baseColor)
+                            .setUv(0.0F, 0.0F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(0xF000F0)
+                            .setNormal(0, 0, 1);
 
                     if (saturation.getValue()) {
                         n7 = (int) (-12 - 20 * sizeGlowOFF.getValue() * size.getValue());
                         n8 = (int) (16 + 40 * sizeGlowOFF.getValue() * size.getValue());
 
-                        consumer.vertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(0.0F, 1.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) n7, (float) (n7 + n8), 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(0.0F, 1.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(1.0F, 1.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) (n7 + n8), (float) (n7 + n8), 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(1.0F, 1.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(1.0F, 0.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) (n7 + n8), (float) n7, 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(1.0F, 0.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
 
-                        consumer.vertex(matrix, (float) n7, (float) n7, 0.0f)
-                                .color(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
-                                .texture(0.0F, 0.0F)
-                                .overlay(OverlayTexture.DEFAULT_UV)
-                                .light(0xF000F0)
-                                .normal(0, 0, 1);
+                        consumer.addVertex(matrix, (float) n7, (float) n7, 0.0f)
+                                .setColor(ColorUtil.replAlpha(baseColor, alphaPC * sizeGlow.getValue()))
+                                .setUv(0.0F, 0.0F)
+                                .setOverlay(OverlayTexture.NO_OVERLAY)
+                                .setLight(0xF000F0)
+                                .setNormal(0, 0, 1);
                     }
 
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
         if (alphaPC > 0.001f && target != null && type.is("Призраки") && typeGhost.is("1")) {
 
@@ -701,20 +709,20 @@ public class TargetEsp extends Module implements ModulePreview {
             int color3 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(180), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(180), alphaPC);
             int color4 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(360), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(360), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
+            PoseStack matrices = e.getMatrixStack();
 
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             long time = System.currentTimeMillis();
             double ghostSpeed = (double) time / speed_f;
-            float radius = (target.getWidth() + 0.25F - 0.25F * alphaPC) * size.getValue();
+            float radius = (target.getBbWidth() + 0.25F - 0.25F * alphaPC) * size.getValue();
             int ghostCount = 3;
             int cound = Math.max(2, (int) (10 * length.getValue()));
 
             for (int i = 0; i < ghostCount; i++) {
                 for (int s = 0; s < cound; s++) {
-                    matrices.push();
+                    matrices.pushPose();
 
                     float f2 = animationNurik + (float) s * 0.1F;
 
@@ -727,30 +735,30 @@ public class TargetEsp extends Module implements ModulePreview {
 
                     matrices.translate(
                             lerpedPos.x - cameraPos.x + offX,
-                            lerpedPos.y - cameraPos.y + (target.getHeight() / 2.0F) + offY,
+                            lerpedPos.y - cameraPos.y + (target.getBbHeight() / 2.0F) + offY,
                             lerpedPos.z - cameraPos.z + offZ
                     );
 
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+                    matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+                    matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
 
                     float scale = ((0.12F + (float) s / 40.0F) * 1.25F) * alphaPC * size.getValue();
                     matrices.scale(scale, scale, scale);
 
-                    Matrix4f matrix = matrices.peek().getPositionMatrix();
-                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_3.png")));
+                    Matrix4f matrix = matrices.last().pose();
+                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_3.png")));
 
                     drawGradientQuad(consumer, matrix, color, color2, color3, color4, (int) (255 * alphaPC));
 
                     if (saturation.getValue()) {
                         scale = ((0.12F + (float) s / 40.0F) * (100 * sizeGlowOFF.getValue()) / 10) * alphaPC * size.getValue();
                         matrices.scale(scale, scale, scale);
-                        VertexConsumer consumer2 = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png")));
+                        VertexConsumer consumer2 = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png")));
 
                         drawGradientQuad(consumer2, matrix, color, color2, color3, color4, (int) ((255 * sizeGlow.getValue()) * alphaPC));
                     }
 
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
         }
@@ -776,20 +784,20 @@ public class TargetEsp extends Module implements ModulePreview {
             int color3 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(180), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(180), alphaPC);
             int color4 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(360), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(360), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
+            PoseStack matrices = e.getMatrixStack();
 
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             long time = System.currentTimeMillis();
             double ghostSpeed = (double) time / speed_f;
-            float radius = (target.getWidth() + 0.25F - 0.25F * alphaPC) * size.getValue();
+            float radius = (target.getBbWidth() + 0.25F - 0.25F * alphaPC) * size.getValue();
             int ghostCount = 3;
             int cound = Math.max(2, (int) (9 * length.getValue()));
 
             for (int i = 0; i < ghostCount; i++) {
                 for (int s = 0; s < cound; s++) {
-                    matrices.push();
+                    matrices.pushPose();
 
                     float f2 = animationNurik + (float) s * 0.1F;
 
@@ -802,30 +810,30 @@ public class TargetEsp extends Module implements ModulePreview {
 
                     matrices.translate(
                             lerpedPos.x - cameraPos.x + offX,
-                            lerpedPos.y - cameraPos.y + (target.getHeight() / 2.0F) + offY,
+                            lerpedPos.y - cameraPos.y + (target.getBbHeight() / 2.0F) + offY,
                             lerpedPos.z - cameraPos.z + offZ
                     );
 
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+                    matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+                    matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
 
                     float scale = (0.12F + (float) s / 50.0F) * 1.5F * size.getValue();
                     matrices.scale(scale, scale, scale);
 
-                    Matrix4f matrix = matrices.peek().getPositionMatrix();
-                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_3.png")));
+                    Matrix4f matrix = matrices.last().pose();
+                    VertexConsumer consumer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_3.png")));
 
                     drawGradientQuad(consumer, matrix, color, color2, color3, color4, (int) (255 * alphaPC));
 
                     if (saturation.getValue()) {
                         scale = (0.12F + (float) s / 50.0F) * (100 * sizeGlowOFF.getValue()) / 10 * size.getValue();
                         matrices.scale(scale, scale, scale);
-                        VertexConsumer consumer2 = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png")));
+                        VertexConsumer consumer2 = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png")));
 
                         drawGradientQuad(consumer2, matrix, color, color2, color3, color4, (int) ((255 * sizeGlow.getValue()) * alphaPC));
                     }
 
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
         }
@@ -845,37 +853,37 @@ public class TargetEsp extends Module implements ModulePreview {
             int color3 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(180), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(180), alphaPC);
             int color4 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(360), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(360), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
+            PoseStack matrices = e.getMatrixStack();
 
             VertexConsumer consumer = immediate
-                    .getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/marker.png")));
+                    .getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/marker.png")));
 
             if (typeImages.is("2")) {
                 consumer = immediate
-                        .getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/rhombus.png")));
+                        .getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/rhombus.png")));
             }
 
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
             double x = lerpedPos.x;
             double y = lerpedPos.y;
             double z = lerpedPos.z;
 
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
-            matrices.push();
-            matrices.translate(x - cameraPos.x, y - cameraPos.y + target.getHeight() / 1.75F, z - cameraPos.z);
+            matrices.pushPose();
+            matrices.translate(x - cameraPos.x, y - cameraPos.y + target.getBbHeight() / 1.75F, z - cameraPos.z);
 
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+            matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+            matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
 
             long currentTimeMillis = System.currentTimeMillis();
             float rotate = (float) MathUtil.clamps(0, 360 * 2, ((Math.sin(currentTimeMillis / speed_2.getValue().doubleValue()) + 1F) / 2F) * 360 * 2);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotate));
+            matrices.rotate(Axis.ZP.rotationDegrees(rotate));
 
             float sz = (1.0F - 1.0F * 0.4F * alpha_2.get()) + 0.8F - 0.8F * alphaPC;
             matrices.scale(sz, sz, 1);
 
-            Matrix4f bloomMatrix = matrices.peek().getPositionMatrix();
+            Matrix4f bloomMatrix = matrices.last().pose();
 
             drawGradientQuad(consumer, bloomMatrix, color, color2, color3, color4, (int) (255 * alphaPC));
 
@@ -883,7 +891,7 @@ public class TargetEsp extends Module implements ModulePreview {
                 drawGradientQuad(consumer, bloomMatrix, color, color2, color3, color4, (int) (255 * alphaPC));
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
 
         if (alphaPC > 0.001f && target != null && type.is("Картинка") && typeImages.is("3") && customImageLoaded && customImageIdentifier != null) {
@@ -893,34 +901,34 @@ public class TargetEsp extends Module implements ModulePreview {
             alpha_2.update();
             alpha_2.run(hurtPC, 0.15F, Easings.SINE_OUT);
 
-            MatrixStack matrices = e.getMatrixStack();
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            PoseStack matrices = e.getMatrixStack();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             double x = lerpedPos.x;
             double y = lerpedPos.y;
             double z = lerpedPos.z;
 
-            matrices.push();
+            matrices.pushPose();
 
             float heightOffset = 0.5F * length.getValue();
             matrices.translate(
                     x - cameraPos.x,
-                    y - cameraPos.y + target.getHeight() * heightOffset,
+                    y - cameraPos.y + target.getBbHeight() * heightOffset,
                     z - cameraPos.z
             );
 
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+            matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+            matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
 
             long currentTimeMillis = System.currentTimeMillis();
             float rotate = (float) MathUtil.clamps(0, 360 * 2, ((Math.sin(currentTimeMillis * spd / 1000.0) + 1F) / 2F) * 360 * 2);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotate));
+            matrices.rotate(Axis.ZP.rotationDegrees(rotate));
 
             float sz = ((size.getValue() - size.getValue() * 0.3F * alpha_2.get()) + 0.5F - 0.5F * alphaPC) * size.getValue();
             matrices.scale(sz, sz, 1);
 
-            Matrix4f matrix = matrices.peek().getPositionMatrix();
+            Matrix4f matrix = matrices.last().pose();
 
             try {
                 VertexConsumer consumer = immediate.getBuffer(CUSTOM_IMAGE_LAYER.apply(customImageIdentifier));
@@ -932,38 +940,38 @@ public class TargetEsp extends Module implements ModulePreview {
                 }
                 int vertexColor = ColorUtil.getColor((tint >> 16) & 0xFF, (tint >> 8) & 0xFF, tint & 0xFF, (int) (255 * alphaPC));
 
-                consumer.vertex(matrix, -0.5f, -0.5f, 0.0f)
-                        .color(vertexColor)
-                        .texture(0, 1)
-                        .overlay(OverlayTexture.DEFAULT_UV)
-                        .light(0xF000F0)
-                        .normal(0, 0, 1);
+                consumer.addVertex(matrix, -0.5f, -0.5f, 0.0f)
+                        .setColor(vertexColor)
+                        .setUv(0, 1)
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(0xF000F0)
+                        .setNormal(0, 0, 1);
 
-                consumer.vertex(matrix, 0.5f, -0.5f, 0.0f)
-                        .color(vertexColor)
-                        .texture(1, 1)
-                        .overlay(OverlayTexture.DEFAULT_UV)
-                        .light(0xF000F0)
-                        .normal(0, 0, 1);
+                consumer.addVertex(matrix, 0.5f, -0.5f, 0.0f)
+                        .setColor(vertexColor)
+                        .setUv(1, 1)
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(0xF000F0)
+                        .setNormal(0, 0, 1);
 
-                consumer.vertex(matrix, 0.5f, 0.5f, 0.0f)
-                        .color(vertexColor)
-                        .texture(1, 0)
-                        .overlay(OverlayTexture.DEFAULT_UV)
-                        .light(0xF000F0)
-                        .normal(0, 0, 1);
+                consumer.addVertex(matrix, 0.5f, 0.5f, 0.0f)
+                        .setColor(vertexColor)
+                        .setUv(1, 0)
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(0xF000F0)
+                        .setNormal(0, 0, 1);
 
-                consumer.vertex(matrix, -0.5f, 0.5f, 0.0f)
-                        .color(vertexColor)
-                        .texture(0, 0)
-                        .overlay(OverlayTexture.DEFAULT_UV)
-                        .light(0xF000F0)
-                        .normal(0, 0, 1);
+                consumer.addVertex(matrix, -0.5f, 0.5f, 0.0f)
+                        .setColor(vertexColor)
+                        .setUv(0, 0)
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(0xF000F0)
+                        .setNormal(0, 0, 1);
             } catch (Exception ex) {
                 ex.printStackTrace();
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
 
         if (alphaPC > 0.001f && target != null && type.is("Кольцо") && typeRing.is("3")) {
@@ -980,9 +988,9 @@ public class TargetEsp extends Module implements ModulePreview {
             int color3 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(180), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(180), alphaPC);
             int color4 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(360), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(360), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            PoseStack matrices = e.getMatrixStack();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
             double duration = 1400.0 / spd;
             double elapsed = System.currentTimeMillis() % duration;
@@ -993,18 +1001,18 @@ public class TargetEsp extends Module implements ModulePreview {
                     ? 2.0 * raw * raw
                     : 1.0 - Math.pow(-2.0 * raw + 2.0, 2.0) / 2.0;
 
-            float height = target.getHeight();
+            float height = target.getBbHeight();
             float yBase = 0.12F + (float) progress * (height - 0.24F);
             float direction = down ? -1F : 1F;
             double spin = System.currentTimeMillis() / (duration * 0.55);
-            float radius = (target.getWidth() - 0.15F) * size.getValue();
+            float radius = (target.getBbWidth() - 0.15F) * size.getValue();
             int count = (int) (80 * alphaPC);
 
             long nowMs = System.currentTimeMillis();
             final int SPAWN_TRAIL = 60;
             for (int s = 0; s < SPAWN_TRAIL; s++) {
                 float pc = s / (float) SPAWN_TRAIL;
-                double angle = pc * MathHelper.TAU + spin;
+                double angle = pc * Mth.TWO_PI + spin;
                 double xOffset = Math.cos(angle) * radius;
                 double zOffset = Math.sin(angle) * radius;
 
@@ -1037,17 +1045,17 @@ public class TargetEsp extends Module implements ModulePreview {
                 int trailColor = getEspColor(hue);
                 int blended = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(trailColor, trailAlpha), ColorUtil.multAlpha(redColor, trailAlpha), alpha_2.get()) : ColorUtil.multAlpha(trailColor, trailAlpha);
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(wx, wy, wz);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+                matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+                matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
                 float trailSize = 0.12f * life * size.getValue();
                 matrices.scale(trailSize, trailSize, trailSize);
 
-                drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png"))),
-                        matrices.peek().getPositionMatrix(), blended, blended, blended, blended,
-                        MathHelper.clamp((int) (255 * trailAlpha), 0, 255));
-                matrices.pop();
+                drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png"))),
+                        matrices.last().pose(), blended, blended, blended, blended,
+                        Mth.clamp((int) (255 * trailAlpha), 0, 255));
+                matrices.popPose();
             }
 
             for (int layer = 2; layer >= 0; layer--) {
@@ -1057,7 +1065,7 @@ public class TargetEsp extends Module implements ModulePreview {
 
                 for (int i = 0; i < count; i++) {
                     float pc = i / (float) count;
-                    double angle = pc * MathHelper.TAU + spin + layer * 0.18;
+                    double angle = pc * Mth.TWO_PI + spin + layer * 0.18;
                     double x = Math.cos(angle) * radiusLayer;
                     double z = Math.sin(angle) * radiusLayer;
                     float sz = (0.2F + layer * 0.018F) * size.getValue();
@@ -1065,25 +1073,25 @@ public class TargetEsp extends Module implements ModulePreview {
 
                     if (layer != 0) continue;
 
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(
                             lerpedPos.x - cameraPos.x + x,
                             lerpedPos.y - cameraPos.y + yLayer,
                             lerpedPos.z - cameraPos.z + z
                     );
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
-                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) Math.toDegrees(-angle) + (float) (spin * 80.0)));
+                    matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+                    matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
+                    matrices.rotate(Axis.ZP.rotationDegrees((float) Math.toDegrees(-angle) + (float) (spin * 80.0)));
                     matrices.scale(sz * 1.25F, sz * 1.25F, sz);
-                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_3.png"))),
-                            matrices.peek().getPositionMatrix(), color, color2, color3, color4, localAlpha);
+                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_3.png"))),
+                            matrices.last().pose(), color, color2, color3, color4, localAlpha);
 
                     if (saturation.getValue()) {
-                        drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png"))),
-                                matrices.peek().getPositionMatrix(), color, color2, color3, color4, localAlpha / 2);
+                        drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png"))),
+                                matrices.last().pose(), color, color2, color3, color4, localAlpha / 2);
                     }
 
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
         }
@@ -1103,18 +1111,18 @@ public class TargetEsp extends Module implements ModulePreview {
                     ? 2.0 * raw * raw
                     : 1.0 - Math.pow(-2.0 * raw + 2.0, 2.0) / 2.0;
 
-            float height2 = target.getHeight();
+            float height2 = target.getBbHeight();
             double eased  = (height2 / 1.7) * (progress > 0.5 ? 1.0 - progress : progress) * (side ? -1 : 1) / 0.7;
 
-            MatrixStack matrices = e.getMatrixStack();
-            Vec3d lerpedPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
+            PoseStack matrices = e.getMatrixStack();
+            Vec3 lerpedPos = target.getPosition(e.getTickDelta());
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(lerpedPos.x - cameraPos.x, lerpedPos.y - cameraPos.y, lerpedPos.z - cameraPos.z);
-            Matrix4f matrix = matrices.peek().getPositionMatrix();
+            Matrix4f matrix = matrices.last().pose();
 
-            float radius = ((target.getWidth() - 0.1F) + 0.35F - 0.35F * alphaPC) * size.getValue();
+            float radius = ((target.getBbWidth() - 0.1F) + 0.35F - 0.35F * alphaPC) * size.getValue();
             float yBase  = (float)(height2 * progress);
             float yTop   = (float)(height2 * progress + eased);
 
@@ -1126,10 +1134,10 @@ public class TargetEsp extends Module implements ModulePreview {
                 int c1 = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(seg + 1), alphaPC), redColor, hurtVal) : ColorUtil.multAlpha(getEspColor(seg + 1), alphaPC);
                 float x0 = (float)(Math.cos(a0) * radius), z0 = (float)(Math.sin(a0) * radius);
                 float x1 = (float)(Math.cos(a1) * radius), z1 = (float)(Math.sin(a1) * radius);
-                fillBuf.vertex(matrix, x0, yBase, z0).color(ColorUtil.replAlpha(c0, (int)(120 * alphaPC)));
-                fillBuf.vertex(matrix, x1, yBase, z1).color(ColorUtil.replAlpha(c1, (int)(120 * alphaPC)));
-                fillBuf.vertex(matrix, x1, yTop,  z1).color(ColorUtil.replAlpha(c1, 0));
-                fillBuf.vertex(matrix, x0, yTop,  z0).color(ColorUtil.replAlpha(c0, 0));
+                fillBuf.addVertex(matrix, x0, yBase, z0).setColor(ColorUtil.replAlpha(c0, (int)(120 * alphaPC)));
+                fillBuf.addVertex(matrix, x1, yBase, z1).setColor(ColorUtil.replAlpha(c1, (int)(120 * alphaPC)));
+                fillBuf.addVertex(matrix, x1, yTop,  z1).setColor(ColorUtil.replAlpha(c1, 0));
+                fillBuf.addVertex(matrix, x0, yTop,  z0).setColor(ColorUtil.replAlpha(c0, 0));
             }
 
             VertexConsumer lineBuf = immediate.getBuffer(RING_LINE_LAYER);
@@ -1137,11 +1145,11 @@ public class TargetEsp extends Module implements ModulePreview {
                 float a0 = (float) Math.toRadians(seg);
                 float a1 = (float) Math.toRadians(seg + 1);
                 int c = ColorUtil.multAlpha(colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multBright(getEspColor(1), 0.7F), redColor, hurtVal) : ColorUtil.multBright(getEspColor(1), 0.7F), alphaPC);
-                lineBuf.vertex(matrix, (float)(Math.cos(a0) * radius), yBase, (float)(Math.sin(a0) * radius)).color(ColorUtil.replAlpha(c, (int)(150 * alphaPC)));
-                lineBuf.vertex(matrix, (float)(Math.cos(a1) * radius), yBase, (float)(Math.sin(a1) * radius)).color(ColorUtil.replAlpha(c, (int)(150 * alphaPC)));
+                lineBuf.addVertex(matrix, (float)(Math.cos(a0) * radius), yBase, (float)(Math.sin(a0) * radius)).setColor(ColorUtil.replAlpha(c, (int)(150 * alphaPC)));
+                lineBuf.addVertex(matrix, (float)(Math.cos(a1) * radius), yBase, (float)(Math.sin(a1) * radius)).setColor(ColorUtil.replAlpha(c, (int)(150 * alphaPC)));
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
 
         if (type.is("Кольцо") && typeRing.is("2")) {
@@ -1158,16 +1166,16 @@ public class TargetEsp extends Module implements ModulePreview {
             int redColor = getHitColor(alphaPC, ColorUtil.getColor(255, 100, 100, (int)(255.0f * alphaPC)));
             int color = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(1), alphaPC), redColor, alpha_2.get()) : ColorUtil.multAlpha(getEspColor(1), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
-            Vec3d targetPos = target.getLerpedPos(e.getTickDelta());
+            PoseStack matrices = e.getMatrixStack();
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
+            Vec3 targetPos = target.getPosition(e.getTickDelta());
 
             float time = (float) ((Math.cos(System.currentTimeMillis() * spd / 2000D))) * 360 + (alpha_2.get() * 20);
             int cound = 12;
-            float width = target.getWidth() * 1.5f * size.getValue();
+            float width = target.getBbWidth() * 1.5f * size.getValue();
             float sizeFI = (1f - 0.3F * alpha_2.get()) * alphaPC;
 
-            Camera camera = mc.gameRenderer.getCamera();
+            Camera camera = mc.gameRenderer.mainCamera();
 
             if (saturation.getValue()) {
                 for (int i = 0; i < 360; i += cound) {
@@ -1177,19 +1185,19 @@ public class TargetEsp extends Module implements ModulePreview {
 
                     double x = targetPos.x + sin;
                     double z = targetPos.z + cos;
-                    double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                    double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                    matrices.multiply(camera.getRotation());
+                    matrices.rotate(camera.rotation());
                     float gs = 0.6f * sizeFI * size.getValue();
                     matrices.scale(gs, gs, gs);
-                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_1.png"))),
-                            matrices.peek().getPositionMatrix(),
+                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_1.png"))),
+                            matrices.last().pose(),
                             ColorUtil.multAlpha(color, 0.3f), ColorUtil.multAlpha(color, 0.3f),
                             ColorUtil.multAlpha(color, 0.3f), ColorUtil.multAlpha(color, 0.3f),
                             (int)(alphaPC * 0.35f * 255));
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
 
@@ -1200,23 +1208,23 @@ public class TargetEsp extends Module implements ModulePreview {
 
                 double x = targetPos.x + sin;
                 double z = targetPos.z + cos;
-                double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                Vec3d cubePos = new Vec3d(x, y, z);
+                Vec3 cubePos = new Vec3(x, y, z);
                 Vector3f directionToTarget = new Vector3f(
                         (float)(targetPos.x - cubePos.x),
                         (float)(targetPos.y - cubePos.y),
                         (float)(targetPos.z - cubePos.z)
                 ).normalize();
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                matrices.multiply(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), directionToTarget));
-                Matrix4f matrix = matrices.peek().getPositionMatrix();
+                matrices.rotate(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), directionToTarget));
+                Matrix4f matrix = matrices.last().pose();
                 float sz = 0.06f * sizeFI * size.getValue();
                 drawCubeFillTESP(immediate.getBuffer(RING_FILL_LAYER), matrix, sz,
                         ColorUtil.replAlpha(color, (int)(alphaPC * 0.2f * 255)));
-                matrices.pop();
+                matrices.popPose();
             }
 
             for (int i = 0; i < 360; i += cound) {
@@ -1226,23 +1234,23 @@ public class TargetEsp extends Module implements ModulePreview {
 
                 double x = targetPos.x + sin;
                 double z = targetPos.z + cos;
-                double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                Vec3d cubePos = new Vec3d(x, y, z);
+                Vec3 cubePos = new Vec3(x, y, z);
                 Vector3f directionToTarget = new Vector3f(
                         (float)(targetPos.x - cubePos.x),
                         (float)(targetPos.y - cubePos.y),
                         (float)(targetPos.z - cubePos.z)
                 ).normalize();
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                matrices.multiply(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), directionToTarget));
-                Matrix4f matrix = matrices.peek().getPositionMatrix();
+                matrices.rotate(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), directionToTarget));
+                Matrix4f matrix = matrices.last().pose();
                 float sz = 0.06f * sizeFI * size.getValue();
                 drawCubeOutlineTESP(immediate.getBuffer(RING_LINE_LAYER), matrix, sz,
                         ColorUtil.replAlpha(color, (int)(alphaPC * 255)));
-                matrices.pop();
+                matrices.popPose();
             }
         }
 
@@ -1256,17 +1264,17 @@ public class TargetEsp extends Module implements ModulePreview {
             int redColor = getHitColor(alphaPC, ColorUtil.getColor(255, 100, 100, (int)(255.0f * alphaPC)));
             int color = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(getEspColor(1), alphaPC), redColor, alpha_2.get()) : ColorUtil.multAlpha(getEspColor(1), alphaPC);
 
-            MatrixStack matrices = e.getMatrixStack();
-            Vec3d cameraPos = mc.gameRenderer.getCamera().getCameraPos();
-            Vec3d targetPos = target.getLerpedPos(e.getTickDelta());
-            Vec3d targetCenter = new Vec3d(targetPos.x, targetPos.y + target.getHeight() * 0.5, targetPos.z);
+            PoseStack matrices = e.getMatrixStack();
+            Vec3 cameraPos = mc.gameRenderer.mainCamera().position();
+            Vec3 targetPos = target.getPosition(e.getTickDelta());
+            Vec3 targetCenter = new Vec3(targetPos.x, targetPos.y + target.getBbHeight() * 0.5, targetPos.z);
 
             float time = (float) ((System.currentTimeMillis() % 3600000L) * spd / 12.0) + (alpha_2.get() * 20);
             int cound = 12;
-            float width = target.getWidth() * 1.5f * size.getValue();
+            float width = target.getBbWidth() * 1.5f * size.getValue();
             float sizeFI = (1f - 0.3F * alpha_2.get()) * alphaPC;
 
-            Camera camera = mc.gameRenderer.getCamera();
+            Camera camera = mc.gameRenderer.mainCamera();
 
             if (saturation.getValue()) {
                 for (int i = 0; i < 360; i += cound) {
@@ -1276,19 +1284,19 @@ public class TargetEsp extends Module implements ModulePreview {
 
                     double x = targetPos.x + sin;
                     double z = targetPos.z + cos;
-                    double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                    double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                    matrices.multiply(camera.getRotation());
+                    matrices.rotate(camera.rotation());
                     float gs = 0.9f * sizeFI * size.getValue();
                     matrices.scale(gs, gs, gs);
-                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_1.png"))),
-                            matrices.peek().getPositionMatrix(),
+                    drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_1.png"))),
+                            matrices.last().pose(),
                             ColorUtil.multAlpha(color, 0.15f), ColorUtil.multAlpha(color, 0.15f),
                             ColorUtil.multAlpha(color, 0.15f), ColorUtil.multAlpha(color, 0.15f),
                             (int)(alphaPC * 0.15f * 255));
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
 
@@ -1299,9 +1307,9 @@ public class TargetEsp extends Module implements ModulePreview {
 
                 double x = targetPos.x + sin;
                 double z = targetPos.z + cos;
-                double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                Vec3d crystalPos = new Vec3d(x, y, z);
+                Vec3 crystalPos = new Vec3(x, y, z);
                 Vector3f directionToTarget = new Vector3f(
                         (float)(targetCenter.x - crystalPos.x),
                         (float)(targetCenter.y - crystalPos.y),
@@ -1313,17 +1321,17 @@ public class TargetEsp extends Module implements ModulePreview {
                     directionToTarget.set(0, 0, 1);
                 }
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                matrices.multiply(new Quaternionf().rotationTo(new Vector3f(0, 0, 1), directionToTarget));
+                matrices.rotate(new Quaternionf().rotationTo(new Vector3f(0, 0, 1), directionToTarget));
                 float spinAngle = (System.currentTimeMillis() % 36000L) * 0.1f * spd + i * 15f;
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(spinAngle));
+                matrices.rotate(Axis.ZP.rotationDegrees(spinAngle));
 
-                Matrix4f matrix = matrices.peek().getPositionMatrix();
+                Matrix4f matrix = matrices.last().pose();
                 float sz = 0.10f * sizeFI * size.getValue();
                 drawCrystalFillTESP(immediate.getBuffer(RING_FILL_LAYER), matrix, sz,
                         ColorUtil.replAlpha(color, (int)(alphaPC * 0.25f * 255)));
-                matrices.pop();
+                matrices.popPose();
             }
 
             for (int i = 0; i < 360; i += cound) {
@@ -1333,9 +1341,9 @@ public class TargetEsp extends Module implements ModulePreview {
 
                 double x = targetPos.x + sin;
                 double z = targetPos.z + cos;
-                double y = targetPos.y + target.getHeight() * Math.abs(MathUtil.sin(i));
+                double y = targetPos.y + target.getBbHeight() * Math.abs(MathUtil.sin(i));
 
-                Vec3d crystalPos = new Vec3d(x, y, z);
+                Vec3 crystalPos = new Vec3(x, y, z);
                 Vector3f directionToTarget = new Vector3f(
                         (float)(targetCenter.x - crystalPos.x),
                         (float)(targetCenter.y - crystalPos.y),
@@ -1347,17 +1355,17 @@ public class TargetEsp extends Module implements ModulePreview {
                     directionToTarget.set(0, 0, 1);
                 }
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(x - cameraPos.x, y - cameraPos.y, z - cameraPos.z);
-                matrices.multiply(new Quaternionf().rotationTo(new Vector3f(0, 0, 1), directionToTarget));
+                matrices.rotate(new Quaternionf().rotationTo(new Vector3f(0, 0, 1), directionToTarget));
                 float spinAngle = (System.currentTimeMillis() % 36000L) * 0.1f * spd + i * 15f;
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(spinAngle));
+                matrices.rotate(Axis.ZP.rotationDegrees(spinAngle));
 
-                Matrix4f matrix = matrices.peek().getPositionMatrix();
+                Matrix4f matrix = matrices.last().pose();
                 float sz = 0.10f * sizeFI * size.getValue();
                 drawCrystalOutlineTESP(immediate.getBuffer(RING_LINE_LAYER), matrix, sz,
                         ColorUtil.replAlpha(color, (int)(alphaPC * 255)));
-                matrices.pop();
+                matrices.popPose();
             }
         }
 
@@ -1423,123 +1431,121 @@ public class TargetEsp extends Module implements ModulePreview {
             );
         }
 
-        immediate.draw();
+        immediate.endBatch();
     }
-    private static final RenderPipeline RING_FILL_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "ring_esp_fill"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+    private static final RenderPipeline RING_FILL_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "ring_esp_fill"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.QUADS)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
-    private static final RenderPipeline RING_LINE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("client", "ring_esp_line"))
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+    private static final RenderPipeline RING_LINE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.DEBUG_FILLED_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "ring_esp_line"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, PrimitiveTopology.DEBUG_LINES)
                     .withCull(false)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build()
     );
-    private static final RenderLayer RING_FILL_LAYER = RenderLayer.of("ring_esp_fill",
-            RenderSetup.builder(RING_FILL_PIPELINE).expectedBufferSize(1 << 16).build());
-    private static final RenderLayer RING_LINE_LAYER = RenderLayer.of("ring_esp_line",
-            RenderSetup.builder(RING_LINE_PIPELINE).expectedBufferSize(1 << 14).build());
+    private static final RenderType RING_FILL_LAYER = RenderType.create("ring_esp_fill",
+            RenderSetup.builder(RING_FILL_PIPELINE).createRenderSetup());
+    private static final RenderType RING_LINE_LAYER = RenderType.create("ring_esp_line",
+            RenderSetup.builder(RING_LINE_PIPELINE).createRenderSetup());
 
-    public static final RenderPipeline ROMB_ESP_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(TRANSFORMS_AND_PROJECTION_SNIPPET)
+    public static final RenderPipeline ROMB_ESP_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(MATRICES_PROJECTION_SNIPPET)
                     .withLocation("pipeline/wtex")
                     .withVertexShader("core/position_tex_color")
                     .withFragmentShader("core/position_tex_color")
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.LIGHTNING)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .build()
     );
 
-    public static final Function<Identifier, RenderLayer> ROMB_ESP =
+    public static final Function<Identifier, RenderType> ROMB_ESP =
             Util.memoize(texture -> {
                 RenderSetup setup = RenderSetup.builder(ROMB_ESP_PIPELINE)
-                        .texture("Sampler0", texture)
-                        .translucent()
-                        .expectedBufferSize(1536)
-                        .build();
-                return RenderLayer.of("wtex", setup);
+                        .withTexture("Sampler0", texture)
+                        .sortOnUpload()
+                        .createRenderSetup();
+                return RenderType.create("wtex", setup);
             });
 
-    public static final RenderPipeline CUSTOM_IMAGE_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(TRANSFORMS_AND_PROJECTION_SNIPPET)
+    public static final RenderPipeline CUSTOM_IMAGE_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(MATRICES_PROJECTION_SNIPPET)
                     .withLocation("pipeline/custom_target_esp")
                     .withVertexShader("core/position_tex_color")
                     .withFragmentShader("core/position_tex_color")
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
                     .build()
     );
 
-    public static final Function<Identifier, RenderLayer> CUSTOM_IMAGE_LAYER =
+    public static final Function<Identifier, RenderType> CUSTOM_IMAGE_LAYER =
             Util.memoize(texture -> {
                 RenderSetup setup = RenderSetup.builder(CUSTOM_IMAGE_PIPELINE)
-                        .texture("Sampler0", texture)
-                        .translucent()
-                        .expectedBufferSize(1536)
-                        .build();
-                return RenderLayer.of("custom_target_esp", setup);
+                        .withTexture("Sampler0", texture)
+                        .sortOnUpload()
+                        .createRenderSetup();
+                return RenderType.create("custom_target_esp", setup);
             });
 
     private static void drawGradientQuad(VertexConsumer buffer, Matrix4f matrix, int color, int color2, int color3, int color4, int alpha) {
-        buffer.vertex(matrix, -0.5f, -0.5f, 0.0f).color(ColorUtil.replAlpha(color, alpha)).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix, 0.5f, -0.5f, 0.0f).color(ColorUtil.replAlpha(color2, alpha)).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix, 0.5f, 0.5f, 0.0f).color(ColorUtil.replAlpha(color3, alpha)).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix, -0.5f, 0.5f, 0.0f).color(ColorUtil.replAlpha(color4, alpha)).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
+        buffer.addVertex(matrix, -0.5f, -0.5f, 0.0f).setColor(ColorUtil.replAlpha(color, alpha)).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix, 0.5f, -0.5f, 0.0f).setColor(ColorUtil.replAlpha(color2, alpha)).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix, 0.5f, 0.5f, 0.0f).setColor(ColorUtil.replAlpha(color3, alpha)).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix, -0.5f, 0.5f, 0.0f).setColor(ColorUtil.replAlpha(color4, alpha)).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
     }
 
     private static void drawCubeFillTESP(VertexConsumer buf, Matrix4f m, float s, int color) {
 
-        buf.vertex(m, -s,  s, -s).color(color); buf.vertex(m,  s,  s, -s).color(color);
-        buf.vertex(m,  s,  s,  s).color(color); buf.vertex(m, -s,  s,  s).color(color);
+        buf.addVertex(m, -s,  s, -s).setColor(color); buf.addVertex(m,  s,  s, -s).setColor(color);
+        buf.addVertex(m,  s,  s,  s).setColor(color); buf.addVertex(m, -s,  s,  s).setColor(color);
 
-        buf.vertex(m, -s, -s,  s).color(color); buf.vertex(m,  s, -s,  s).color(color);
-        buf.vertex(m,  s, -s, -s).color(color); buf.vertex(m, -s, -s, -s).color(color);
+        buf.addVertex(m, -s, -s,  s).setColor(color); buf.addVertex(m,  s, -s,  s).setColor(color);
+        buf.addVertex(m,  s, -s, -s).setColor(color); buf.addVertex(m, -s, -s, -s).setColor(color);
 
-        buf.vertex(m,  s, -s, -s).color(color); buf.vertex(m,  s, -s,  s).color(color);
-        buf.vertex(m,  s,  s,  s).color(color); buf.vertex(m,  s,  s, -s).color(color);
+        buf.addVertex(m,  s, -s, -s).setColor(color); buf.addVertex(m,  s, -s,  s).setColor(color);
+        buf.addVertex(m,  s,  s,  s).setColor(color); buf.addVertex(m,  s,  s, -s).setColor(color);
 
-        buf.vertex(m, -s, -s,  s).color(color); buf.vertex(m, -s, -s, -s).color(color);
-        buf.vertex(m, -s,  s, -s).color(color); buf.vertex(m, -s,  s,  s).color(color);
+        buf.addVertex(m, -s, -s,  s).setColor(color); buf.addVertex(m, -s, -s, -s).setColor(color);
+        buf.addVertex(m, -s,  s, -s).setColor(color); buf.addVertex(m, -s,  s,  s).setColor(color);
 
-        buf.vertex(m, -s, -s,  s).color(color); buf.vertex(m,  s, -s,  s).color(color);
-        buf.vertex(m,  s,  s,  s).color(color); buf.vertex(m, -s,  s,  s).color(color);
+        buf.addVertex(m, -s, -s,  s).setColor(color); buf.addVertex(m,  s, -s,  s).setColor(color);
+        buf.addVertex(m,  s,  s,  s).setColor(color); buf.addVertex(m, -s,  s,  s).setColor(color);
 
-        buf.vertex(m,  s, -s, -s).color(color); buf.vertex(m, -s, -s, -s).color(color);
-        buf.vertex(m, -s,  s, -s).color(color); buf.vertex(m,  s,  s, -s).color(color);
+        buf.addVertex(m,  s, -s, -s).setColor(color); buf.addVertex(m, -s, -s, -s).setColor(color);
+        buf.addVertex(m, -s,  s, -s).setColor(color); buf.addVertex(m,  s,  s, -s).setColor(color);
     }
 
     private static void drawCubeOutlineTESP(VertexConsumer buf, Matrix4f m, float s, int color) {
 
-        buf.vertex(m, -s, -s, -s).color(color); buf.vertex(m,  s, -s, -s).color(color);
-        buf.vertex(m,  s, -s, -s).color(color); buf.vertex(m,  s, -s,  s).color(color);
-        buf.vertex(m,  s, -s,  s).color(color); buf.vertex(m, -s, -s,  s).color(color);
-        buf.vertex(m, -s, -s,  s).color(color); buf.vertex(m, -s, -s, -s).color(color);
+        buf.addVertex(m, -s, -s, -s).setColor(color); buf.addVertex(m,  s, -s, -s).setColor(color);
+        buf.addVertex(m,  s, -s, -s).setColor(color); buf.addVertex(m,  s, -s,  s).setColor(color);
+        buf.addVertex(m,  s, -s,  s).setColor(color); buf.addVertex(m, -s, -s,  s).setColor(color);
+        buf.addVertex(m, -s, -s,  s).setColor(color); buf.addVertex(m, -s, -s, -s).setColor(color);
 
-        buf.vertex(m, -s,  s, -s).color(color); buf.vertex(m,  s,  s, -s).color(color);
-        buf.vertex(m,  s,  s, -s).color(color); buf.vertex(m,  s,  s,  s).color(color);
-        buf.vertex(m,  s,  s,  s).color(color); buf.vertex(m, -s,  s,  s).color(color);
-        buf.vertex(m, -s,  s,  s).color(color); buf.vertex(m, -s,  s, -s).color(color);
+        buf.addVertex(m, -s,  s, -s).setColor(color); buf.addVertex(m,  s,  s, -s).setColor(color);
+        buf.addVertex(m,  s,  s, -s).setColor(color); buf.addVertex(m,  s,  s,  s).setColor(color);
+        buf.addVertex(m,  s,  s,  s).setColor(color); buf.addVertex(m, -s,  s,  s).setColor(color);
+        buf.addVertex(m, -s,  s,  s).setColor(color); buf.addVertex(m, -s,  s, -s).setColor(color);
 
-        buf.vertex(m, -s, -s, -s).color(color); buf.vertex(m, -s,  s, -s).color(color);
-        buf.vertex(m,  s, -s, -s).color(color); buf.vertex(m,  s,  s, -s).color(color);
-        buf.vertex(m,  s, -s,  s).color(color); buf.vertex(m,  s,  s,  s).color(color);
-        buf.vertex(m, -s, -s,  s).color(color); buf.vertex(m, -s,  s,  s).color(color);
+        buf.addVertex(m, -s, -s, -s).setColor(color); buf.addVertex(m, -s,  s, -s).setColor(color);
+        buf.addVertex(m,  s, -s, -s).setColor(color); buf.addVertex(m,  s,  s, -s).setColor(color);
+        buf.addVertex(m,  s, -s,  s).setColor(color); buf.addVertex(m,  s,  s,  s).setColor(color);
+        buf.addVertex(m, -s, -s,  s).setColor(color); buf.addVertex(m, -s,  s,  s).setColor(color);
     }
 
     private static void drawCrystalFillTESP(VertexConsumer buf, Matrix4f m, float s, int color) {
@@ -1548,45 +1554,45 @@ public class TargetEsp extends Module implements ModulePreview {
         float lf = s * 2.6f;
         float lr = s * 1.3f;
 
-        buf.vertex(m,  w,  0,   0).color(color);
-        buf.vertex(m,  0,  h,   0).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
+        buf.addVertex(m,  w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  h,   0).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
 
-        buf.vertex(m,  0,  h,   0).color(color);
-        buf.vertex(m, -w,  0,   0).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
+        buf.addVertex(m,  0,  h,   0).setColor(color);
+        buf.addVertex(m, -w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
 
-        buf.vertex(m, -w,  0,   0).color(color);
-        buf.vertex(m,  0, -h,   0).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
+        buf.addVertex(m, -w,  0,   0).setColor(color);
+        buf.addVertex(m,  0, -h,   0).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
 
-        buf.vertex(m,  0, -h,   0).color(color);
-        buf.vertex(m,  w,  0,   0).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
-        buf.vertex(m,  0,  0,  lf).color(color);
+        buf.addVertex(m,  0, -h,   0).setColor(color);
+        buf.addVertex(m,  w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
+        buf.addVertex(m,  0,  0,  lf).setColor(color);
 
-        buf.vertex(m,  0,  h,   0).color(color);
-        buf.vertex(m,  w,  0,   0).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
+        buf.addVertex(m,  0,  h,   0).setColor(color);
+        buf.addVertex(m,  w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
 
-        buf.vertex(m, -w,  0,   0).color(color);
-        buf.vertex(m,  0,  h,   0).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
+        buf.addVertex(m, -w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  h,   0).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
 
-        buf.vertex(m,  0, -h,   0).color(color);
-        buf.vertex(m, -w,  0,   0).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
+        buf.addVertex(m,  0, -h,   0).setColor(color);
+        buf.addVertex(m, -w,  0,   0).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
 
-        buf.vertex(m,  w,  0,   0).color(color);
-        buf.vertex(m,  0, -h,   0).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0,  0, -lr).color(color);
+        buf.addVertex(m,  w,  0,   0).setColor(color);
+        buf.addVertex(m,  0, -h,   0).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0,  0, -lr).setColor(color);
     }
 
     private static void drawCrystalOutlineTESP(VertexConsumer buf, Matrix4f m, float s, int color) {
@@ -1595,23 +1601,23 @@ public class TargetEsp extends Module implements ModulePreview {
         float lf = s * 2.6f;
         float lr = s * 1.3f;
 
-        buf.vertex(m,  w,  0,  0).color(color); buf.vertex(m,  0,  h,  0).color(color);
-        buf.vertex(m,  0,  h,  0).color(color); buf.vertex(m, -w,  0,  0).color(color);
-        buf.vertex(m, -w,  0,  0).color(color); buf.vertex(m,  0, -h,  0).color(color);
-        buf.vertex(m,  0, -h,  0).color(color); buf.vertex(m,  w,  0,  0).color(color);
+        buf.addVertex(m,  w,  0,  0).setColor(color); buf.addVertex(m,  0,  h,  0).setColor(color);
+        buf.addVertex(m,  0,  h,  0).setColor(color); buf.addVertex(m, -w,  0,  0).setColor(color);
+        buf.addVertex(m, -w,  0,  0).setColor(color); buf.addVertex(m,  0, -h,  0).setColor(color);
+        buf.addVertex(m,  0, -h,  0).setColor(color); buf.addVertex(m,  w,  0,  0).setColor(color);
 
-        buf.vertex(m,  w,  0,  0).color(color); buf.vertex(m,  0,  0, lf).color(color);
-        buf.vertex(m,  0,  h,  0).color(color); buf.vertex(m,  0,  0, lf).color(color);
-        buf.vertex(m, -w,  0,  0).color(color); buf.vertex(m,  0,  0, lf).color(color);
-        buf.vertex(m,  0, -h,  0).color(color); buf.vertex(m,  0,  0, lf).color(color);
+        buf.addVertex(m,  w,  0,  0).setColor(color); buf.addVertex(m,  0,  0, lf).setColor(color);
+        buf.addVertex(m,  0,  h,  0).setColor(color); buf.addVertex(m,  0,  0, lf).setColor(color);
+        buf.addVertex(m, -w,  0,  0).setColor(color); buf.addVertex(m,  0,  0, lf).setColor(color);
+        buf.addVertex(m,  0, -h,  0).setColor(color); buf.addVertex(m,  0,  0, lf).setColor(color);
 
-        buf.vertex(m,  w,  0,  0).color(color); buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0,  h,  0).color(color); buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m, -w,  0,  0).color(color); buf.vertex(m,  0,  0, -lr).color(color);
-        buf.vertex(m,  0, -h,  0).color(color); buf.vertex(m,  0,  0, -lr).color(color);
+        buf.addVertex(m,  w,  0,  0).setColor(color); buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0,  h,  0).setColor(color); buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m, -w,  0,  0).setColor(color); buf.addVertex(m,  0,  0, -lr).setColor(color);
+        buf.addVertex(m,  0, -h,  0).setColor(color); buf.addVertex(m,  0,  0, -lr).setColor(color);
     }
 
-    private void renderRing2(EventRender3D e, LivingEntity currentTarget, float alphaPC, VertexConsumerProvider.Immediate immediate) {
+    private void renderRing2(EventRender3D e, LivingEntity currentTarget, float alphaPC, MultiBufferSource.BufferSource immediate) {
         if (alphaPC <= 0.001f || currentTarget == null) {
             ring2Angle = 0f;
             ring2GlowCount = 0;
@@ -1620,9 +1626,9 @@ public class TargetEsp extends Module implements ModulePreview {
         }
 
         float partialTicks = e.getTickDelta();
-        Vec3d vec = currentTarget.getLerpedPos(partialTicks);
-        float height = currentTarget.getHeight();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        Vec3 vec = currentTarget.getPosition(partialTicks);
+        float height = currentTarget.getBbHeight();
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
 
         float spd = Math.max(0.1F, speed.getValue());
         double duration = 1800.0 / spd;
@@ -1642,7 +1648,7 @@ public class TargetEsp extends Module implements ModulePreview {
         ring2Angle += 360.0f * dt * spd;
 
         float ringH = (float) (height * progress);
-        float radius = currentTarget.getWidth() * 0.7f * size.getValue();
+        float radius = currentTarget.getBbWidth() * 0.7f * size.getValue();
 
         final int SPAWN = 180;
         for (int s = 0; s < SPAWN; s++) {
@@ -1664,7 +1670,7 @@ public class TargetEsp extends Module implements ModulePreview {
         float hurtPC = (float) Math.sin(hurtTicks * (Math.PI / 10.0));
         int redColor = getHitColor(alphaPC, ColorUtil.getColor(255, 100, 100, (int)(255.0F * alphaPC)));
 
-        MatrixStack matrices = e.getMatrixStack();
+        PoseStack matrices = e.getMatrixStack();
         long trailLifeMs = 160L;
 
         int total = Math.min(ring2GlowCount, RING2_GLOW_MAX);
@@ -1684,28 +1690,28 @@ public class TargetEsp extends Module implements ModulePreview {
             int hue = ring2GlowHue[slot];
             int color = getEspColor(hue);
             int blended = colorOnHit.getValue() ? ColorUtil.overCol(ColorUtil.multAlpha(color, a), ColorUtil.multAlpha(redColor, a), hurtPC) : ColorUtil.multAlpha(color, a);
-            int finalColor = ColorUtil.replAlpha(blended, MathHelper.clamp((int) (255 * a), 0, 255));
+            int finalColor = ColorUtil.replAlpha(blended, Mth.clamp((int) (255 * a), 0, 255));
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(wx, wy, wz);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-mc.gameRenderer.getCamera().getYaw()));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mc.gameRenderer.getCamera().getPitch()));
+            matrices.rotate(Axis.YP.rotationDegrees(-mc.gameRenderer.mainCamera().yRot()));
+            matrices.rotate(Axis.XP.rotationDegrees(mc.gameRenderer.mainCamera().xRot()));
             float dotSize = 0.1f * size.getValue();
             matrices.scale(dotSize, dotSize, dotSize);
 
-            drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png"))),
-                    matrices.peek().getPositionMatrix(), finalColor, finalColor, finalColor, finalColor, MathHelper.clamp((int) (255 * a), 0, 255));
+            drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png"))),
+                    matrices.last().pose(), finalColor, finalColor, finalColor, finalColor, Mth.clamp((int) (255 * a), 0, 255));
 
             if (saturation.getValue()) {
-                drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png"))),
-                        matrices.peek().getPositionMatrix(), finalColor, finalColor, finalColor, finalColor, MathHelper.clamp((int) (255 * a), 0, 255));
+                drawGradientQuad(immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png"))),
+                        matrices.last().pose(), finalColor, finalColor, finalColor, finalColor, Mth.clamp((int) (255 * a), 0, 255));
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
-    private void renderChains(EventRender3D e, LivingEntity currentTarget, float alphaPC, VertexConsumerProvider.Immediate immediate) {
+    private void renderChains(EventRender3D e, LivingEntity currentTarget, float alphaPC, MultiBufferSource.BufferSource immediate) {
         boolean chainTargetAlive = currentTarget != null && currentTarget.isAlive();
 
         if (chainTargetAlive && chainSpawnAnimation < 1.0f) {
@@ -1713,7 +1719,7 @@ public class TargetEsp extends Module implements ModulePreview {
         } else if (!chainTargetAlive && chainSpawnAnimation > 0.0f) {
             chainSpawnAnimation -= 0.08f;
         }
-        chainSpawnAnimation = MathHelper.clamp(chainSpawnAnimation, 0f, 1f);
+        chainSpawnAnimation = Mth.clamp(chainSpawnAnimation, 0f, 1f);
 
         if (currentTarget != null) chainLastTarget = currentTarget;
 
@@ -1727,11 +1733,11 @@ public class TargetEsp extends Module implements ModulePreview {
         }
     }
 
-    private void renderChainsInternal(LivingEntity chainTarget, MatrixStack ms, float partialTicks, float alphaPC, float hurtPC, VertexConsumerProvider.Immediate immediate) {
+    private void renderChainsInternal(LivingEntity chainTarget, PoseStack ms, float partialTicks, float alphaPC, float hurtPC, MultiBufferSource.BufferSource immediate) {
         if (chainTarget == null) return;
 
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
-        Vec3d interpolated = chainTarget.getLerpedPos(partialTicks);
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
+        Vec3 interpolated = chainTarget.getPosition(partialTicks);
 
         double entX = interpolated.x - cam.x;
         double entY = interpolated.y - cam.y - 0.5f;
@@ -1742,7 +1748,7 @@ public class TargetEsp extends Module implements ModulePreview {
         float gradusZ = (float) (20 * (Math.min(1 + Math.sin(Math.toRadians(movingValue)), 2) - 1));
 
         float radiusAnim = 1.25f - 0.5f * alphaPC;
-        float width = chainTarget.getWidth() * 1.8f * radiusAnim * size.getValue();
+        float width = chainTarget.getBbWidth() * 1.8f * radiusAnim * size.getValue();
 
         int baseColor = ColorUtil.fade(1);
         int redColor = getHitColor(alphaPC, ColorUtil.getColor(255, 100, 100, (int)(255.0F * alphaPC)));
@@ -1756,19 +1762,19 @@ public class TargetEsp extends Module implements ModulePreview {
         for (int chain = 0; chain < 2; chain++) {
             float val = 1.2f - 0.5f * (chain == 0 ? 1.0f : 0.9f);
 
-            ms.push();
-            ms.translate(entX, entY + chainTarget.getHeight() / 2.0f, entZ);
+            ms.pushPose();
+            ms.translate(entX, entY + chainTarget.getBbHeight() / 2.0f, entZ);
 
             float x = 0, y = 0, z = 0;
 
-            ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(chain == 0 ? gradusX : -gradusX));
-            ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(chain == 0 ? gradusZ : -gradusZ));
+            ms.rotate(Axis.ZP.rotationDegrees(chain == 0 ? gradusX : -gradusX));
+            ms.rotate(Axis.XP.rotationDegrees(chain == 0 ? gradusZ : -gradusZ));
 
-            int alphaVal = MathHelper.clamp((int) (alphaPC * 255), 0, 255);
+            int alphaVal = Mth.clamp((int) (alphaPC * 255), 0, 255);
             int color = ColorUtil.replAlpha(blendedColor, alphaVal);
 
-            VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/chain.png")));
-            Matrix4f matrix = ms.peek().getPositionMatrix();
+            VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/chain.png")));
+            Matrix4f matrix = ms.last().pose();
 
             int modif = linksStep / 2;
             for (int i = 0; i < totalAngle; i += modif) {
@@ -1782,23 +1788,23 @@ public class TargetEsp extends Module implements ModulePreview {
                 int b = color & 0xFF;
                 int a = (color >> 24) & 0xFF;
 
-                buffer.vertex(matrix, prevSin, y, prevCos).color(r, g, b, a).texture(1f / 360f * (float) (i - modif) * chainSize, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                buffer.vertex(matrix, sin, y, cos).color(r, g, b, a).texture(1f / 360f * (float) i * chainSize, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                buffer.vertex(matrix, sin, y + down, cos).color(r, g, b, a).texture(1f / 360f * (float) i * chainSize, 1 - 0.01f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                buffer.vertex(matrix, prevSin, y + down, prevCos).color(r, g, b, a).texture(1f / 360f * (float) (i - modif) * chainSize, 1 - 0.01f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
+                buffer.addVertex(matrix, prevSin, y, prevCos).setColor(r, g, b, a).setUv(1f / 360f * (float) (i - modif) * chainSize, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                buffer.addVertex(matrix, sin, y, cos).setColor(r, g, b, a).setUv(1f / 360f * (float) i * chainSize, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                buffer.addVertex(matrix, sin, y + down, cos).setColor(r, g, b, a).setUv(1f / 360f * (float) i * chainSize, 1 - 0.01f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                buffer.addVertex(matrix, prevSin, y + down, prevCos).setColor(r, g, b, a).setUv(1f / 360f * (float) (i - modif) * chainSize, 1 - 0.01f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
             }
 
-            ms.pop();
+            ms.popPose();
 
             if (saturation.getValue()) {
-                ms.push();
-                ms.translate(entX, entY + chainTarget.getHeight() / 2.0f, entZ);
+                ms.pushPose();
+                ms.translate(entX, entY + chainTarget.getBbHeight() / 2.0f, entZ);
 
-                ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(chain == 0 ? gradusX : -gradusX));
-                ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(chain == 0 ? gradusZ : -gradusZ));
+                ms.rotate(Axis.ZP.rotationDegrees(chain == 0 ? gradusX : -gradusX));
+                ms.rotate(Axis.XP.rotationDegrees(chain == 0 ? gradusZ : -gradusZ));
 
-                VertexConsumer satBuffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/chain.png")));
-                Matrix4f satMatrix = ms.peek().getPositionMatrix();
+                VertexConsumer satBuffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/chain.png")));
+                Matrix4f satMatrix = ms.last().pose();
 
                 for (int i = 0; i < totalAngle; i += modif) {
                     float prevSin = (float) (x + (chain == 0 ? gradusX : -gradusX) / 100F + Math.sin(Math.toRadians(i - modif + movingValue * 0.5f)) * width * val);
@@ -1811,13 +1817,13 @@ public class TargetEsp extends Module implements ModulePreview {
                     int b2 = color & 0xFF;
                     int a2 = (color >> 24) & 0xFF;
 
-                    satBuffer.vertex(satMatrix, prevSin, y, prevCos).color(r2, g2, b2, a2).texture(1f / 360f * (float) (i - modif) * chainSize, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                    satBuffer.vertex(satMatrix, sin, y, cos).color(r2, g2, b2, a2).texture(1f / 360f * (float) i * chainSize, 0).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                    satBuffer.vertex(satMatrix, sin, y + down, cos).color(r2, g2, b2, a2).texture(1f / 360f * (float) i * chainSize, 1 - 0.01f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-                    satBuffer.vertex(satMatrix, prevSin, y + down, prevCos).color(r2, g2, b2, a2).texture(1f / 360f * (float) (i - modif) * chainSize, 1 - 0.01f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
+                    satBuffer.addVertex(satMatrix, prevSin, y, prevCos).setColor(r2, g2, b2, a2).setUv(1f / 360f * (float) (i - modif) * chainSize, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                    satBuffer.addVertex(satMatrix, sin, y, cos).setColor(r2, g2, b2, a2).setUv(1f / 360f * (float) i * chainSize, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                    satBuffer.addVertex(satMatrix, sin, y + down, cos).setColor(r2, g2, b2, a2).setUv(1f / 360f * (float) i * chainSize, 1 - 0.01f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+                    satBuffer.addVertex(satMatrix, prevSin, y + down, prevCos).setColor(r2, g2, b2, a2).setUv(1f / 360f * (float) (i - modif) * chainSize, 1 - 0.01f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
                 }
 
-                ms.pop();
+                ms.popPose();
             }
         }
     }
@@ -1844,7 +1850,7 @@ public class TargetEsp extends Module implements ModulePreview {
             targetIntensity = 1.0f - easeOutCubic(progress);
         }
 
-        damageFlashIntensity = MathHelper.lerp(0.1f, damageFlashIntensity, targetIntensity);
+        damageFlashIntensity = Mth.lerp(0.1f, damageFlashIntensity, targetIntensity);
         if (damageFlashIntensity < 0.05f) return color;
 
         int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF, a = (color >> 24) & 0xFF;
@@ -1855,22 +1861,22 @@ public class TargetEsp extends Module implements ModulePreview {
             hitG = (custom >> 8) & 0xFF;
             hitB = custom & 0xFF;
         }
-        int finalR = (int) MathHelper.lerp(damageFlashIntensity, r, hitR);
-        int finalG = (int) MathHelper.lerp(damageFlashIntensity, g, hitG);
-        int finalB = (int) MathHelper.lerp(damageFlashIntensity, b, hitB);
+        int finalR = (int) Mth.lerpInt(damageFlashIntensity, r, hitR);
+        int finalG = (int) Mth.lerpInt(damageFlashIntensity, g, hitG);
+        int finalB = (int) Mth.lerpInt(damageFlashIntensity, b, hitB);
 
         return (a << 24) | (finalR << 16) | (finalG << 8) | finalB;
     }
 
     private static void drawJelloQuad(VertexConsumer buffer, Matrix4f matrix, float size, int r, int g, int b, int a) {
         float half = size / 2.0f;
-        buffer.vertex(matrix, -half, -half, 0.0f).color(r, g, b, a).texture(0.0f, 0.0f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix,  half, -half, 0.0f).color(r, g, b, a).texture(1.0f, 0.0f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix,  half,  half, 0.0f).color(r, g, b, a).texture(1.0f, 1.0f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
-        buffer.vertex(matrix, -half,  half, 0.0f).color(r, g, b, a).texture(0.0f, 1.0f).overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(0, 0, 1);
+        buffer.addVertex(matrix, -half, -half, 0.0f).setColor(r, g, b, a).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix,  half, -half, 0.0f).setColor(r, g, b, a).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix,  half,  half, 0.0f).setColor(r, g, b, a).setUv(1.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
+        buffer.addVertex(matrix, -half,  half, 0.0f).setColor(r, g, b, a).setUv(0.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(0, 0, 1);
     }
 
-    private void renderJello(EventRender3D event, LivingEntity currentTarget, float alphaPC, VertexConsumerProvider.Immediate immediate) {
+    private void renderJello(EventRender3D event, LivingEntity currentTarget, float alphaPC, MultiBufferSource.BufferSource immediate) {
         float spd = Math.max(0.1F, speed.getValue());
         jelloMoving += 4f * spd;
 
@@ -1880,13 +1886,13 @@ public class TargetEsp extends Module implements ModulePreview {
         LivingEntity entityToRender = currentTarget != null ? currentTarget : this.target;
         if (entityToRender == null) return;
 
-        Camera camera = mc.gameRenderer.getCamera();
-        Vec3d cameraPos = camera.getCameraPos();
-        Vec3d targetPos = entityToRender.getLerpedPos(event.getTickDelta());
-        Vec3d renderPos = targetPos.subtract(cameraPos);
+        Camera camera = mc.gameRenderer.mainCamera();
+        Vec3 cameraPos = camera.position();
+        Vec3 targetPos = entityToRender.getPosition(event.getTickDelta());
+        Vec3 renderPos = targetPos.subtract(cameraPos);
 
-        float entityWidth = entityToRender.getWidth() * 1.65f * size.getValue();
-        float entityHeight = entityToRender.getHeight() - 0.15f;
+        float entityWidth = entityToRender.getBbWidth() * 1.65f * size.getValue();
+        float entityHeight = entityToRender.getBbHeight() - 0.15f;
         float alphaAnim = (currentTarget != null) ? easeOutCubic(alpha) : easeOutQuad(alpha);
 
         int color = applyDamageFlash(getEspColorSingle(), entityToRender);
@@ -1895,14 +1901,14 @@ public class TargetEsp extends Module implements ModulePreview {
         int g = (color >> 8) & 0xFF;
         int b = color & 0xFF;
 
-        MatrixStack matrices = event.getMatrixStack();
-        VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.of("client", "textures/visuals/particles_2.png")));
+        PoseStack matrices = event.getMatrixStack();
+        VertexConsumer buffer = immediate.getBuffer(ROMB_ESP.apply(Identifier.fromNamespaceAndPath("client", "textures/visuals/particles_2.png")));
 
         float scale = Math.max(0.5f, 0.7f - 0.2f * alphaAnim);
         float sizeBase = 0.2f * size.getValue();
         float sizeLarge = 0.2f * size.getValue();
 
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(renderPos.x, renderPos.y, renderPos.z);
 
         for (int i = 0; i < 360; i += 2) {
@@ -1913,22 +1919,22 @@ public class TargetEsp extends Module implements ModulePreview {
             for (int j = 0; j < 15; ++j) {
                 float yOffsetLayer = entityHeight / 1.7f + (entityHeight / 2.0f) * (float) Math.cos(Math.toRadians(jelloMoving / 1.5f + j * 2.0f));
 
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(xOffset, yOffsetLayer, zOffset);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camera.getYaw()));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
+                matrices.rotate(Axis.YP.rotationDegrees(-camera.yRot()));
+                matrices.rotate(Axis.XP.rotationDegrees(camera.xRot()));
 
-                Matrix4f matrix = matrices.peek().getPositionMatrix();
-                int finalAlpha = MathHelper.clamp((int) (255 * alphaAnim * ((float) j / 15.0f) * 0.05f * opacity.getValue()), 0, 255);
+                Matrix4f matrix = matrices.last().pose();
+                int finalAlpha = Mth.clamp((int) (255 * alphaAnim * ((float) j / 15.0f) * 0.05f * opacity.getValue()), 0, 255);
 
                 drawJelloQuad(buffer, matrix, sizeBase, r, g, b, finalAlpha);
 
-                matrices.pop();
+                matrices.popPose();
             }
         }
-        matrices.pop();
+        matrices.popPose();
 
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(renderPos.x, renderPos.y, renderPos.z);
 
         for (int i = 0; i < 360; i += 2) {
@@ -1937,18 +1943,18 @@ public class TargetEsp extends Module implements ModulePreview {
             float zOffset = (float) (Math.sin(rad) * entityWidth * scale);
             float yOffset = entityHeight / 1.75f + (entityHeight / 2.0f) * (float) Math.cos(Math.toRadians(jelloMoving / 1.5f + 30.0f));
 
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(xOffset, yOffset, zOffset);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-camera.getYaw()));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
+            matrices.rotate(Axis.YP.rotationDegrees(-camera.yRot()));
+            matrices.rotate(Axis.XP.rotationDegrees(camera.xRot()));
 
-            Matrix4f matrix = matrices.peek().getPositionMatrix();
-            int finalAlpha = MathHelper.clamp((int) (255 * alphaAnim * 0.2f * opacity.getValue()), 0, 255);
+            Matrix4f matrix = matrices.last().pose();
+            int finalAlpha = Mth.clamp((int) (255 * alphaAnim * 0.2f * opacity.getValue()), 0, 255);
 
             drawJelloQuad(buffer, matrix, sizeLarge, r, g, b, finalAlpha);
 
-            matrices.pop();
+            matrices.popPose();
         }
-        matrices.pop();
+        matrices.popPose();
     }
 }

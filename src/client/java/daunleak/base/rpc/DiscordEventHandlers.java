@@ -2,7 +2,6 @@ package daunleak.base.rpc;
 
 import daunleak.base.rpc.callbacks.*;
 import com.sun.jna.Structure;
-import daunleak.base.rpc.callbacks.*;
 
 import java.util.Arrays;
 import java.util.List;

@@ -1,12 +1,12 @@
 package daunleak.base.module.impl.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import daunleak.base.module.api.Category;
 import daunleak.base.module.api.Module;
 import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Arm;
+import net.minecraft.world.entity.HumanoidArm;
 
 @ModuleInfo(
         name = "View Model",
@@ -42,12 +42,12 @@ public class ViewModel extends Module {
         return getInstance();
     }
 
-    public void applyHandPosition(MatrixStack matrices, Arm arm) {
+    public void applyHandPosition(PoseStack matrices, HumanoidArm arm) {
         if (!isEnabled()) {
             return;
         }
 
-        if (arm == Arm.LEFT) {
+        if (arm == HumanoidArm.LEFT) {
             matrices.translate(
                     offsetLeftX.getValue(),
                     offsetLeftY.getValue(),

@@ -9,10 +9,9 @@ import daunleak.base.utils.math.MathUtil;
 import daunleak.base.utils.render.RenderUtil;
 import daunleak.base.utils.render.Scissor;
 import daunleak.base.utils.render.font.Fonts;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.math.MathHelper;
-
 import java.awt.Color;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Mth;
 
 public class ColorComponent {
 
@@ -46,7 +45,7 @@ public class ColorComponent {
         this.height = CLOSED_HEIGHT;
     }
 
-    public void render(DrawContext context, float mouseX, float mouseY, float globalAlpha) {
+    public void render(GuiGraphicsExtractor context, float mouseX, float mouseY, float globalAlpha) {
         renderTextAndColorRect(context, globalAlpha);
 
         float currentHeight = CLOSED_HEIGHT + (OPENED_HEIGHT - CLOSED_HEIGHT) * heightAnimation.getOutput();
@@ -63,7 +62,7 @@ public class ColorComponent {
         }
     }
 
-    private void renderColorInfo(DrawContext context, float alpha) {
+    private void renderColorInfo(GuiGraphicsExtractor context, float alpha) {
         int color = colorSetting.getValue();
         int r = (color >> 16) & 0xFF;
         int g = (color >> 8) & 0xFF;
@@ -84,7 +83,7 @@ public class ColorComponent {
         Fonts.font.draw(rgbText, centerX - rgbWidth / 2f, startY + 10, 8, textColor);
     }
 
-    private void renderTextAndColorRect(DrawContext context, float globalAlpha) {
+    private void renderTextAndColorRect(GuiGraphicsExtractor context, float globalAlpha) {
         String settingName = colorSetting.getName();
         int colorValue = colorSetting.getValue();
 
@@ -113,7 +112,7 @@ public class ColorComponent {
             ColorUtil.replAlpha(colorValue, globalAlpha), 2f);
     }
 
-    private void renderPickerPanel(DrawContext context, float mouseX, float mouseY, float alpha) {
+    private void renderPickerPanel(GuiGraphicsExtractor context, float mouseX, float mouseY, float alpha) {
         float hue = colorSetting.getHue();
         float saturation = colorSetting.getSaturation();
         float brightness = colorSetting.getBrightness();
@@ -127,8 +126,8 @@ public class ColorComponent {
         float yRange = pickerHeight - 8;
 
         if (draggingPicker) {
-            float newSat = MathHelper.clamp((mouseX - pickerX - offset), 0, xRange) / xRange;
-            float newBright = MathHelper.clamp((mouseY - pickerY - offset), 0, yRange) / yRange;
+            float newSat = Mth.clamp((mouseX - pickerX - offset), 0, xRange) / xRange;
+            float newBright = Mth.clamp((mouseY - pickerY - offset), 0, yRange) / yRange;
 
             colorSetting.setSaturation(newSat);
             colorSetting.setBrightness(1f - newBright);
@@ -175,7 +174,7 @@ public class ColorComponent {
         Scissor.disable();
     }
 
-    private void renderSlider(DrawContext context, float mouseX, float mouseY, float alpha) {
+    private void renderSlider(GuiGraphicsExtractor context, float mouseX, float mouseY, float alpha) {
         float hue = colorSetting.getHue();
 
         for (int i = 0; i < sliderHeight; i++) {
@@ -209,11 +208,11 @@ public class ColorComponent {
 
         if (draggingHue) {
             float newHue = (mouseY - sliderY) / sliderHeight;
-            colorSetting.setHue(MathHelper.clamp(newHue, 0f, 1f));
+            colorSetting.setHue(Mth.clamp(newHue, 0f, 1f));
         }
     }
 
-    private void renderCopyPasteButtons(DrawContext context, float mouseX, float mouseY, float alpha) {
+    private void renderCopyPasteButtons(GuiGraphicsExtractor context, float mouseX, float mouseY, float alpha) {
         float buttonWidth = 64;
         float buttonHeight = 16;
         float startY = pickerY + pickerHeight * alphaAnimation.getOutput() + 11;

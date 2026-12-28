@@ -1,14 +1,5 @@
 package daunleak.base.utils.other;
 
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.entry.RegistryEntry;
 import daunleak.base.manager.event_impl.EventUpdate;
 import daunleak.base.utils.annotation.IMinecraft;
 import daunleak.base.utils.notification.NotificationManager;
@@ -22,6 +13,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 
 public final class UseCooldowns implements IMinecraft {
 
@@ -40,9 +40,9 @@ public final class UseCooldowns implements IMinecraft {
 
         public final String label;
         public final int seconds;
-        public final net.minecraft.item.Item icon;
+        public final net.minecraft.world.item.Item icon;
 
-        Item(String label, int seconds, net.minecraft.item.Item icon) {
+        Item(String label, int seconds, net.minecraft.world.item.Item icon) {
             this.label = label;
             this.seconds = seconds;
             this.icon = icon;
@@ -50,18 +50,18 @@ public final class UseCooldowns implements IMinecraft {
     }
 
     public enum Buff {
-        STRENGTH("Сила", StatusEffects.STRENGTH, 0xFFFF5555),
-        SPEED("Скорость", StatusEffects.SPEED, 0xFF55FFFF),
-        RESISTANCE("Резист", StatusEffects.RESISTANCE, 0xFF8888FF),
-        REGENERATION("Регена", StatusEffects.REGENERATION, 0xFFFF55FF),
-        FIRE_RESISTANCE("Огнеупор", StatusEffects.FIRE_RESISTANCE, 0xFFFFAA00),
-        ABSORPTION("Абсорб", StatusEffects.ABSORPTION, 0xFFFFFF55);
+        STRENGTH("Сила", MobEffects.STRENGTH, 0xFFFF5555),
+        SPEED("Скорость", MobEffects.SPEED, 0xFF55FFFF),
+        RESISTANCE("Резист", MobEffects.RESISTANCE, 0xFF8888FF),
+        REGENERATION("Регена", MobEffects.REGENERATION, 0xFFFF55FF),
+        FIRE_RESISTANCE("Огнеупор", MobEffects.FIRE_RESISTANCE, 0xFFFFAA00),
+        ABSORPTION("Абсорб", MobEffects.ABSORPTION, 0xFFFFFF55);
 
         public final String label;
-        public final RegistryEntry<StatusEffect> effect;
+        public final Holder<MobEffect> effect;
         public final int color;
 
-        Buff(String label, RegistryEntry<StatusEffect> effect, int color) {
+        Buff(String label, Holder<MobEffect> effect, int color) {
             this.label = label;
             this.effect = effect;
             this.color = color;
@@ -74,7 +74,7 @@ public final class UseCooldowns implements IMinecraft {
 
     private static final Map<UUID, Use> USING = new HashMap<>();
 
-    private static final List<BiConsumer<PlayerEntity, Item>> LISTENERS = new ArrayList<>();
+    private static final List<BiConsumer<Player, Item>> LISTENERS = new ArrayList<>();
 
     private static EventUpdate lastTick;
 
@@ -87,7 +87,7 @@ public final class UseCooldowns implements IMinecraft {
         int ticks;
     }
 
-    public static void listen(BiConsumer<PlayerEntity, Item> listener) {
+    public static void listen(BiConsumer<Player, Item> listener) {
         LISTENERS.add(listener);
     }
 
@@ -95,24 +95,24 @@ public final class UseCooldowns implements IMinecraft {
         if (event == lastTick) return;
         lastTick = event;
 
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         Set<UUID> seen = new HashSet<>();
 
-        for (PlayerEntity player : mc.world.getPlayers()) {
+        for (Player player : mc.level.players()) {
             if (player == mc.player) continue;
 
-            seen.add(player.getUuid());
+            seen.add(player.getUUID());
 
-            Use use = USING.computeIfAbsent(player.getUuid(), u -> new Use());
+            Use use = USING.computeIfAbsent(player.getUUID(), u -> new Use());
 
             boolean now = player.isUsingItem();
 
             if (now && !use.active) {
-                ItemStack stack = player.getActiveItem();
+                ItemStack stack = player.getUseItem();
 
-                if (stack.isEmpty()) stack = player.getMainHandStack();
-                if (stack.isEmpty()) stack = player.getOffHandStack();
+                if (stack.isEmpty()) stack = player.getMainHandItem();
+                if (stack.isEmpty()) stack = player.getOffhandItem();
 
                 use.stack = stack.copy();
                 use.ticks = 0;
@@ -122,11 +122,11 @@ public final class UseCooldowns implements IMinecraft {
 
             if (!now && use.active) {
 
-                int max = use.stack.isEmpty() ? 0 : use.stack.getMaxUseTime(player);
+                int max = use.stack.isEmpty() ? 0 : use.stack.getUseDuration(player);
 
                 if (debug && max > 0) {
                     NotificationManager.send(player.getName().getString() + ": "
-                                    + use.stack.getItem().getName().getString() + " " + use.ticks + "/" + max,
+                                    + use.stack.getHoverName().getString() + " " + use.ticks + "/" + max,
                             NotificationManager.Type.INFO);
                 }
 
@@ -144,34 +144,34 @@ public final class UseCooldowns implements IMinecraft {
         cleanup();
     }
 
-    private static void consumed(PlayerEntity player, ItemStack stack) {
-        if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE)) {
+    private static void consumed(Player player, ItemStack stack) {
+        if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) {
             trigger(player, Item.NOTCH);
-        } else if (stack.isOf(Items.GOLDEN_APPLE)) {
+        } else if (stack.is(Items.GOLDEN_APPLE)) {
             trigger(player, Item.GAPPLE);
-        } else if (stack.isOf(Items.CHORUS_FRUIT)) {
+        } else if (stack.is(Items.CHORUS_FRUIT)) {
             trigger(player, Item.CHORUS);
-        } else if (stack.isOf(Items.DRIED_KELP)) {
+        } else if (stack.is(Items.DRIED_KELP)) {
             trigger(player, Item.KELP);
-        } else if (stack.isOf(Items.NETHERITE_SCRAP)) {
+        } else if (stack.is(Items.NETHERITE_SCRAP)) {
             trigger(player, Item.SCRAP);
-        } else if (stack.isOf(Items.POTION)) {
-            PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+        } else if (stack.is(Items.POTION)) {
+            PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
 
             if (contents == null) return;
 
-            for (StatusEffectInstance effect : contents.getEffects()) {
-                if (effect.getEffectType().value() == StatusEffects.INSTANT_HEALTH.value()) trigger(player, Item.HEAL);
-                if (effect.getEffectType().value() == StatusEffects.NAUSEA.value()) trigger(player, Item.NAUSEA);
+            for (MobEffectInstance effect : contents.getAllEffects()) {
+                if (effect.getEffect().value() == MobEffects.INSTANT_HEALTH.value()) trigger(player, Item.HEAL);
+                if (effect.getEffect().value() == MobEffects.NAUSEA.value()) trigger(player, Item.NAUSEA);
             }
         }
     }
 
-    public static void trigger(PlayerEntity player, Item item) {
-        COOLDOWNS.computeIfAbsent(player.getUuid(), u -> new EnumMap<>(Item.class))
+    public static void trigger(Player player, Item item) {
+        COOLDOWNS.computeIfAbsent(player.getUUID(), u -> new EnumMap<>(Item.class))
                 .put(item, System.currentTimeMillis() + item.seconds * 1000L);
 
-        for (BiConsumer<PlayerEntity, Item> listener : LISTENERS) listener.accept(player, item);
+        for (BiConsumer<Player, Item> listener : LISTENERS) listener.accept(player, item);
     }
 
     public static int remaining(UUID uuid, Item item) {

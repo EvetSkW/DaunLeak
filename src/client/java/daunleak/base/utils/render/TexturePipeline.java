@@ -1,60 +1,61 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.Identifier;
 
 public class TexturePipeline implements DrawBatcher.Batched {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/texture");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/texture");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/texture");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/texture");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/texture");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/texture");
 
     private static final float FIXED_GUI_SCALE = 2.0f;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("TextureData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.TRANSLUCENT)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build());
 
-    private static final RenderPipeline GLOW_PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of("client", "pipeline/texture_glow"))
+    private static final RenderPipeline GLOW_PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(Identifier.fromNamespaceAndPath("client", "pipeline/texture_glow"))
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("TextureData", UniformType.UNIFORM_BUFFER)
                     .withSampler("Sampler0")
                     .withBlend(BlendFunction.LIGHTNING)
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build());
@@ -135,19 +136,19 @@ public class TexturePipeline implements DrawBatcher.Batched {
                            float u0, float v0, float u1, float v1,
                            int[] colors, float[] radii, float smoothness, float rotation,
                            RenderPipeline pipeline) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getFramebuffer() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (daunleak.base.utils.render.RenderTargets.main(client) == null) return;
 
         AbstractTexture texture = client.getTextureManager().getTexture(textureId);
         if (texture == null) return;
 
-        GpuTexture gpuTexture = texture.getGlTexture();
+        GpuTexture gpuTexture = texture.getTexture();
         if (gpuTexture == null) return;
 
         ensureInitialized();
 
-        float fixedScreenWidth = client.getWindow().getFramebufferWidth() / FIXED_GUI_SCALE;
-        float fixedScreenHeight = client.getWindow().getFramebufferHeight() / FIXED_GUI_SCALE;
+        float fixedScreenWidth = client.getWindow().getWidth() / FIXED_GUI_SCALE;
+        float fixedScreenHeight = client.getWindow().getHeight() / FIXED_GUI_SCALE;
 
         prepareUniformData(x, y, width, height, u0, v0, u1, v1,
                 fixedScreenWidth, fixedScreenHeight, FIXED_GUI_SCALE,
@@ -186,19 +187,19 @@ public class TexturePipeline implements DrawBatcher.Batched {
     public void drawBatch(RenderPass pass) {
         if (pendingDraws.isEmpty()) return;
 
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
         RenderPipeline currentPipeline = null;
         for (TexDraw draw : pendingDraws) {
             if (draw.view().isClosed()) continue;
             if (draw.pipeline() != currentPipeline) {
-                pass.setPipeline(draw.pipeline());
-                pass.setVertexBuffer(0, dummyVertexBuffer);
+                pass.setPipeline(RenderSystem.getCompiledPipeline(draw.pipeline()));
+                pass.setVertexBuffer(0, dummyVertexBuffer.slice());
                 currentPipeline = draw.pipeline();
             }
-            pass.bindTexture("Sampler0", draw.view(), sampler);
+            pass.setUniform("Sampler0", draw.view(), sampler);
             pass.setUniform("TextureData", draw.uniformBuffer());
-            pass.draw(0, 6);
+            pass.draw(0, 6, 0, 1);
         }
 
         pendingDraws.clear();

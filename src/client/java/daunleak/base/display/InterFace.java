@@ -257,7 +257,7 @@ public class InterFace extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        if (mc.player == null || mc.world == null || !isEnabled()) return;
+        if (mc.player == null || mc.level == null || !isEnabled()) return;
         if (element.getValue("Music Player")) musicHud.onTick();
         if (element.getValue("Notifications")) {
             notifyHud.onTick(notifyModules, notifyArmor, notifyEffects);
@@ -378,7 +378,7 @@ public class InterFace extends Module {
 
     @EventHandler
     public void onDisplayEvent(EventDisplay eventDisplay) {
-        if (mc.player == null || mc.world == null || !isEnabled()) return;
+        if (mc.player == null || mc.level == null || !isEnabled()) return;
 
         DragSetting selected = null;
         try {

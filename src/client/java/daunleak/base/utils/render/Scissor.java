@@ -1,20 +1,20 @@
 package daunleak.base.utils.render;
 
-import net.minecraft.client.MinecraftClient;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import net.minecraft.client.Minecraft;
 
 public class Scissor {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
+    private static final Minecraft mc = Minecraft.getInstance();
     private static final Deque<int[]> scissorStack = new ArrayDeque<>();
 
     public static void enableWithScaleFix(float x, float y, float width, float height, float scaleFix) {
         DrawBatcher.flushPending();
 
-        int windowWidth = mc.getWindow().getWidth();
-        int windowHeight = mc.getWindow().getHeight();
+        int windowWidth = mc.getWindow().getScreenWidth();
+        int windowHeight = mc.getWindow().getScreenHeight();
 
         float targetScale = 2F;
 
@@ -51,7 +51,7 @@ public class Scissor {
     public static void enable(float x, float y, float width, float height, float guiScale) {
         DrawBatcher.flushPending();
 
-        int windowHeight = mc.getWindow().getHeight();
+        int windowHeight = mc.getWindow().getScreenHeight();
 
         int scissorX = (int) (x * guiScale);
         int scissorY = (int) (windowHeight - (y + height) * guiScale);
@@ -84,7 +84,7 @@ public class Scissor {
     }
 
     public static void enable(float x, float y, float width, float height) {
-        int currentGuiScale = mc.getWindow().calculateScaleFactor(mc.options.getGuiScale().getValue(), mc.forcesUnicodeFont());
+        int currentGuiScale = mc.getWindow().calculateScale(mc.options.guiScale().get(), mc.isEnforceUnicode());
         enable(x, y, width, height, currentGuiScale);
     }
 

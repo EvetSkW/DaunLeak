@@ -1,25 +1,21 @@
-/*
- * Decompiled with CFR 0.152.
- * 
- * Could not load the following classes:
- *  net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
- *  net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents
- *  net.minecraft.util.Identifier
- */
 package dev.pulse.cosmetics;
 
-import dev.pulse.cosmetics.GraffitiManager;
+import daunleak.base.utils.render.MultiBufferSource;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.resources.Identifier;
 
 public final class GraffitiRenderBridge {
     public static void register() {
-        HudElementRegistry.addLast((Identifier)Identifier.of((String)"pulsecosmetics", (String)"graffiti_hint"), (context, tickCounter) -> GraffitiManager.renderHud(context));
-        WorldRenderEvents.AFTER_ENTITIES.register(context -> GraffitiManager.renderWorld(context.matrices(), context.consumers()));
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("pulsecosmetics", "graffiti_hint"),
+                (context, tickCounter) -> GraffitiManager.renderHud(context));
+        LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
+            MultiBufferSource.BufferSource providers = MultiBufferSource.from(context.submitNodeCollector());
+            GraffitiManager.renderWorld(context.poseStack(), providers);
+            providers.endBatch();
+        });
     }
 
     private GraffitiRenderBridge() {
     }
 }
-

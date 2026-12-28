@@ -11,11 +11,10 @@ import daunleak.base.utils.math.ServerUtil;
 import lombok.Getter;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Getter
@@ -44,7 +43,7 @@ public class NeuroRotation implements RotationAura {
 
     @Override
     public void onRotation(AttackAura aura, LivingEntity target, float[] ranges, boolean canAttack) {
-        if (mc.player == null || target == null || mc.world == null) {
+        if (mc.player == null || target == null || mc.level == null) {
             this.solver.reset();
             this.lastTargetId = -1;
             this.pendingAttack = false;
@@ -54,30 +53,30 @@ public class NeuroRotation implements RotationAura {
         NeuroModel model = NeuroModel.getActive();
         if (model == null) {
             this.showModelNotLoadedWarning();
-            Vec3d diff = target.getBoundingBox().getCenter().subtract(mc.player.getEyePos());
+            Vec3 diff = target.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
             double d = Math.max(Math.hypot(diff.x, diff.z), 0.05);
             float targetYaw = (float) Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0f;
             float targetPitch = (float) (-Math.toDegrees(Math.atan2(diff.y, d)));
             FreeLookUtil.active = true;
             Rotation rot = new Rotation(targetYaw, targetPitch);
             RotationProcess.update(rot, 180.0f, 180.0f, 180.0f, 180.0f, 1, 1, false);
-            mc.player.headYaw = targetYaw;
-            mc.player.bodyYaw = targetYaw;
+            mc.player.yHeadRot = targetYaw;
+            mc.player.yBodyRot = targetYaw;
             return;
         }
 
-        Box box = target.getBoundingBox();
-        Vec3d eyePos = mc.player.getEyePos();
-        Vec3d diff = box.getCenter().subtract(eyePos);
+        AABB box = target.getBoundingBox();
+        Vec3 eyePos = mc.player.getEyePosition();
+        Vec3 diff = box.getCenter().subtract(eyePos);
         double d = Math.max(Math.hypot(diff.x, diff.z), 0.05);
         float targetYaw = (float) Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90.0f;
         float targetPitch = (float) (-Math.toDegrees(Math.atan2(diff.y, d)));
-        float yawHalfWidth = Math.max((float) Math.toDegrees(Math.atan2(box.getLengthX() / 2.0, d)), 0.5f);
-        float pitchHalfHeight = Math.max((float) Math.toDegrees(Math.atan2(box.getLengthY() / 2.0, d)), 0.5f);
+        float yawHalfWidth = Math.max((float) Math.toDegrees(Math.atan2(box.getXsize() / 2.0, d)), 0.5f);
+        float pitchHalfHeight = Math.max((float) Math.toDegrees(Math.atan2(box.getYsize() / 2.0, d)), 0.5f);
         double dist = distanceToBox(eyePos, box);
 
-        float curYaw = FreeLookUtil.active ? FreeLookUtil.freeYaw : mc.player.getYaw();
-        float curPitch = FreeLookUtil.active ? FreeLookUtil.freePitch : mc.player.getPitch();
+        float curYaw = FreeLookUtil.active ? FreeLookUtil.freeYaw : mc.player.getYRot();
+        float curPitch = FreeLookUtil.active ? FreeLookUtil.freePitch : mc.player.getXRot();
 
         if (target.getId() != this.lastTargetId || !this.solver.isInitialized()) {
             this.solver.init(model, curYaw, curPitch, targetYaw, targetPitch);
@@ -107,14 +106,14 @@ public class NeuroRotation implements RotationAura {
         }
 
         float newYaw = curYaw + this.rotationOutput[0];
-        float newPitch = MathHelper.clamp(curPitch + this.rotationOutput[1], -90.0f, 90.0f);
+        float newPitch = Mth.clamp(curPitch + this.rotationOutput[1], -90.0f, 90.0f);
 
         FreeLookUtil.active = true;
         Rotation rot = new Rotation(newYaw, newPitch);
         RotationProcess.update(rot, 180.0f, 180.0f, 180.0f, 180.0f, 1, 1, false);
 
-        mc.player.headYaw = newYaw;
-        mc.player.bodyYaw = newYaw;
+        mc.player.yHeadRot = newYaw;
+        mc.player.yBodyRot = newYaw;
 
         if (this.pendingAttack) {
             this.pendingAttack = false;
@@ -130,7 +129,7 @@ public class NeuroRotation implements RotationAura {
             return null;
         }
         float gcd = Math.max(3.0f, GCD.getGCDValue());
-        if (Math.abs(MathHelper.wrapDegrees(targetRot.getYaw() - currentRot.getYaw())) <= gcd
+        if (Math.abs(Mth.wrapDegrees(targetRot.getYaw() - currentRot.getYaw())) <= gcd
                 && Math.abs(targetRot.getPitch() - currentRot.getPitch()) <= gcd) {
             this.silentSolver.reset();
             this.silentSettleTicks = 0;
@@ -164,12 +163,12 @@ public class NeuroRotation implements RotationAura {
         this.silentSolver.incrementHitStreak();
         return new Rotation(
                 currentRot.getYaw() + this.silentOutput[0],
-                MathHelper.clamp(currentRot.getPitch() + this.silentOutput[1], -90.0f, 90.0f)
+                Mth.clamp(currentRot.getPitch() + this.silentOutput[1], -90.0f, 90.0f)
         );
     }
 
     private float getPitchSpeedMultiplier() {
-        if (mc.player != null && (mc.player.isSubmergedInWater() || mc.player.isTouchingWater()) && ServerUtil.isFunTime()) {
+        if (mc.player != null && (mc.player.isUnderWater() || mc.player.isInWater()) && ServerUtil.isFunTime()) {
             return WATER_PITCH_SPEED;
         }
         return DEFAULT_PITCH_SPEED;
@@ -197,7 +196,7 @@ public class NeuroRotation implements RotationAura {
         ChatUtils.addChatMessage("§cМодель " + NeuroModel.getActiveName() + " не загрузилась — обучи через .neuro train или выбери другую: .neuro list§r");
     }
 
-    public static double distanceToBox(Vec3d eyePos, Box box) {
+    public static double distanceToBox(Vec3 eyePos, AABB box) {
         double dx = Math.max(Math.max(box.minX - eyePos.x, 0.0), eyePos.x - box.maxX);
         double dy = Math.max(Math.max(box.minY - eyePos.y, 0.0), eyePos.y - box.maxY);
         double dz = Math.max(Math.max(box.minZ - eyePos.z, 0.0), eyePos.z - box.maxZ);

@@ -9,16 +9,16 @@ import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.other.Instance;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.MaceItem;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 @ModuleInfo(
         name = "Mace Helper",
@@ -75,13 +75,13 @@ public final class MaceHelper extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate event) {
-        ClientPlayerEntity player = mc.player;
-        if (player == null || mc.world == null) {
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) {
             resetState();
             return;
         }
 
-        if (player.isOnGround()) {
+        if (player.onGround()) {
             if (swapped) {
                 if (swapBack.getValue() && previousSlot != -1 && previousSlot >= 0 && previousSlot < 9) {
                     selectSlot(previousSlot);
@@ -100,9 +100,9 @@ public final class MaceHelper extends Module {
         }
 
         if (!isHoldingMace()) {
-            if (autoTake.getValue() && mc.currentScreen == null && isAirborneValid(player)) {
+            if (autoTake.getValue() && mc.gui.screen() == null && isAirborneValid(player)) {
                 // Игрок должен падать вниз, а высота/падение должны превышать обычный прыжок на ровной поверхности
-                boolean isRealFall = player.getVelocity().y < 0.0
+                boolean isRealFall = player.getDeltaMovement().y < 0.0
                         && apexDistanceToGround > 1.35
                         && (apexDistanceToGround >= minFall.getValue() || player.fallDistance >= minFall.getValue());
 
@@ -123,56 +123,56 @@ public final class MaceHelper extends Module {
         }
     }
 
-    public double getDistanceToGround(ClientPlayerEntity player) {
-        if (mc.world == null || player == null) return 12.0;
-        Box box = player.getBoundingBox();
-        Iterable<VoxelShape> collisions = mc.world.getBlockCollisions(player, box.stretch(0.0, -12.0, 0.0));
-        double maxOffset = VoxelShapes.calculateMaxOffset(Direction.Axis.Y, box, collisions, -12.0);
+    public double getDistanceToGround(LocalPlayer player) {
+        if (mc.level == null || player == null) return 12.0;
+        AABB box = player.getBoundingBox();
+        Iterable<VoxelShape> collisions = mc.level.getBlockCollisions(player, box.expandTowards(0.0, -12.0, 0.0));
+        double maxOffset = Shapes.collide(Direction.Axis.Y, box, collisions, -12.0);
         return -maxOffset;
     }
 
-    public boolean isAirborneValid(ClientPlayerEntity player) {
+    public boolean isAirborneValid(LocalPlayer player) {
         if (player == null) return false;
-        return !player.isOnGround()
-                && !player.isGliding()
-                && !player.hasVehicle()
+        return !player.onGround()
+                && !player.isFallFlying()
+                && !player.isPassenger()
                 && !player.getAbilities().flying
-                && !player.isClimbing()
-                && !player.isTouchingWater()
+                && !player.onClimbable()
+                && !player.isInWater()
                 && !player.isInLava()
-                && !player.isSubmergedIn(FluidTags.LAVA);
+                && !player.isEyeInFluid(FluidTags.LAVA);
     }
 
     public boolean isHoldingMace() {
-        return mc.player != null && isMace(mc.player.getMainHandStack());
+        return mc.player != null && isMace(mc.player.getMainHandItem());
     }
 
     public static boolean isMace(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        if (stack.isOf(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
-        String name = stack.getName().getString().toLowerCase();
+        if (stack.is(Items.MACE) || stack.getItem() instanceof MaceItem) return true;
+        String name = stack.getHoverName().getString().toLowerCase();
         return name.contains("булава") || name.contains("mace");
     }
 
-    public boolean isItemOnCooldown(ClientPlayerEntity player) {
+    public boolean isItemOnCooldown(LocalPlayer player) {
         if (!checkCooldown.getValue()) return false;
         if (lastSwapTime != 0L && System.currentTimeMillis() - lastSwapTime < (long) (float) swapDelay.getValue()) {
             return true;
         }
-        return player.getItemCooldownManager().getCooldownProgress(player.getMainHandStack(), 0.0F) > 0.0F;
+        return player.getCooldowns().getCooldownPercent(player.getMainHandItem(), 0.0F) > 0.0F;
     }
 
-    public boolean isAttackNotCharged(ClientPlayerEntity player) {
-        return player.getAttackCooldownProgress(0.5F) < chargeThreshold.getValue();
+    public boolean isAttackNotCharged(LocalPlayer player) {
+        return player.getAttackStrengthScale(0.5F) < chargeThreshold.getValue();
     }
 
     public boolean isMaceAirborneValid() {
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         return isEnabled() && player != null && isHoldingMace() && isAirborneValid(player);
     }
 
     public boolean isMaceStrikeReady() {
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         if (player == null || hitPerformed || !isMaceAirborneValid()) {
             return false;
         }
@@ -189,7 +189,7 @@ public final class MaceHelper extends Module {
     }
 
     public boolean shouldWaitMaceCharge() {
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         if (player == null || !isMaceAirborneValid()) {
             return false;
         }
@@ -212,24 +212,24 @@ public final class MaceHelper extends Module {
     }
 
     public void selectSlot(int slot) {
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         if (player != null && slot >= 0 && slot <= 8) {
             if (player.getInventory().getSelectedSlot() != slot) {
                 player.getInventory().setSelectedSlot(slot);
-                if (player.networkHandler != null) {
-                    player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+                if (player.connection != null) {
+                    player.connection.send(new ServerboundSetCarriedItemPacket(slot));
                 }
-                if (mc.interactionManager != null) {
-                    mc.interactionManager.syncSelectedSlot();
+                if (mc.gameMode != null) {
+                    mc.gameMode.ensureHasSentCarriedItem();
                 }
             }
         }
     }
 
-    public int findMaceSlot(ClientPlayerEntity player) {
+    public int findMaceSlot(LocalPlayer player) {
         if (player == null) return -1;
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = player.getInventory().getStack(i);
+            ItemStack stack = player.getInventory().getItem(i);
             if (isMace(stack)) {
                 return i;
             }
@@ -239,7 +239,7 @@ public final class MaceHelper extends Module {
 
     public void onWindChargeUsed(int originalSlot) {
         if (!isEnabled()) return;
-        ClientPlayerEntity player = mc.player;
+        LocalPlayer player = mc.player;
         if (player == null) return;
         if (autoTake.getValue()) {
             int maceSlot = findMaceSlot(player);

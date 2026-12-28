@@ -1,10 +1,10 @@
 package daunleak.base.utils.player;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 public final class Spectator {
 
@@ -22,35 +22,33 @@ public final class Spectator {
     }
 
     public static boolean start(Entity entity) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (entity == null || mc.player == null || mc.world == null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (entity == null || mc.player == null || mc.level == null) return false;
         if (entity == mc.player || entity.isRemoved()) return false;
 
         target = entity;
         mc.setCameraEntity(entity);
 
-        if (mc.worldRenderer != null) {
-            mc.worldRenderer.scheduleTerrainUpdate();
-        }
+        daunleak.base.utils.render.RenderTargets.invalidateChunks(mc);
         return true;
     }
 
     public static boolean isTerrainLoaded(Entity entity) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (entity == null || mc.world == null) return false;
-        ChunkPos pos = entity.getChunkPos();
-        return mc.world.getChunkManager().getChunk(pos.x, pos.z, ChunkStatus.FULL, false) != null;
+        Minecraft mc = Minecraft.getInstance();
+        if (entity == null || mc.level == null) return false;
+        ChunkPos pos = entity.chunkPosition();
+        return mc.level.getChunkSource().getChunk(pos.x(), pos.z(), ChunkStatus.FULL, false) != null;
     }
 
     public static int loadedChunksAround(Entity entity, int radius) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (entity == null || mc.world == null) return 0;
+        Minecraft mc = Minecraft.getInstance();
+        if (entity == null || mc.level == null) return 0;
 
-        ChunkPos center = entity.getChunkPos();
+        ChunkPos center = entity.chunkPosition();
         int loaded = 0;
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                if (mc.world.getChunkManager().getChunk(center.x + x, center.z + z, ChunkStatus.FULL, false) != null) {
+                if (mc.level.getChunkSource().getChunk(center.x() + x, center.z() + z, ChunkStatus.FULL, false) != null) {
                     loaded++;
                 }
             }
@@ -64,7 +62,7 @@ public final class Spectator {
     }
 
     public static void stop() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         target = null;
         if (mc.player != null) mc.setCameraEntity(mc.player);
     }
@@ -76,10 +74,10 @@ public final class Spectator {
     public static boolean validate() {
         if (target == null) return false;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || mc.world == null
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null
                 || target.isRemoved()
-                || target.getEntityWorld() != mc.world
+                || target.level() != mc.level
                 || (target instanceof LivingEntity living && !living.isAlive())) {
             stop();
             return true;

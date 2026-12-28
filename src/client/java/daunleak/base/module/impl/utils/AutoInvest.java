@@ -1,9 +1,5 @@
 package daunleak.base.module.impl.utils;
 
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.ScoreboardEntry;
 import daunleak.base.manager.event_impl.EventKey;
 import daunleak.base.manager.event_impl.EventTick;
 import daunleak.base.manager.events.orbit.EventHandler;
@@ -16,6 +12,10 @@ import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.module.api.settings.impl.StringSetting;
 import daunleak.base.utils.math.ChatUtils;
 import daunleak.base.utils.notification.NotificationManager;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.Scoreboard;
 
 @ModuleInfo(
         name = "Auto Invest",
@@ -52,14 +52,14 @@ public class AutoInvest extends Module {
                 sendMsg("§cСумма инвеста = 0!");
                 return;
             }
-            mc.player.networkHandler.sendChatCommand("clan invest " + amount);
+            mc.player.connection.sendCommand("clan invest " + amount);
             sendMsg("§aИнвестировано §f" + amount + " §aмонет (" + bindPercent.getValue().intValue() + "% от " + balance + ")");
         }
     }
 
     @EventHandler
     public void onTick(EventTick e) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
         if (!mode.is("Авто")) return;
 
         if (cooldownTicks > 0) {
@@ -83,19 +83,19 @@ public class AutoInvest extends Module {
         int amount = (int) (balance * (autoPercent.getValue() / 100.0f));
         if (amount <= 0) return;
 
-        mc.player.networkHandler.sendChatCommand("clan invest " + amount);
+        mc.player.connection.sendCommand("clan invest " + amount);
         sendMsg("§aАвто-инвест: §f" + amount + " §aмонет (" + autoPercent.getValue().intValue() + "% от " + balance + ")");
         cooldownTicks = 100;
     }
 
     private int getBalanceFromScoreboard() {
-        if (mc.world == null || mc.player == null) return -1;
-        Scoreboard scoreboard = mc.world.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        if (mc.level == null || mc.player == null) return -1;
+        Scoreboard scoreboard = mc.level.getScoreboard();
+        Objective objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
         if (objective == null) return -1;
 
-        for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(objective)) {
-            String line = net.minecraft.scoreboard.Team.decorateName(scoreboard.getScoreHolderTeam(entry.owner()), entry.name()).getString();
+        for (PlayerScoreEntry entry : scoreboard.listPlayerScores(objective)) {
+            String line = net.minecraft.world.scores.PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(entry.owner()), entry.ownerName()).getString();
             int balance = parseMoneyLine(line);
             if (balance > 0) return balance;
         }

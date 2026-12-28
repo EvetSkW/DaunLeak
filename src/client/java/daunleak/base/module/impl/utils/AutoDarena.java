@@ -9,13 +9,13 @@ import daunleak.base.module.api.ModuleInfo;
 import daunleak.base.module.api.settings.impl.BooleanSetting;
 import daunleak.base.module.api.settings.impl.SliderSetting;
 import daunleak.base.utils.other.TimerUtil;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.GenericContainerScreenHandler;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 @ModuleInfo(
         name = "Auto Darena",
@@ -47,26 +47,26 @@ public class AutoDarena extends Module {
 
     @EventHandler
     public void onUpdate(EventUpdate e) {
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.level == null) return;
 
         if (!isPlayerInPvP() && !hasMessageSent) {
-            mc.player.networkHandler.sendChatCommand("darena");
+            mc.player.connection.sendCommand("darena");
             hasMessageSent = true;
         }
 
-        ScreenHandler container = mc.player.currentScreenHandler;
-        if (container != null && container != mc.player.playerScreenHandler) {
-            if (container instanceof GenericContainerScreenHandler) {
+        AbstractContainerMenu container = mc.player.containerMenu;
+        if (container != null && container != mc.player.inventoryMenu) {
+            if (container instanceof ChestMenu) {
                 if (timerUtil.finished(250)) {
                     for (Slot slot : container.slots) {
-                        ItemStack itemStack = slot.getStack();
-                        if (!itemStack.isEmpty() && (itemStack.isOf(Items.PUFFERFISH) || itemStack.getItem().toString().contains("pufferfish"))) {
-                            if (mc.interactionManager != null) {
-                                mc.interactionManager.clickSlot(
-                                        container.syncId,
-                                        slot.id,
+                        ItemStack itemStack = slot.getItem();
+                        if (!itemStack.isEmpty() && (itemStack.is(Items.PUFFERFISH) || itemStack.getItem().toString().contains("pufferfish"))) {
+                            if (mc.gameMode != null) {
+                                mc.gameMode.handleContainerInput(
+                                        container.containerId,
+                                        slot.index,
                                         0,
-                                        SlotActionType.QUICK_MOVE,
+                                        ContainerInput.QUICK_MOVE,
                                         mc.player
                                 );
                             }
@@ -84,13 +84,13 @@ public class AutoDarena extends Module {
             return false;
         }
 
-        if (mc.player == null || mc.world == null) {
+        if (mc.player == null || mc.level == null) {
             return false;
         }
 
         double radius = checkRadius.getValue();
 
-        for (PlayerEntity player : mc.world.getPlayers()) {
+        for (Player player : mc.level.players()) {
             if (player == mc.player) continue;
             if (player.isSpectator() || player.isCreative()) continue;
 
@@ -98,7 +98,7 @@ public class AutoDarena extends Module {
                 continue;
             }
 
-            double distance = mc.player.squaredDistanceTo(player);
+            double distance = mc.player.distanceToSqr(player);
             if (distance <= radius * radius) {
                 return true;
             }

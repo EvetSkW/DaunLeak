@@ -4,7 +4,7 @@ import daunleak.base.manager.events.CancellableEvent;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.entity.Entity;
+import net.minecraft.world.entity.Entity;
 
 @Getter
 @Setter

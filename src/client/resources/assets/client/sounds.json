@@ -1,194 +1,194 @@
 {
   "kolokolnia_kill": {
     "sounds": [
-      "sadnes:other/kill_effect/kolokolnia_kill"
+      "client:other/kill_effect/kolokolnia_kill"
     ]
   },
   "moan1": {
     "sounds": [
-      "sadnes:hit_sounds/moan1"
+      "client:hit_sounds/moan1"
     ]
   },
   "moan2": {
     "sounds": [
-      "sadnes:hit_sounds/moan2"
+      "client:hit_sounds/moan2"
     ]
   },
   "moan3": {
     "sounds": [
-      "sadnes:hit_sounds/moan3"
+      "client:hit_sounds/moan3"
     ]
   },
   "moan4": {
     "sounds": [
-      "sadnes:hit_sounds/moan4"
+      "client:hit_sounds/moan4"
     ]
   },
   "fu_daun": {
     "sounds": [
-      "sadnes:hit_sounds/fu_daun"
+      "client:hit_sounds/fu_daun"
     ]
   },
   "module_disable": {
     "sounds": [
-      "sadnes:module_sounds/off"
+      "client:module_sounds/off"
     ]
   },
   "module_enable": {
     "sounds": [
-      "sadnes:module_sounds/on"
+      "client:module_sounds/on"
     ]
   },
   "off": {
     "sounds": [
-      "sadnes:module_sounds/off2"
+      "client:module_sounds/off2"
     ]
   },
   "on": {
     "sounds": [
-      "sadnes:module_sounds/on2"
+      "client:module_sounds/on2"
     ]
   },
   "crime": {
     "sounds": [
-      "sadnes:hit_sounds/crime"
+      "client:hit_sounds/crime"
     ]
   },
   "frag_effect_echo_main": {
     "sounds": [
-      "sadnes:charmsfxpack/echocharmmain"
+      "client:charmsfxpack/echocharmmain"
     ]
   },
   "frag_effect_knock_main": {
     "sounds": [
-      "sadnes:charmsfxpack/knockcharmmain"
+      "client:charmsfxpack/knockcharmmain"
     ]
   },
   "frag_effect_pulse": {
     "sounds": [
-      "sadnes:charmsfxpack/pulsecharmdistant0",
-      "sadnes:charmsfxpack/pulsecharmdistant1",
-      "sadnes:charmsfxpack/pulsecharmdistant2",
-      "sadnes:charmsfxpack/pulsecharmdistant3",
-      "sadnes:charmsfxpack/pulsecharmdistant4"
+      "client:charmsfxpack/pulsecharmdistant0",
+      "client:charmsfxpack/pulsecharmdistant1",
+      "client:charmsfxpack/pulsecharmdistant2",
+      "client:charmsfxpack/pulsecharmdistant3",
+      "client:charmsfxpack/pulsecharmdistant4"
     ]
   },
   "frag_effect_sparks_collision": {
     "sounds": [
-      "sadnes:charmsfxpack/sparkscollisionneared"
+      "client:charmsfxpack/sparkscollisionneared"
     ]
   },
   "metallic": {
     "sounds": [
-      "sadnes:hit_sounds/metallic"
+      "client:hit_sounds/metallic"
     ]
   },
   "welcome": {
     "sounds": [
-      "sadnes:other/notification/notif"
+      "client:other/notification/notif"
     ]
   },
   "module_enable_type2": {
     "sounds": [
-      "sadnes:module_sounds/on1"
+      "client:module_sounds/on1"
     ]
   },
   "module_disable_type2": {
     "sounds": [
-      "sadnes:module_sounds/off1"
+      "client:module_sounds/off1"
     ]
   },
   "mine": {
     "sounds": [
-      "sadnes:other/auto_mine/mine"
+      "client:other/auto_mine/mine"
     ]
   },
   "accountswitch": {
     "sounds": [
-      "sadnes:alt_manager/accountswitch"
+      "client:alt_manager/accountswitch"
     ]
   },
   "searchtyping": {
     "sounds": [
-      "sadnes:clickgui/searchtyping"
+      "client:clickgui/searchtyping"
     ]
   },
   "slider": {
     "sounds": [
-      "sadnes:clickgui/slider"
+      "client:clickgui/slider"
     ]
   },
   "switchcategory": {
     "sounds": [
-      "sadnes:clickgui/switchcategory"
+      "client:clickgui/switchcategory"
     ]
   },
   "no-settings": {
     "sounds": [
-      "sadnes:clickgui/no-settings"
+      "client:clickgui/no-settings"
     ]
   },
   "buttonclick": {
     "sounds": [
-      "sadnes:clickgui/buttonclick"
+      "client:clickgui/buttonclick"
     ]
   },
   "unknowncommand": {
     "sounds": [
-      "sadnes:commands/unknowncommand"
+      "client:commands/unknowncommand"
     ]
   },
   "chelegg": {
     "sounds": [
-      "sadnes:other/chelegg"
+      "client:other/chelegg"
     ]
   },
   "crit1": {
     "sounds": [
-      "sadnes:kobiljon/crit1"
+      "client:kobiljon/crit1"
     ]
   },
   "crit2": {
     "sounds": [
-      "sadnes:kobiljon/crit2"
+      "client:kobiljon/crit2"
     ]
   },
   "crit3": {
     "sounds": [
-      "sadnes:kobiljon/crit3"
+      "client:kobiljon/crit3"
     ]
   },
   "use_totem": {
     "sounds": [
-      "sadnes:kobiljon/use_totem"
+      "client:kobiljon/use_totem"
     ]
   },
   "entity.ribbit.ambient": {
     "sounds": [
-      "sadnes:entity/ribbit_ambient1",
-      "sadnes:entity/ribbit_ambient2",
-      "sadnes:entity/ribbit_ambient3",
-      "sadnes:entity/ribbit_ambient4",
-      "sadnes:entity/ribbit_ambient5"
+      "client:entity/ribbit_ambient1",
+      "client:entity/ribbit_ambient2",
+      "client:entity/ribbit_ambient3",
+      "client:entity/ribbit_ambient4",
+      "client:entity/ribbit_ambient5"
     ]
   },
   "entity.ribbit.step": {
     "sounds": [
-      "sadnes:entity/ribbit_step1",
-      "sadnes:entity/ribbit_step2"
+      "client:entity/ribbit_step1",
+      "client:entity/ribbit_step2"
     ]
   },
   "entity.ribbit.hurt": {
     "sounds": [
-      "sadnes:entity/ribbit_hurt1",
-      "sadnes:entity/ribbit_hurt2",
-      "sadnes:entity/ribbit_hurt3"
+      "client:entity/ribbit_hurt1",
+      "client:entity/ribbit_hurt2",
+      "client:entity/ribbit_hurt3"
     ]
   },
   "entity.ribbit.death": {
     "sounds": [
-      "sadnes:entity/ribbit_death1",
-      "sadnes:entity/ribbit_death2"
+      "client:entity/ribbit_death1",
+      "client:entity/ribbit_death2"
     ]
   }
 }

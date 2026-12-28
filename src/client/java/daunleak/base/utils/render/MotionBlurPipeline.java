@@ -1,46 +1,47 @@
 package daunleak.base.utils.render;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
+import java.util.Optional;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.GpuSampler;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 public final class MotionBlurPipeline {
 
-    private static final Identifier PIPELINE_ID = Identifier.of("client", "pipeline/motion_blur");
-    private static final Identifier VERTEX_SHADER = Identifier.of("client", "core/motion_blur");
-    private static final Identifier FRAGMENT_SHADER = Identifier.of("client", "core/motion_blur");
+    private static final Identifier PIPELINE_ID = Identifier.fromNamespaceAndPath("client", "pipeline/motion_blur");
+    private static final Identifier VERTEX_SHADER = Identifier.fromNamespaceAndPath("client", "core/motion_blur");
+    private static final Identifier FRAGMENT_SHADER = Identifier.fromNamespaceAndPath("client", "core/motion_blur");
 
     private static final int BUFFER_SIZE = 16;
 
-    private static final RenderPipeline PIPELINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
+    private static final RenderPipeline PIPELINE = daunleak.base.utils.render.PipelineBuilder.register(
+            daunleak.base.utils.render.PipelineBuilder.builder(daunleak.base.utils.render.PipelineSnippets.MATRICES_PROJECTION_SNIPPET)
                     .withLocation(PIPELINE_ID)
                     .withVertexShader(VERTEX_SHADER)
                     .withFragmentShader(FRAGMENT_SHADER)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
+                    .withVertexFormat(daunleak.base.utils.render.PipelineSnippets.EMPTY_VERTEX_FORMAT, PrimitiveTopology.TRIANGLES)
                     .withUniform("MotionBlurData", UniformType.UNIFORM_BUFFER)
                     .withSampler("CurrentSampler")
                     .withSampler("HistorySampler")
-                    .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                    .withDepthTestFunction(CompareOp.ALWAYS_PASS)
                     .withDepthWrite(false)
                     .withCull(false)
                     .build()
@@ -92,7 +93,7 @@ public final class MotionBlurPipeline {
         currentTexture = RenderSystem.getDevice().createTexture(
                 () -> "client:motion_blur_current",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                TextureFormat.RGBA8,
+                GpuFormat.RGBA8_UNORM,
                 width, height, 1, 1
         );
         currentTextureView = RenderSystem.getDevice().createTextureView(currentTexture);
@@ -100,7 +101,7 @@ public final class MotionBlurPipeline {
         historyTexture = RenderSystem.getDevice().createTexture(
                 () -> "client:motion_blur_history",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                TextureFormat.RGBA8,
+                GpuFormat.RGBA8_UNORM,
                 width, height, 1, 1
         );
         historyTextureView = RenderSystem.getDevice().createTextureView(historyTexture);
@@ -111,14 +112,14 @@ public final class MotionBlurPipeline {
     }
 
     public static void draw(float blurFactor, int mode) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getFramebuffer() == null) return;
-        if (client.getFramebuffer().getColorAttachment() == null || client.getFramebuffer().getColorAttachmentView() == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || daunleak.base.utils.render.RenderTargets.main(client) == null) return;
+        if (daunleak.base.utils.render.RenderTargets.main(client).getColorTexture() == null || daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView() == null) return;
 
         ensureInitialized();
 
-        int width = client.getFramebuffer().textureWidth;
-        int height = client.getFramebuffer().textureHeight;
+        int width = daunleak.base.utils.render.RenderTargets.main(client).width;
+        int height = daunleak.base.utils.render.RenderTargets.main(client).height;
         if (width <= 0 || height <= 0) return;
         ensureTextures(width, height);
 
@@ -132,30 +133,30 @@ public final class MotionBlurPipeline {
         dataBuffer.flip();
 
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.copyTextureToTexture(client.getFramebuffer().getColorAttachment(), currentTexture, 0, 0, 0, 0, 0, width, height);
+        encoder.copyTextureToTexture(daunleak.base.utils.render.RenderTargets.main(client).getColorTexture(), currentTexture, 0, 0, 0, 0, 0, width, height);
         encoder.writeToBuffer(uniformBuffer.slice(), dataBuffer);
 
-        GpuSampler sampler = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
         try (RenderPass renderPass = encoder.createRenderPass(
                 () -> "client:motion_blur_pass",
-                client.getFramebuffer().getColorAttachmentView(),
-                OptionalInt.empty(),
-                client.getFramebuffer().getDepthAttachmentView(),
+                daunleak.base.utils.render.RenderTargets.main(client).getColorTextureView(),
+                Optional.empty(),
+                daunleak.base.utils.render.RenderTargets.main(client).getDepthTextureView(),
                 OptionalDouble.empty())) {
 
-            renderPass.setPipeline(PIPELINE);
-            renderPass.setVertexBuffer(0, dummyVertexBuffer);
-            renderPass.bindTexture("CurrentSampler", currentTextureView, sampler);
-            renderPass.bindTexture("HistorySampler", historyTextureView, sampler);
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+            renderPass.setVertexBuffer(0, dummyVertexBuffer.slice());
+            renderPass.setUniform("CurrentSampler", currentTextureView, sampler);
+            renderPass.setUniform("HistorySampler", historyTextureView, sampler);
 
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("MotionBlurData", uniformBuffer);
 
-            renderPass.draw(0, 6);
+            renderPass.draw(0, 6, 0, 1);
         }
 
-        encoder.copyTextureToTexture(client.getFramebuffer().getColorAttachment(), historyTexture, 0, 0, 0, 0, 0, width, height);
+        encoder.copyTextureToTexture(daunleak.base.utils.render.RenderTargets.main(client).getColorTexture(), historyTexture, 0, 0, 0, 0, 0, width, height);
         hasHistory = true;
     }
 

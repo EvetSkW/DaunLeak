@@ -58,13 +58,13 @@ public class Crosshair extends Module {
 
     @EventHandler
     public void onRenderDisplay(EventDisplay event) {
-        if (mc.player == null || mc.world == null) return;
-        if (mc.options.hudHidden) return;
+        if (mc.player == null || mc.level == null) return;
+        if (mc.gui.hud.isHidden()) return;
 
-        float cx = mc.getWindow().getScaledWidth() / 2f;
-        float cy = mc.getWindow().getScaledHeight() / 2f;
+        float cx = mc.getWindow().getGuiScaledWidth() / 2f;
+        float cy = mc.getWindow().getGuiScaledHeight() / 2f;
 
-        boolean moving = mc.player.getVelocity().horizontalLengthSquared() > 0.001 || !mc.player.isOnGround();
+        boolean moving = mc.player.getDeltaMovement().horizontalDistanceSqr() > 0.001 || !mc.player.onGround();
         dynamicAnim.run(moving && dynamicMove.getValue() ? 1.0 : 0.0, 0.3);
         dynamicAnim.update();
         float dynGapOffset = (float) (dynamicAnim.getValue() * 3.5f);
@@ -127,7 +127,7 @@ public class Crosshair extends Module {
         }
 
         if (attackIndicator.getValue()) {
-            float cooldown = mc.player.getAttackCooldownProgress(0.0f);
+            float cooldown = mc.player.getAttackStrengthScale(0.0f);
             if (cooldown < 0.99f) {
                 float cdRadius = s + g + 4.0f;
                 Draw.circleProgress(cx, cy, cdRadius, t, cooldown, ColorUtil.multAlpha(mainColor, 0.75f));

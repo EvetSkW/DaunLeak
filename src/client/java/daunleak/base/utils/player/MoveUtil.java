@@ -5,15 +5,16 @@ import daunleak.base.manager.event_impl.MoveEvent;
 import daunleak.base.module.impl.combat.AttackAura;
 import daunleak.base.utils.annotation.IMinecraft;
 import lombok.experimental.UtilityClass;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec2f;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 
-import static net.minecraft.util.math.MathHelper.wrapDegrees;
+import static net.minecraft.util.Mth.wrapDegrees;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 @UtilityClass
 public class MoveUtil implements IMinecraft {
@@ -21,28 +22,28 @@ public class MoveUtil implements IMinecraft {
     public static boolean isMoving() {
         if (mc.player == null) return false;
 
-        return mc.player.input.getMovementInput().y != 0 || mc.player.input.getMovementInput().x != 0;
+        return mc.player.input.getMoveVector().y != 0 || mc.player.input.getMoveVector().x != 0;
     }
     public static float getDirection() {
-        float rotationYaw = mc.player.getYaw();
+        float rotationYaw = mc.player.getYRot();
         float strafeFactor = 0f;
 
-        if (mc.player.input.playerInput.forward())
+        if (mc.player.input.keyPresses.forward())
             strafeFactor = 1;
-        if (mc.player.input.playerInput.backward())
+        if (mc.player.input.keyPresses.backward())
             strafeFactor = -1;
 
         if (strafeFactor == 0) {
-            if (mc.player.input.playerInput.left())
+            if (mc.player.input.keyPresses.left())
                 rotationYaw -= 90;
 
-            if (mc.player.input.playerInput.right())
+            if (mc.player.input.keyPresses.right())
                 rotationYaw += 90;
         } else {
-            if (mc.player.input.playerInput.left())
+            if (mc.player.input.keyPresses.left())
                 rotationYaw -= 45 * strafeFactor;
 
-            if (mc.player.input.playerInput.right())
+            if (mc.player.input.keyPresses.right())
                 rotationYaw += 45 * strafeFactor;
         }
 
@@ -52,7 +53,7 @@ public class MoveUtil implements IMinecraft {
         return (float) Math.toRadians(rotationYaw);
     }
     public double getDegreesRelativeToView(
-            Vec3d positionRelativeToPlayer,
+            Vec3 positionRelativeToPlayer,
             float yaw) {
 
         float optimalYaw =
@@ -62,20 +63,20 @@ public class MoveUtil implements IMinecraft {
         return Math.toDegrees(wrapDegrees((optimalYaw - currentYaw)));
     }
 
-    public PlayerInput getDirectionalInputForDegrees(PlayerInput input, double dgs) {
+    public Input getDirectionalInputForDegrees(Input input, double dgs) {
         return getDirectionalInputForDegrees(input, dgs, 20.0F);
     }
 
     public static void setSpeed(double speed) {
         if (mc.player == null) return;
 
-        float yaw = mc.player.getYaw();
+        float yaw = mc.player.getYRot();
         double rad = Math.toRadians(yaw);
 
         double x = 0;
         double z = 0;
 
-        Vec2f move = mc.player.input.getMovementInput();
+        Vec2 move = mc.player.input.getMoveVector();
         float forward = move.y;
         float strafe  = move.x;
 
@@ -113,7 +114,7 @@ public class MoveUtil implements IMinecraft {
             z = Math.sin(Math.toRadians(yaw - 135)) * speed;
         }
 
-        mc.player.setVelocity(x, mc.player.getVelocity().y, z);
+        mc.player.setDeltaMovement(x, mc.player.getDeltaMovement().y, z);
     }
 
     public static void setMotion(double speed) {
@@ -124,13 +125,13 @@ public class MoveUtil implements IMinecraft {
         if (mc.player == null) return;
 
         if (!isMoving()) {
-            event.setMovement(new Vec3d(0, event.getMovement().y, 0));
+            event.setMovement(new Vec3(0, event.getMovement().y, 0));
             return;
         }
 
-        float forward = mc.player.input.getMovementInput().y;
-        float strafe = mc.player.input.getMovementInput().x;
-        float yaw = mc.player.getYaw();
+        float forward = mc.player.input.getMoveVector().y;
+        float strafe = mc.player.input.getMoveVector().x;
+        float yaw = mc.player.getYRot();
 
         if (forward != 0.0f) {
             if (strafe > 0.0f) {
@@ -152,10 +153,10 @@ public class MoveUtil implements IMinecraft {
         double motionX = forward * speed * cos + strafe * speed * sin;
         double motionZ = forward * speed * sin - strafe * speed * cos;
 
-        event.setMovement(new Vec3d(motionX, event.getMovement().y, motionZ));
+        event.setMovement(new Vec3(motionX, event.getMovement().y, motionZ));
     }
 
-    public PlayerInput getDirectionalInputForDegrees(PlayerInput input, double dgs, float deadAngle) {
+    public Input getDirectionalInputForDegrees(Input input, double dgs, float deadAngle) {
         boolean forwards = input.forward();
         boolean backwards = input.backward();
         boolean left = input.left();
@@ -173,7 +174,7 @@ public class MoveUtil implements IMinecraft {
             left = true;
         }
 
-        return new PlayerInput(forwards, backwards, left, right, input.jump(), input.sneak(), input.sprint());
+        return new Input(forwards, backwards, left, right, input.jump(), input.shift(), input.sprint());
     }
 
     public void targetMovement() {
@@ -185,29 +186,29 @@ public class MoveUtil implements IMinecraft {
             return;
         }
 
-        Box box = AttackAura.target.getBoundingBox();
+        AABB box = AttackAura.target.getBoundingBox();
 
-        double randX = MathHelper.lerp(Math.random(), box.minX, box.maxX);
-        double randY = MathHelper.lerp(Math.random(), box.minY, box.maxY);
-        double randZ = MathHelper.lerp(Math.random(), box.minZ, box.maxZ);
+        double randX = Mth.lerp(Math.random(), box.minX, box.maxX);
+        double randY = Mth.lerp(Math.random(), box.minY, box.maxY);
+        double randZ = Mth.lerp(Math.random(), box.minZ, box.maxZ);
 
-        randY = MathHelper.clamp(
+        randY = Mth.clamp(
                 randY,
                 AttackAura.target.getY() + 0.2,
-                AttackAura.target.getY() + AttackAura.target.getHeight() - 0.2
+                AttackAura.target.getY() + AttackAura.target.getBbHeight() - 0.2
         );
 
-        Vec3d randomHitVec = new Vec3d(randX, randY, randZ);
+        Vec3 randomHitVec = new Vec3(randX, randY, randZ);
 
-        Vec3d direction = randomHitVec
-                .subtract(mc.player.getEyePos())
+        Vec3 direction = randomHitVec
+                .subtract(mc.player.getEyePosition())
                 .normalize();
         float targetYaw = (float) wrapDegrees(
                 Math.toDegrees(Math.atan2(direction.z, direction.x)) - 90F
         );
 
         final double angle = wrapDegrees(Math.toDegrees(direction(
-                mc.player.isFlyingVehicle() ? mc.player.getYaw() : targetYaw,
+                mc.player.isFlyingVehicle() ? mc.player.getYRot() : targetYaw,
                 forward,
                 strafe
         )));
@@ -216,7 +217,7 @@ public class MoveUtil implements IMinecraft {
         for (float predictedForward = -1F; predictedForward <= 1F; predictedForward += 1F) {
             for (float predictedStrafe = -1F; predictedStrafe <= 1F; predictedStrafe += 1F) {
                 if (predictedStrafe == 0 && predictedForward == 0) continue;
-                final double predictedAngle = wrapDegrees(Math.toDegrees(direction(mc.player.getYaw(), predictedForward, predictedStrafe)));
+                final double predictedAngle = wrapDegrees(Math.toDegrees(direction(mc.player.getYRot(), predictedForward, predictedStrafe)));
                 final double difference = Math.abs(angle - predictedAngle);
                 if (difference < closestDifference) {
                     closestDifference = (float) difference;
@@ -226,26 +227,26 @@ public class MoveUtil implements IMinecraft {
             }
         }
 
-        mc.options.forwardKey.setPressed(closestForward > 0);
-        mc.options.backKey.setPressed(closestForward < 0);
-        mc.options.leftKey.setPressed(closestStrafe > 0);
-        mc.options.rightKey.setPressed(closestStrafe < 0);
+        mc.options.keyUp.setDown(closestForward > 0);
+        mc.options.keyDown.setDown(closestForward < 0);
+        mc.options.keyLeft.setDown(closestStrafe > 0);
+        mc.options.keyRight.setDown(closestStrafe < 0);
     }
 
     public float[] getMovementFromKeys() {
         float forward = 0;
         float strafe = 0;
 
-        if (InputUtil.isKeyPressed(mc.getWindow(), mc.options.forwardKey.getDefaultKey().getCode())) {
+        if (InputConstants.isKeyDown(mc.options.keyUp.getDefaultKey().getValue())) {
             forward += 1.0F;
         }
-        if (InputUtil.isKeyPressed(mc.getWindow(), mc.options.backKey.getDefaultKey().getCode())) {
+        if (InputConstants.isKeyDown(mc.options.keyDown.getDefaultKey().getValue())) {
             forward -= 1.0F;
         }
-        if (InputUtil.isKeyPressed(mc.getWindow(), mc.options.leftKey.getDefaultKey().getCode())) {
+        if (InputConstants.isKeyDown(mc.options.keyLeft.getDefaultKey().getValue())) {
             strafe += 1.0F;
         }
-        if (InputUtil.isKeyPressed(mc.getWindow(), mc.options.rightKey.getDefaultKey().getCode())) {
+        if (InputConstants.isKeyDown(mc.options.keyRight.getDefaultKey().getValue())) {
             strafe -= 1.0F;
         }
 
@@ -260,7 +261,7 @@ public class MoveUtil implements IMinecraft {
         );
     }
     public double[] calculateDirection(float forward, float sideways, double distance) {
-        float yaw = mc.player.getYaw();
+        float yaw = mc.player.getYRot();
         if (forward != 0.0f) {
             if (sideways > 0.0f) {
                 yaw += (forward > 0.0f) ? -45 : 45;
@@ -283,7 +284,7 @@ public class MoveUtil implements IMinecraft {
         float forward = event.getForward();
         float strafe = event.getStrafe();
 
-        double angle = wrapDegrees(Math.toDegrees(direction(mc.player.isGliding() ? yaw : targetYaw, forward, strafe)));
+        double angle = wrapDegrees(Math.toDegrees(direction(mc.player.isFallFlying() ? yaw : targetYaw, forward, strafe)));
 
         if (forward == 0 && strafe == 0) {
             return;
@@ -313,7 +314,7 @@ public class MoveUtil implements IMinecraft {
         float forward = event.getForward();
         float strafe = event.getStrafe();
 
-        double angle = wrapDegrees(Math.toDegrees(direction(mc.player.isGliding() ? yaw : targetYaw, forward, strafe)));
+        double angle = wrapDegrees(Math.toDegrees(direction(mc.player.isFallFlying() ? yaw : targetYaw, forward, strafe)));
 
         if (forward == 0 && strafe == 0) {
             return;
@@ -352,14 +353,14 @@ public class MoveUtil implements IMinecraft {
     public static double getBaseMoveSpeed() {
         double baseSpeed = 0.2873D;
         if (mc.player != null) {
-            if (mc.player.hasStatusEffect(StatusEffects.SPEED)) {
-                var effect = mc.player.getStatusEffect(StatusEffects.SPEED);
+            if (mc.player.hasEffect(MobEffects.SPEED)) {
+                var effect = mc.player.getEffect(MobEffects.SPEED);
                 if (effect != null) {
                     baseSpeed *= 1.0D + 0.2D * (effect.getAmplifier() + 1);
                 }
             }
-            if (mc.player.hasStatusEffect(StatusEffects.SLOWNESS)) {
-                var effect = mc.player.getStatusEffect(StatusEffects.SLOWNESS);
+            if (mc.player.hasEffect(MobEffects.SLOWNESS)) {
+                var effect = mc.player.getEffect(MobEffects.SLOWNESS);
                 if (effect != null) {
                     baseSpeed *= 1.0D - 0.15D * (effect.getAmplifier() + 1);
                 }
@@ -375,11 +376,11 @@ public class MoveUtil implements IMinecraft {
         public static boolean needSprintState;
 
         public static double calculateSpeed(MoveEvent eventMove, boolean damageBoost, boolean isNormalDamage, float damageSpeed) {
-            boolean isJump = mc.options.jumpKey.isPressed();
+            boolean isJump = mc.options.keyJump.isDown();
 
-            if (mc.player.isOnGround()) {
+            if (mc.player.onGround()) {
                 needSprintState = false;
-                contextFriction = mc.world.getBlockState(mc.player.getVelocityAffectingPos()).getBlock().getSlipperiness() * 0.91F;
+                contextFriction = mc.level.getBlockState(mc.player.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction() * 0.91F;
                 double baseSpeed = getBaseMoveSpeed();
                 if (isJump) {
                     oldSpeed = baseSpeed * 1.4;
@@ -402,8 +403,8 @@ public class MoveUtil implements IMinecraft {
         }
 
         public static void postMove(double horizontalMove) {
-            if (mc.player == null || mc.world == null) return;
-            contextFriction = mc.player.isOnGround() ? mc.world.getBlockState(mc.player.getVelocityAffectingPos()).getBlock().getSlipperiness() * 0.91F : 0.91F;
+            if (mc.player == null || mc.level == null) return;
+            contextFriction = mc.player.onGround() ? mc.level.getBlockState(mc.player.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction() * 0.91F : 0.91F;
             oldSpeed = horizontalMove * contextFriction;
         }
     }

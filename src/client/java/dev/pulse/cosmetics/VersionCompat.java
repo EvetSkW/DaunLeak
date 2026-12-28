@@ -5,46 +5,52 @@
  *  net.minecraft.client.MinecraftClient
  *  net.minecraft.client.model.ModelPart
  *  net.minecraft.client.network.AbstractClientPlayerEntity
- *  net.minecraft.client.render.RenderLayer
- *  net.minecraft.client.render.RenderLayers
+ *  net.minecraft.client.renderer.RenderLayer
+ *  net.minecraft.client.renderer.RenderLayers
  *  net.minecraft.client.util.math.MatrixStack
  *  net.minecraft.util.Identifier
- *  net.minecraft.util.math.Vec3d
+ *  net.minecraft.util.Vec3d
  */
 package dev.pulse.cosmetics;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 
 public final class VersionCompat {
-    public static void applyModelPart(ModelPart part, MatrixStack matrices) {
-        part.applyTransform(matrices);
+    public static void applyModelPart(ModelPart part, PoseStack matrices) {
+        part.translateAndRotate(matrices);
     }
 
-    public static float playerYaw(AbstractClientPlayerEntity player, float tickDelta) {
-        return player.getLerpedYaw(tickDelta);
+    public static float playerYaw(AbstractClientPlayer player, float tickDelta) {
+        return player.getYRot(tickDelta);
     }
 
-    public static boolean isGliding(AbstractClientPlayerEntity player) {
-        return player.isGliding();
+    public static boolean isGliding(AbstractClientPlayer player) {
+        return player.isFallFlying();
     }
 
-    public static RenderLayer entityCutoutNoCull(Identifier texture) {
-        return RenderLayers.entityCutoutNoCull((Identifier)texture);
+    public static RenderType entityCutoutNoCull(Identifier texture) {
+        return RenderTypes.entityCutout((Identifier)texture);
     }
 
-    public static RenderLayer entityTranslucent(Identifier texture) {
-        return RenderLayers.entityTranslucent((Identifier)texture);
+    public static RenderType entityTranslucent(Identifier texture) {
+        return RenderTypes.entityTranslucent((Identifier)texture);
     }
 
-    public static Vec3d cameraPos(MinecraftClient client) {
-        return client.gameRenderer.getCamera().getCameraPos();
+    public static Vec3 cameraPos(Minecraft client) {
+        return client.gameRenderer.mainCamera().position();
+    }
+
+    public static int lightAt(Minecraft client, BlockPos pos) {
+        int brightness = client.level.getRawBrightness(pos, 15);
+        return (brightness << 20) | (brightness << 4);
     }
 
     private VersionCompat() {
