@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "dev.pulse.cosmetics.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "CapeFeatureRendererMixin",
+    "PlayerCapeStateAccessor",
+    "MinecraftClientGraffitiMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

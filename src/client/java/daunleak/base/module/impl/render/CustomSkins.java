@@ -1,0 +1,211 @@
+package daunleak.base.module.impl.render;
+
+import daunleak.base.manager.event_impl.WorldLoadEvent;
+import daunleak.base.manager.events.orbit.EventHandler;
+import daunleak.base.module.api.Category;
+import daunleak.base.module.api.Module;
+import daunleak.base.module.api.ModuleInfo;
+import daunleak.base.module.api.settings.impl.BooleanSetting;
+import daunleak.base.module.api.settings.impl.ButtonSetting;
+import daunleak.base.utils.other.Instance;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.util.Identifier;
+
+import java.awt.FileDialog;
+import java.awt.Frame;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+@ModuleInfo(
+        name = "Custom Skins",
+        desc = "Установка кастомного скина на головы игроков (PLAYER_HEAD)",
+        category = Category.RENDER
+)
+public class CustomSkins extends Module {
+
+    private static final Path SAVED_CUSTOM_IMAGE = Path.of("C:/Exclsuive/client1_21_11/custom_skin.png");
+
+    public final BooleanSetting playerHead = new BooleanSetting(this, "Голова игрока", true);
+
+    public final ButtonSetting loadCustomImage = new ButtonSetting(this, "Загрузить PNG", this::openFileChooser);
+    public final ButtonSetting deleteCustomImage = new ButtonSetting(this, "Удалить скин", this::deleteCustomImage);
+
+    private Identifier customSkinIdentifier = null;
+    private boolean customSkinLoaded = false;
+    private String customSkinPath = null;
+
+    public CustomSkins() {
+        loadSavedCustomImage();
+    }
+
+    public static CustomSkins get() {
+        return Instance.get(CustomSkins.class);
+    }
+
+    public static CustomSkins getInstance() {
+        return Instance.get(CustomSkins.class);
+    }
+
+    @Override
+    public void onEnable() {
+        super.onEnable();
+        if (!customSkinLoaded && Files.exists(SAVED_CUSTOM_IMAGE)) {
+            loadSavedCustomImage();
+        }
+    }
+
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        if (!customSkinLoaded && Files.exists(SAVED_CUSTOM_IMAGE)) {
+            loadSavedCustomImage();
+        }
+    }
+
+    public boolean hasCustomSkin() {
+        return customSkinLoaded && customSkinIdentifier != null;
+    }
+
+    public Identifier getSkinIdentifier() {
+        return customSkinIdentifier;
+    }
+
+    public boolean shouldApplyToHead() {
+        return isEnabled() && playerHead.getValue() && hasCustomSkin();
+    }
+
+    public void loadSavedCustomImage() {
+        if (Files.exists(SAVED_CUSTOM_IMAGE)) {
+            loadCustomImageFromFile(SAVED_CUSTOM_IMAGE.toFile(), false);
+        } else {
+            customSkinLoaded = false;
+            customSkinIdentifier = null;
+        }
+    }
+
+    public void loadCustomImageFromFile(File file, boolean copyToDefault) {
+        if (file == null || !file.exists()) {
+            customSkinLoaded = false;
+            customSkinIdentifier = null;
+            return;
+        }
+
+        new Thread(() -> {
+            try {
+                File targetFile = file;
+                if (copyToDefault) {
+                    if (SAVED_CUSTOM_IMAGE.getParent() != null) {
+                        Files.createDirectories(SAVED_CUSTOM_IMAGE.getParent());
+                    }
+                    Files.copy(file.toPath(), SAVED_CUSTOM_IMAGE, StandardCopyOption.REPLACE_EXISTING);
+                    targetFile = SAVED_CUSTOM_IMAGE.toFile();
+                }
+
+                final File finalFile = targetFile;
+                mc.execute(() -> {
+                    try {
+                        if (customSkinIdentifier != null && customSkinLoaded) {
+                            try {
+                                mc.getTextureManager().destroyTexture(customSkinIdentifier);
+                            } catch (Exception ignored) {}
+                        }
+
+                        customSkinIdentifier = Identifier.of("client", "custom/skin_" + System.currentTimeMillis());
+
+                        try (InputStream stream = new FileInputStream(finalFile)) {
+                            NativeImage image = NativeImage.read(stream);
+                            NativeImageBackedTexture texture = new NativeImageBackedTexture(
+                                    () -> "custom_skin",
+                                    image
+                            );
+
+                            mc.getTextureManager().registerTexture(customSkinIdentifier, texture);
+                            customSkinPath = finalFile.getAbsolutePath();
+                            customSkinLoaded = true;
+
+                            if (copyToDefault && mc.player != null) {
+                                mc.player.sendMessage(net.minecraft.text.Text.literal("§aКастомный скин загружен: " + finalFile.getName()), false);
+                            }
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        customSkinLoaded = false;
+                        customSkinIdentifier = null;
+                        if (copyToDefault && mc.player != null) {
+                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при загрузке скина: " + e.getMessage()), false);
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+                customSkinLoaded = false;
+                customSkinIdentifier = null;
+                if (copyToDefault) {
+                    mc.execute(() -> {
+                        if (mc.player != null) {
+                            mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при сохранении скина: " + e.getMessage()), false);
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void deleteCustomImage() {
+        try {
+            Files.deleteIfExists(SAVED_CUSTOM_IMAGE);
+            if (customSkinIdentifier != null && customSkinLoaded) {
+                try {
+                    mc.getTextureManager().destroyTexture(customSkinIdentifier);
+                } catch (Exception ignored) {}
+            }
+            customSkinLoaded = false;
+            customSkinIdentifier = null;
+            customSkinPath = null;
+            if (mc.player != null) {
+                mc.player.sendMessage(net.minecraft.text.Text.literal("§cКастомный скин удален"), false);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void openFileChooser() {
+        new Thread(() -> {
+            try {
+                FileDialog fileDialog = new FileDialog((Frame) null, "Выберите PNG скин", FileDialog.LOAD);
+                fileDialog.setFile("*.png");
+                fileDialog.setFilenameFilter((dir, name) -> name.toLowerCase().endsWith(".png"));
+                fileDialog.setVisible(true);
+
+                String directory = fileDialog.getDirectory();
+                String filename = fileDialog.getFile();
+
+                if (directory != null && filename != null) {
+                    File selectedFile = new File(directory, filename);
+
+                    if (selectedFile.exists() && selectedFile.getName().toLowerCase().endsWith(".png")) {
+                        loadCustomImageFromFile(selectedFile, true);
+                    } else {
+                        mc.execute(() -> {
+                            if (mc.player != null) {
+                                mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка: выберите PNG файл"), false);
+                            }
+                        });
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                mc.execute(() -> {
+                    if (mc.player != null) {
+                        mc.player.sendMessage(net.minecraft.text.Text.literal("§cОшибка при открытии проводника: " + e.getMessage()), false);
+                    }
+                });
+            }
+        }).start();
+    }
+}
